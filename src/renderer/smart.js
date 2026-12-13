@@ -229,7 +229,7 @@ function install(monaco, getS, notify) {
             const fix = ok ? fixWord(word, lang, model) : null;
             if (fix) {
               const col = ch.range.startColumn - word.length;
-              apply([{ range: new monaco.Range(ln, col, ln, ch.range.startColumn), text: fix }], null, `Corrigido: ${word} → ${fix}`);
+              apply([{ range: new monaco.Range(ln, col, ln, ch.range.startColumn), text: fix }], null, { type: 'fix', from: word, to: fix });
             }
           }
         }
@@ -256,8 +256,7 @@ function install(monaco, getS, notify) {
               edits.push({ range: new monaco.Range(ln + 1, 1, ln + 1, 1), text: extra });
               sel = new monaco.Selection(pos.lineNumber, pos.column + extra.length, pos.lineNumber, pos.column + extra.length);
             }
-            const htmlPair = lang === 'html' && /<\/[\w-]+>\s*$/.test(fixed) && !/<\/[\w-]+>\s*$/.test(prev);
-            apply(edits, sel, htmlPair || lang === 'html' ? `Tag completada: ${fixed.trim()}` : null);
+            apply(edits, sel, lang === 'html' ? { type: 'tag', text: fixed.trim() } : null);
           }
         }
       }, 0);

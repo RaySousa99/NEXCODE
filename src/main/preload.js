@@ -1,5 +1,5 @@
 // Ponte segura entre a interface e o sistema
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('nex', {
   info: () => ipcRenderer.invoke('app:info'),
@@ -10,6 +10,23 @@ contextBridge.exposeInMainWorld('nex', {
   read: (root, rel) => ipcRenderer.invoke('fs:read', root, rel),
   write: (root, rel, content) => ipcRenderer.invoke('fs:write', root, rel, content),
   mkdir: (root, rel) => ipcRenderer.invoke('fs:mkdir', root, rel),
+  copy: (root, src, destDir) => ipcRenderer.invoke('fs:copy', root, src, destDir),
+  move: (root, src, destDir) => ipcRenderer.invoke('fs:move', root, src, destDir),
+  rename: (root, rel, name) => ipcRenderer.invoke('fs:rename', root, rel, name),
+  trash: (root, rel) => ipcRenderer.invoke('fs:trash', root, rel),
+  importPaths: (root, paths, destDir) => ipcRenderer.invoke('fs:import', root, paths, destDir),
+  dataUrl: (root, rel) => ipcRenderer.invoke('fs:dataUrl', root, rel),
+  showInFolder: (root, rel) => ipcRenderer.invoke('fs:showInFolder', root, rel),
+  openDefault: (root, rel) => ipcRenderer.invoke('fs:openDefault', root, rel),
+  listDir: (root, rel) => ipcRenderer.invoke('fs:listDir', root, rel),
+  pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
+  win: {
+    zoom: (d) => ipcRenderer.invoke('win:zoom', d),
+    fullscreen: () => ipcRenderer.invoke('win:fullscreen'),
+    devtools: () => ipcRenderer.invoke('win:devtools'),
+    quit: () => ipcRenderer.invoke('win:quit')
+  },
+  editRole: (role) => ipcRenderer.invoke('edit:role', role),
   exists: (p) => ipcRenderer.invoke('fs:exists', p),
   reveal: (p) => ipcRenderer.invoke('fs:reveal', p),
   searchText: (root, q) => ipcRenderer.invoke('search:text', root, q),

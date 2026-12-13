@@ -3,7 +3,7 @@
 Editor de código multi-linguagem para Windows, feito com Electron e o mesmo editor do VS Code (Monaco).
 Cria projetos prontos, instala o que cada linguagem precisa, roda o código num terminal de verdade e ajuda a digitar com sugestões e correções automáticas.
 
-**Versão atual:** 0.2.0 · gratuito
+**Versão atual:** 0.3.0 · gratuito
 
 ## Como rodar
 
@@ -27,6 +27,10 @@ npm start
 - **Pesquisa no topo (Ctrl+P):** arquivos, `>` comandos, `:` linha, `@` símbolos, `%` texto em todo o projeto.
 - **Sugestões e correções:** sugestão do resto da linha (Tab aceita), `<` e `>` esquecidos no HTML, `;` no fim da linha, parênteses e aspas que ficaram abertos, `:` no Python e palavras digitadas errado (`boddy` → `body`). Ctrl+Z desfaz.
 - **Configurações** em seções, com pesquisa. **Boas-vindas** com as novidades de cada versão.
+
+## Novidades da 0.3.0
+
+Menus no estilo do VS Code, temas completos, explorador com botão direito e arrastar e soltar, Django, idiomas (PT/EN/ES), atalhos editáveis, comandos personalizados e alinhamento automático ao colar. Veja o [CHANGELOG](CHANGELOG.md).
 
 ## Estrutura
 

@@ -133,6 +133,70 @@ ipcMain.handle('fs:mkdir', async (_e, root, rel) => { await fsp.mkdir(inside(roo
 ipcMain.handle('fs:exists', (_e, p) => fs.existsSync(p));
 ipcMain.handle('fs:reveal', (_e, p) => shell.openPath(p));
 
+/* ---------- Explorador: copiar, mover, renomear, lixeira, imagens ---------- */
+async function uniqueDest(full) {
+  if (!fs.existsSync(full)) return full;
+  const dir = path.dirname(full), ext = path.extname(full), base = path.basename(full, ext);
+  for (let i = 1; i < 999; i++) {
+    const cand = path.join(dir, `${base} (cópia${i > 1 ? ' ' + i : ''})${ext}`);
+    if (!fs.existsSync(cand)) return cand;
+  }
+  throw new Error('Não consegui achar um nome livre.');
+}
+async function moveAny(src, dest) {
+  try { await fsp.rename(src, dest); }
+  catch (e) { if (e.code !== 'EXDEV') throw e; await fsp.cp(src, dest, { recursive: true }); await fsp.rm(src, { recursive: true, force: true }); }
+}
+const relOf = (root, full) => path.relative(root, full).split(path.sep).join('/');
+ipcMain.handle('fs:copy', async (_e, root, srcRel, destDirRel) => {
+  const src = inside(root, srcRel), dir = inside(root, destDirRel || '.');
+  if (dir === src || dir.startsWith(src + path.sep)) throw new Error('Não dá pra copiar uma pasta para dentro dela mesma.');
+  const dest = await uniqueDest(path.join(dir, path.basename(src)));
+  await fsp.cp(src, dest, { recursive: true, errorOnExist: true });
+  return relOf(root, dest);
+});
+ipcMain.handle('fs:move', async (_e, root, srcRel, destDirRel) => {
+  const src = inside(root, srcRel), dir = inside(root, destDirRel || '.');
+  if (dir === src || dir.startsWith(src + path.sep)) throw new Error('Não dá pra mover uma pasta para dentro dela mesma.');
+  if (path.dirname(src) === dir) return srcRel;
+  const dest = path.join(dir, path.basename(src));
+  if (fs.existsSync(dest)) throw new Error(`Já existe "${path.basename(src)}" nesse lugar.`);
+  await moveAny(src, dest);
+  return relOf(root, dest);
+});
+ipcMain.handle('fs:rename', async (_e, root, rel, newName) => {
+  if (!newName || /[\\/:*?"<>|]/.test(newName)) throw new Error('Nome inválido.');
+  const src = inside(root, rel), dest = path.join(path.dirname(src), newName);
+  if (dest.toLowerCase() !== src.toLowerCase() && fs.existsSync(dest)) throw new Error(`Já existe "${newName}" nessa pasta.`);
+  await moveAny(src, dest);
+  return relOf(root, dest);
+});
+ipcMain.handle('fs:trash', async (_e, root, rel) => { await shell.trashItem(inside(root, rel)); return true; });
+ipcMain.handle('fs:import', async (_e, root, absPaths, destDirRel) => {
+  const dir = inside(root, destDirRel || '.'); const out = [];
+  for (const p of absPaths) { if (!fs.existsSync(p)) continue; const dest = await uniqueDest(path.join(dir, path.basename(p))); await fsp.cp(p, dest, { recursive: true }); out.push(relOf(root, dest)); }
+  return out;
+});
+ipcMain.handle('fs:dataUrl', async (_e, root, rel) => {
+  const full = inside(root, rel);
+  if ((await fsp.stat(full)).size > 25 * 1024 * 1024) throw new Error('Imagem grande demais para mostrar (mais de 25 MB).');
+  const mime = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.bmp': 'image/bmp', '.avif': 'image/avif' }[path.extname(full).toLowerCase()] || 'application/octet-stream';
+  return `data:${mime};base64,${(await fsp.readFile(full)).toString('base64')}`;
+});
+ipcMain.handle('fs:listDir', async (_e, root, rel) => {
+  const dir = inside(root, rel); const pre = rel ? rel.replace(/\/$/, '') + '/' : '';
+  return (await fsp.readdir(dir, { withFileTypes: true })).slice(0, 3000).map((e) => ({ p: pre + e.name, dir: e.isDirectory(), skip: e.isDirectory() }));
+});
+ipcMain.handle('fs:showInFolder', (_e, root, rel) => { shell.showItemInFolder(inside(root, rel || '.')); return true; });
+ipcMain.handle('fs:openDefault', (_e, root, rel) => shell.openPath(inside(root, rel)));
+
+/* ---------- Janela: zoom, tela cheia, editar, sair ---------- */
+ipcMain.handle('win:zoom', (_e, d) => { const wc = win.webContents; wc.setZoomLevel(d === 0 ? 0 : wc.getZoomLevel() + d); return wc.getZoomLevel(); });
+ipcMain.handle('win:fullscreen', () => { win.setFullScreen(!win.isFullScreen()); return win.isFullScreen(); });
+ipcMain.handle('win:devtools', () => win.webContents.toggleDevTools());
+ipcMain.handle('win:quit', () => app.quit());
+ipcMain.handle('edit:role', (_e, role) => { const wc = win.webContents; if (['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll', 'delete'].includes(role)) wc[role](); return true; });
+
 /* Busca de texto nos arquivos do projeto */
 ipcMain.handle('search:text', async (_e, root, query) => {
   const q = String(query || '').toLowerCase();

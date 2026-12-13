@@ -1,5 +1,20 @@
 # Histórico de versões
 
+## 0.3.0 — dezembro de 2026
+- Menus no topo como no VS Code: Arquivo, Editar, Seleção, Ver, Ir, Executar, Terminal e Ajuda.
+- Temas completos de interface (8), incluindo Escuro e Claro Clássicos no estilo do VS Code.
+- Explorador: seleção (Ctrl e Shift), menu do botão direito, arrastar e soltar (Ctrl copia), renomear (F2), copiar/recortar/colar, Lixeira, revelar no Explorador de Arquivos, abrir no terminal e pesquisar na pasta.
+- Novo arquivo/pasta é criado dentro da pasta selecionada.
+- Ícones do explorador aparecem ao passar o mouse; o nome do projeto encurta com "…".
+- Imagens abrem numa aba de visualização.
+- Caminho embaixo das abas até a função, classe ou tag do cursor.
+- Ícones por linguagem nas abas e no explorador; correção da aba de pré-visualização que ficava sem nome.
+- Nova linguagem: Django (ambiente, instalação, projeto e servidor).
+- Terminal só abre quando chamado ou se estava aberto no projeto; abas abertas voltam ao reabrir.
+- Idiomas: Português, English e Español.
+- Atalhos de teclado editáveis e comandos personalizados.
+- Alinhamento automático ao colar e enquanto digita; "Formatar documento" para Java, C#, C++, Go, Rust, PHP, Dart e Kotlin.
+
 ## 0.2.0 — dezembro de 2026
 - O NEXCODE virou app de desktop (Electron): cria pastas e arquivos de verdade.
 - Botão Procurar abre o seletor de pastas do Windows.
