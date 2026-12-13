@@ -31,6 +31,7 @@ const DEF = {
   browser: 'padrao', port: 5500, saveBeforeRun: true, clearOnRun: false, sw: 260, ph: 260, keys: {}, custom: []
 };
 const SET = { ...DEF, ...(store.settings || {}) };
+if (!Object.prototype.hasOwnProperty.call(I18N.LANGS, SET.lang)) SET.lang = 'pt';
 I18N.setLang(SET.lang);
 I18N.applyStatic();
 let recent = store.recent || [];
@@ -74,18 +75,29 @@ const editorOpts = () => ({
   inlineSuggest: { enabled: SET.inlineSuggest, suppressSuggestions: true, showToolbar: 'never' }, quickSuggestions: SET.suggestions, suggestOnTriggerCharacters: SET.suggestions,
   tabCompletion: 'on', acceptSuggestionOnEnter: 'off', formatOnPaste: SET.formatOnPaste, formatOnType: SET.formatOnType, autoIndent: 'full'
 });
-const ed = monaco.editor.create($('#mon'), { model: null, automaticLayout: true, smoothScrolling: true, scrollBeyondLastLine: false, padding: { top: 6 }, bracketPairColorization: { enabled: true }, guides: { bracketPairs: true }, stickyScroll: { enabled: true }, fixedOverflowWidgets: true, renderWhitespace: 'selection', ...editorOpts() });
+const createEditor = (container) => monaco.editor.create(container, { model: null, automaticLayout: true, smoothScrolling: true, scrollBeyondLastLine: false, padding: { top: 6 }, bracketPairColorization: { enabled: true }, guides: { bracketPairs: true }, stickyScroll: { enabled: true }, fixedOverflowWidgets: true, renderWhitespace: 'selection', ...editorOpts() });
+const ed = createEditor($('#mon'));
+let splitEd = null, activeEditor = ed, edFocused = false;
+const currentEditor = () => activeEditor || ed;
+function bindEditor(editor) {
+  editor.addCommand(monaco.KeyCode.Tab, () => editor.trigger('nexcode', 'editor.action.inlineSuggest.commit', {}), 'inlineSuggestionVisible');
+  editor.onDidFocusEditorText(() => { activeEditor = editor; edFocused = true; });
+  editor.onDidBlurEditorText(() => { setTimeout(() => { edFocused = ed.hasTextFocus() || !!splitEd?.hasTextFocus(); if (edFocused) activeEditor = splitEd?.hasTextFocus() ? splitEd : ed; }, 0); });
+  editor.onDidChangeCursorPosition((e) => {
+    if (activeEditor !== editor) return;
+    $('#stPos').textContent = t('st.ln', { l: e.position.lineNumber, c: e.position.column });
+    crumbSyms();
+  });
+}
+bindEditor(ed);
 let fixCount = 0;
-NexSmart.install(monaco, () => SET, (m) => {
+const attachSmart = NexSmart.install(monaco, () => SET, (m) => {
   if (m.type === 'fix') { fixCount++; $('#stFix').textContent = '✦ ' + t('st.fixes', { n: fixCount }); toast(t('t.corrected', { a: m.from, b: m.to }), 'ai'); }
   else if (m.type === 'tag') toast(t('t.tag', { a: m.text }), 'ai');
-})(ed);
-NexFormat.install(monaco, () => SET)(ed);
-ed.addCommand(monaco.KeyCode.Tab, () => ed.trigger('nexcode', 'editor.action.inlineSuggest.commit', {}), 'inlineSuggestionVisible');
-let edFocused = false;
-ed.onDidFocusEditorText(() => { edFocused = true; });
-ed.onDidBlurEditorText(() => { setTimeout(() => { edFocused = ed.hasTextFocus(); }, 0); });
-ed.onDidChangeCursorPosition((e) => { $('#stPos').textContent = t('st.ln', { l: e.position.lineNumber, c: e.position.column }); crumbSyms(); });
+});
+attachSmart(ed);
+const attachFormat = NexFormat.install(monaco, () => SET);
+attachFormat(ed);
 
 /* ---------- Tema da interface inteira ---------- */
 const termTheme = (th) => ({ background: th.ui.bg, foreground: th.ui.ink, cursor: th.ui.acc2, cursorAccent: th.ui.bg, selectionBackground: th.ui.sel, ...(th.type === 'light' ? LIGHT_ANSI : DARK_ANSI) });
@@ -96,6 +108,7 @@ function applyTheme(id) {
   if (!th.ui.title) st.setProperty('--title', th.ui.p1);
   st.setProperty('--edbg', th.syn.bg); st.colorScheme = th.type;
   monaco.editor.setTheme('nx-' + th.id);
+  nex.win.theme({ color: th.ui.title || th.ui.p1, symbolColor: th.ui.ink }).catch((err) => toast(errMsg(err), 'err'));
   for (const tm of terms.values()) tm.xt.options.theme = termTheme(th);
   renderStatus();
 }
@@ -126,12 +139,18 @@ dragBar($('#sash'), 'x', (d, end) => { if (end === null) { sw0 = SET.sw; return;
 dragBar($('#grip'), 'y', (d, end) => { if (end === null) { ph0 = $('#panel').offsetHeight; return; } if (end) { saveSettings(); fitTerm(); return; } SET.ph = Math.max(80, Math.min($('#work').clientHeight - 90, ph0 - d)); applyLayout(); fitTerm(); });
 $('#sash').addEventListener('dblclick', () => { SET.sw = 260; applyLayout(); saveSettings(); });
 $('#grip').addEventListener('dblclick', () => { SET.ph = 260; applyLayout(); saveSettings(); fitTerm(); });
-const toggleSide = () => document.body.classList.toggle('noside');
+const toggleSide = () => {
+  document.body.classList.toggle('noside');
+  requestAnimationFrame(() => {
+    $('#tabs .tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    fitTerm();
+  });
+};
 const panelOpen = () => !document.body.classList.contains('nopanel');
 function showPanel() { if (!panelOpen()) { document.body.classList.remove('nopanel'); setTimeout(fitTerm, 30); saveProjectState(); } }
 function hidePanel() { document.body.classList.add('nopanel'); saveProjectState(); }
 async function togglePanel() {
-  if (panelOpen()) { hidePanel(); ed.focus(); return; }
+  if (panelOpen()) { hidePanel(); currentEditor().focus(); return; }
   showPanel(); if (!terms.size) await newTerminal(); else terms.get(activeTerm)?.xt.focus();
 }
 let maxed = false, phBefore = 260;
@@ -388,7 +407,7 @@ async function openPath(rel, pin = false, line = null, focus = false) {
     if (!pin) previewId = id;
   } else if (pin && previewId === id) previewId = null;
   activate(id, focus);
-  if (line) { ed.setPosition({ lineNumber: line, column: 1 }); ed.revealLineInCenter(line); ed.focus(); }
+  if (line) { const editor = currentEditor(); editor.setPosition({ lineNumber: line, column: 1 }); editor.revealLineInCenter(line); editor.focus(); }
 }
 function dropDoc(tab) { if (tab?.kind !== 'file') return; const d = docs.get(tab.p); if (d && !d.dirty) { d.model.dispose(); docs.delete(tab.p); } }
 function onEdit(doc) {
@@ -402,9 +421,9 @@ function onEdit(doc) {
 async function save(rel, manual = false) {
   const d = docs.get(rel); if (!d || !P) return;
   clearTimeout(d.timer);
-  if (manual && SET.formatOnSave && ed.getModel() === d.model) { try { await ed.getAction('editor.action.formatDocument')?.run(); } catch {} }
+  if (manual && SET.formatOnSave && currentEditor().getModel() === d.model) { try { await currentEditor().getAction('editor.action.formatDocument')?.run(); } catch {} }
   const v = d.model.getAlternativeVersionId();
-  try { await nex.write(P.root, d.rel, d.model.getValue()); d.saved = v; d.dirty = d.model.getAlternativeVersionId() !== v; renderTabs(); }
+  try { await nex.write(P.root, d.rel, d.model.getValue()); d.saved = v; d.dirty = d.model.getAlternativeVersionId() !== v; renderTabs(); if (sideView === 'scm') refreshScm(); }
   catch (err) { toast(t('t.saveFail', { e: errMsg(err) }), 'err'); }
 }
 const activeTab = () => tabs.find((x) => x.id === activeId);
@@ -413,10 +432,46 @@ const saveAll = async () => { for (const [rel, d] of docs) if (d.dirty) await sa
 function activate(id, focus = false) {
   activeId = id;
   const tb = tabs.find((x) => x.id === id), view = $('#view');
-  if (!tb) { ed.setModel(null); $('#mon').hidden = true; view.hidden = false; renderEmpty(); }
-  else if (tb.kind === 'file') { $('#mon').hidden = false; view.hidden = true; ed.setModel(docs.get(tb.p).model); if (focus) ed.focus(); }
-  else { $('#mon').hidden = true; view.hidden = false; if (tb.kind === 'welcome') renderWelcome(); else if (tb.kind === 'settings') renderSettings(tb.section); else renderImage(tb.p); }
+  if (!tb) {
+    ed.setModel(null); splitEd?.setModel(null);
+    $('#mon').hidden = true; $('#splitMonHost').hidden = true; view.hidden = false; renderEmpty();
+  } else if (tb.kind === 'file') {
+    const model = docs.get(tb.p).model;
+    $('#mon').hidden = false; $('#splitMonHost').hidden = !splitEd; view.hidden = true;
+    ed.setModel(model); splitEd?.setModel(model);
+    if (focus) currentEditor().focus();
+  } else {
+    $('#mon').hidden = true; $('#splitMonHost').hidden = true; view.hidden = false;
+    if (tb.kind === 'welcome') renderWelcome(); else if (tb.kind === 'settings') renderSettings(tb.section); else if (tb.kind === 'extension') renderExtDetails(tb.extId); else renderImage(tb.p);
+  }
   renderTabs(); markSel(); renderStatus(); renderCrumbs(); saveProjectState();
+}
+function toggleSplitEditor() {
+  if (splitEd) {
+    splitEd.dispose(); splitEd = null;
+    $('#splitMonHost').hidden = true; $('#ed').classList.remove('editor-split');
+    $('#bSplit').setAttribute('aria-pressed', 'false');
+    if (activeEditor !== ed) { activeEditor = ed; if (activeTab()?.kind === 'file') ed.focus(); }
+    return;
+  }
+  const tb = activeTab();
+  if (tb?.kind !== 'file') { toast(t('pal.noFile'), 'info'); return; }
+  const host = $('#splitMonHost');
+  host.hidden = false; $('#ed').classList.add('editor-split');
+  let editor;
+  try {
+    editor = createEditor($('#splitMon'));
+    splitEd = editor;
+    splitEd.setModel(docs.get(tb.p).model);
+    bindEditor(splitEd); attachSmart(splitEd); attachFormat(splitEd);
+    $('#bSplit').setAttribute('aria-pressed', 'true');
+    splitEd.focus();
+  } catch (err) {
+    editor?.dispose(); splitEd = null;
+    host.hidden = true; $('#ed').classList.remove('editor-split');
+    $('#bSplit').setAttribute('aria-pressed', 'false');
+    toast(errMsg(err), 'err');
+  }
 }
 async function closeTab(id, noSave = false) {
   const i = tabs.findIndex((x) => x.id === id); if (i < 0) return;
@@ -425,12 +480,13 @@ async function closeTab(id, noSave = false) {
   tabs.splice(i, 1); if (previewId === id) previewId = null;
   if (activeId === id) activate((tabs[i] || tabs[i - 1])?.id || null); else { renderTabs(); saveProjectState(); }
 }
-const SPECIAL_ICON = { welcome: '<svg class="fi" width="16" height="16" viewBox="0 0 64 64"><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" fill="none" stroke="#06B6D4" stroke-width="5"/><path d="M23 42V22l18 20V22" fill="none" stroke="#2563EB" stroke-width="6" stroke-linecap="round"/></svg>', settings: '<svg class="fi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg>' };
+const SPECIAL_ICON = { welcome: '<svg class="fi" width="16" height="16" viewBox="0 0 64 64"><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" fill="none" stroke="#06B6D4" stroke-width="5"/><path d="M23 42V22l18 20V22" fill="none" stroke="#2563EB" stroke-width="6" stroke-linecap="round"/></svg>', settings: '<svg class="fi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg>', extension: '<svg class="fi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M6 2h2a1.5 1.5 0 1 1 3 0h2v4h1a1.5 1.5 0 1 1 0 3h-1v5H8v-1a1.5 1.5 0 1 0-3 0v1H2V9h1a1.5 1.5 0 1 0 0-3H2V2h4z"/></svg>' };
 function renderTabs() {
+  $('.tabbar .acts').hidden = activeTab()?.kind !== 'file';
   $('#tabs').innerHTML = tabs.map((tb) => {
-    const name = tb.p ? baseName(tb.p) : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
+    const name = tb.p ? baseName(tb.p) : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
     const dirty = tb.kind === 'file' && docs.get(tb.p)?.dirty;
-    const ic = tb.p ? fileIcon(tb.p) : SPECIAL_ICON[tb.kind];
+    const ic = tb.p ? fileIcon(tb.p) : SPECIAL_ICON[tb.kind] || '';
     const title = tb.p ? tb.p + (tb.id === previewId ? ` (${t('tab.preview')})` : '') : name;
     return `<div class="tab${tb.id === activeId ? ' on' : ''}${tb.id === previewId ? ' preview' : ''}${dirty ? ' dirty' : ''}" role="tab" aria-selected="${tb.id === activeId}" data-id="${esc(tb.id)}" title="${esc(title)}">${ic}<span class="tn">${esc(name)}</span><button class="tx" data-x="${esc(tb.id)}" aria-label="${esc(t('tab.close'))}"><span>×</span></button></div>`;
   }).join('');
@@ -445,6 +501,11 @@ function openSpecial(kind, section) {
   if (!tabs.some((x) => x.id === kind)) tabs.push({ id: kind, kind });
   tabs.find((x) => x.id === kind).section = section;
   activate(kind);
+}
+function openExtDetails(id) {
+  const tabId = 'extension:' + id;
+  if (!tabs.some((x) => x.id === tabId)) tabs.push({ id: tabId, kind: 'extension', extId: id });
+  activate(tabId);
 }
 function renderEmpty() {
   const k = (id) => esc(keyFor(id) || '');
@@ -479,7 +540,7 @@ function renderCrumbs() {
   el.innerHTML = h;
 }
 function computeSyms() {
-  const model = ed.getModel(), pos = ed.getPosition();
+  const editor = currentEditor(), model = editor.getModel(), pos = editor.getPosition();
   if (!model || !pos) return [];
   const lang = model.getLanguageId();
   if (lang === 'html' || lang === 'xml' || lang === 'php' || lang === 'vue') {
@@ -518,7 +579,7 @@ const crumbSyms = debounce(() => { const next = computeSyms(); if (JSON.stringif
 $('#crumbs').addEventListener('click', (e) => {
   const d = e.target.closest('[data-cd]'); if (d) { showSide('files'); let acc = ''; for (const s of d.dataset.cd.split('/')) { acc = acc ? acc + '/' + s : s; expanded.add(acc); } selectOnly(d.dataset.cd); return; }
   const f = e.target.closest('[data-cf]'); if (f) { const p = activeTab()?.p; if (p) { showSide('files'); let acc = ''; for (const s of p.split('/').slice(0, -1)) { acc = acc ? acc + '/' + s : s; expanded.add(acc); } selectOnly(p); } return; }
-  const l = e.target.closest('[data-cl]'); if (l) { const ln = +l.dataset.cl; ed.setPosition({ lineNumber: ln, column: 1 }); ed.revealLineInCenter(ln); ed.focus(); }
+  const l = e.target.closest('[data-cl]'); if (l) { const editor = currentEditor(), ln = +l.dataset.cl; editor.setPosition({ lineNumber: ln, column: 1 }); editor.revealLineInCenter(ln); editor.focus(); }
 });
 
 /* ---------- Barra de status ---------- */
@@ -550,7 +611,7 @@ async function openProject(root, { openMain = false } = {}) {
   nex.store.set({ recent, lastProject: root });
   if (P.config?.tema && T[P.config.tema]) applyTheme(P.config.tema);
   document.title = P.name + ' — NEXCODE';
-  renderTree(); renderExtList(); renderStatus(); buildMenus();
+  renderTree(); renderExtList(); renderStatus(); buildMenus(); if (sideView === 'scm') refreshScm();
   if (P.files.some((f) => /\.py$/.test(f.p))) nex.checkRuntime('python --version', 'Python 3').then((v) => { pyVersion = v.ok ? v.version.replace('Python ', '') : ''; renderStatus(); });
   // Volta como estava: abas, terminal aberto ou fechado
   restoring = true;
@@ -574,7 +635,7 @@ async function closeProjectQuiet() {
 async function closeFolder() {
   saveProjectState(true);
   await closeProjectQuiet(); P = null; document.title = 'NEXCODE';
-  hidePanelSilent(); renderTree(); renderStatus(); activate(activeId); buildMenus();
+  hidePanelSilent(); renderTree(); renderStatus(); activate(activeId); buildMenus(); if (sideView === 'scm') refreshScm();
 }
 function mainFile(list) {
   const order = ['index.html', 'templates/index.html', 'src/index.js', 'src/app.ts', 'src/main.py', 'main.py', 'manage.py', 'lib/main.dart', 'src/Main.kt', 'src/Main.java', 'Program.cs', 'src/main.cpp', 'src/main.rs', 'main.go', 'index.php'];
@@ -597,7 +658,22 @@ async function newTerminal(kind = SET.shell, cwd) {
   try {
     el = document.createElement('div'); el.className = 'xt'; $('#terms').appendChild(el);
     xt = new Terminal({ fontFamily: FONTS[SET.fontFamily], fontSize: SET.termFontSize, cursorBlink: SET.termCursorBlink, theme: termTheme(T[SET.theme] || T.nexcode), scrollback: 5000, allowTransparency: true });
-    const fit = new FitAddon.FitAddon(); xt.loadAddon(fit); xt.open(el); try { fit.fit(); } catch {}
+    const fit = new FitAddon.FitAddon(); xt.loadAddon(fit); xt.open(el);
+    xt.attachCustomKeyEventHandler((e) => {
+      if (e.type !== 'keydown' || !(e.ctrlKey || e.metaKey)) return true;
+      const key = e.key.toLowerCase();
+      if (key === 'c' && xt.hasSelection()) {
+        e.preventDefault();
+        writeTermClipboard(xt.getSelection()).catch((err) => toast(errMsg(err), 'err'));
+        return false;
+      }
+      if (key === 'v') {
+        e.preventDefault();
+        readTermClipboard().then((text) => { if (text) xt.paste(text); }).catch((err) => toast(errMsg(err), 'err'));
+        return false;
+      }
+      return true;
+    });
     const r = await nex.term.create({ cwd: cwd || P?.root, shell: kind, cols: xt.cols, rows: xt.rows, venv: SET.venv && !!P?.venv });
     id = r.id;
     const n = [...terms.values()].filter((x) => x.name === r.name).length;
@@ -615,6 +691,22 @@ async function newTerminal(kind = SET.shell, cwd) {
     toast(errMsg(err), 'err');
     throw err;
   }
+}
+async function writeTermClipboard(text) {
+  let electronError;
+  if (typeof nex.clipboard?.writeText === 'function') {
+    try { await nex.clipboard.writeText(text); return; } catch (err) { electronError = err; }
+  }
+  if (typeof navigator.clipboard?.writeText === 'function') { await navigator.clipboard.writeText(text); return; }
+  throw electronError || new Error(t('ex.clipboardUnavailable'));
+}
+async function readTermClipboard() {
+  let electronError;
+  if (typeof nex.clipboard?.readText === 'function') {
+    try { return await nex.clipboard.readText(); } catch (err) { electronError = err; }
+  }
+  if (typeof navigator.clipboard?.readText === 'function') return navigator.clipboard.readText();
+  throw electronError || new Error(t('ex.clipboardUnavailable'));
 }
 function pipeInput(tm, d) {
   const redraw = (previousLength) => {
@@ -693,7 +785,13 @@ function renderTermList() {
   l.innerHTML = [...terms.values()].map((tm) => `<button class="${tm.id === activeTerm ? 'on' : ''}" data-t="${tm.id}" title="${esc(SHELL_NAME[tm.name] || tm.name)}">${TICON}<span>${esc(tm.label)}</span><i data-k="${tm.id}" title="${esc(t('cmd.killTerm'))}">×</i></button>`).join('');
 }
 $('#tlist').addEventListener('click', (e) => { const k = e.target.closest('[data-k]'); if (k) { killTerm(+k.dataset.k); return; } const b = e.target.closest('[data-t]'); if (b) selectTerm(+b.dataset.t); });
-const fitTerm = debounce(() => { const tm = terms.get(activeTerm); if (tm && !tm.el.hidden && tm.el.offsetHeight) { try { tm.fit.fit(); } catch {} } }, 40);
+const fitTerm = debounce(() => {
+  const tm = terms.get(activeTerm);
+  if (!tm || tm.el.hidden || !tm.el.isConnected) return;
+  const { width, height } = tm.el.getBoundingClientRect();
+  if (width < 2 || height < 2) return;
+  try { tm.fit.fit(); } catch (err) { console.error('Não foi possível ajustar o tamanho do terminal.', err); }
+}, 60);
 new ResizeObserver(fitTerm).observe($('#terms'));
 $('#tNew').addEventListener('click', () => newTerminal());
 $('#tKill').addEventListener('click', () => killTerm(activeTerm));
@@ -742,7 +840,7 @@ async function run() {
   nex.term.write(tm.id, cmd + '\r'); tm.xt.focus();
 }
 const stop = () => { if (activeTerm != null) nex.term.write(activeTerm, '\x03'); };
-$('#bRun').addEventListener('click', run); $('#bRun2').addEventListener('click', run); $('#bStop').addEventListener('click', stop);
+$('#bRun2').addEventListener('click', run); $('#bStop2').addEventListener('click', stop);
 async function runCustom(c) {
   if (!c.cmd) return;
   const tb = activeTab();
@@ -756,8 +854,9 @@ let searchScope = '';
 function showSide(v) {
   sideView = v; document.body.classList.remove('noside');
   $$('.act [data-v]').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-  $('#vFiles').hidden = v !== 'files'; $('#vSearch').hidden = v !== 'search'; $('#vExt').hidden = v !== 'ext';
+  $('#vFiles').hidden = v !== 'files'; $('#vSearch').hidden = v !== 'search'; $('#vExt').hidden = v !== 'ext'; $('#vScm').hidden = v !== 'scm';
   if (v === 'search') setTimeout(() => $('#sIn').focus(), 20);
+  if (v === 'scm') refreshScm();
   saveProjectState();
 }
 function findIn(dir) { searchScope = dir; showSide('search'); $('#sIn').placeholder = t('srch.ph') + (dir ? ` — ${dir}/` : ''); doSearch(); }
@@ -771,18 +870,155 @@ const doSearch = debounce(async () => {
 }, 250);
 $('#sIn').addEventListener('input', doSearch);
 $('#sRes').addEventListener('click', (e) => { const b = e.target.closest('[data-sp]'); if (b) openPath(b.dataset.sp, true, +b.dataset.sl); });
-function renderExtList() {
-  const inst = new Set(P?.config?.extensoes || []);
-  $('#extList').innerHTML = `<div class="sh"><span>${esc(t('ext.title'))}</span><span style="padding-right:10px">${P ? esc(t('ext.inProject', { n: inst.size })) : ''}</span></div>` + EXTS.map((e) => `<div class="xrow"><div class="xic" style="background:${e.c}">${esc(e.n[0])}</div><div><b>${esc(e.n)}</b><small>${esc(e.d)}</small></div><button class="xb${inst.has(e.id) ? ' in' : ''}" data-x="${e.id}">${esc(t(inst.has(e.id) ? 'ext.remove' : 'ext.install'))}</button></div>`).join('');
+let extQuery = '';
+function extensionVersions() {
+  const versions = P?.config?.extensoesVersoes;
+  return versions && typeof versions === 'object' && !Array.isArray(versions) ? versions : {};
 }
-$('#extList').addEventListener('click', async (e) => {
-  const b = e.target.closest('[data-x]'); if (!b) return;
+function extensionAction(id) {
+  const installed = new Set(P?.config?.extensoes || []).has(id);
+  if (!installed) return 'install';
+  return extensionVersions()[id] !== VERSION ? 'update' : 'remove';
+}
+async function setProjectExtension(id, action) {
+  const ext = X[id];
+  if (!ext) return;
   if (!P) { toast(t('ex.openProjectFirst'), 'info'); return; }
-  P.config = P.config || { nome: P.name, linguagens: [], extensoes: [] };
-  const s = new Set(P.config.extensoes || []); const id = b.dataset.x;
-  s.has(id) ? s.delete(id) : s.add(id); P.config.extensoes = [...s];
-  await nex.write(P.root, '.nexcode/projeto.json', JSON.stringify(P.config, null, 2) + '\n');
-  toast(t(s.has(id) ? 'ext.installed' : 'ext.removed', { n: X[id].n }), 'ok'); renderExtList();
+  const root = P.root;
+  const config = { ...(P.config || { nome: P.name, linguagens: [], extensoes: [] }) };
+  const installed = new Set(Array.isArray(config.extensoes) ? config.extensoes : []);
+  const versions = { ...extensionVersions() };
+  if (action === 'remove') { installed.delete(id); delete versions[id]; }
+  else {
+    installed.add(id); versions[id] = VERSION;
+  }
+  config.extensoes = [...installed]; config.extensoesVersoes = versions;
+  try {
+    await nex.write(root, '.nexcode/projeto.json', JSON.stringify(config, null, 2) + '\n');
+    if (P?.root === root) {
+      P.config = config;
+      renderExtList();
+      if (activeTab()?.kind === 'extension' && activeTab()?.extId === id) renderExtDetails(id);
+    }
+    toast(t(action === 'remove' ? 'ext.removed' : action === 'update' ? 'ext.updated' : 'ext.installed', { n: ext.n, v: VERSION }), 'ok');
+  } catch (err) { toast(errMsg(err), 'err'); }
+}
+function renderExtList() {
+  const installed = new Set(P?.config?.extensoes || []);
+  const q = norm(extQuery);
+  const matches = EXTS.filter((ext) => !q || norm(ext.n + ' ' + ext.d + ' ' + ext.id).includes(q));
+  $('#extList').innerHTML = `<div class="sh"><span>${esc(t('ext.title'))}</span><span style="padding-right:10px">${P ? esc(t('ext.inProject', { n: installed.size })) : ''}</span></div>
+    <div class="ext-tools"><input class="t" id="extSearch" value="${esc(extQuery)}" placeholder="${esc(t('ext.search'))}" aria-label="${esc(t('ext.search'))}"></div>
+    <div class="sbody">${matches.length ? matches.map((ext) => {
+      const action = extensionAction(ext.id);
+      const label = action === 'install' ? t('ext.install') : action === 'update' ? t('ext.update') : t('ext.remove');
+      return `<div class="xrow"><button class="xinfo" data-ext-details="${ext.id}" title="${esc(t('ext.details'))}"><i class="xic" style="background:${ext.c}">${esc(ext.n[0])}</i><span><b>${esc(ext.n)}</b><small>${esc(ext.d)}</small></span></button><button class="xb${installed.has(ext.id) ? ' in' : ''}" data-ext-action="${action}" data-ext-id="${ext.id}"${P ? '' : ' disabled'}>${esc(label)}</button></div>`;
+    }).join('') : `<div class="empty-side">${esc(t('ext.noResults'))}</div>`}</div>`;
+}
+function renderExtDetails(id) {
+  const ext = X[id];
+  if (!ext) { $('#view').innerHTML = `<div class="empty-side">${esc(t('ext.noResults'))}</div>`; return; }
+  const installed = new Set(P?.config?.extensoes || []).has(id);
+  const action = extensionAction(id);
+  const actionLabel = action === 'install' ? t('ext.install') : action === 'update' ? t('ext.update') : t('ext.remove');
+  const currentVersion = extensionVersions()[id] || '0.0.0';
+  const supported = ext.f === '*' ? t('ext.allLanguages') : Array.isArray(ext.f) && ext.f.length ? ext.f.map((l) => L[l]?.name || l).join(', ') : t('ext.general');
+  $('#view').innerHTML = `<article class="ext-detail"><header class="ext-detail-head"><i class="xic" style="background:${ext.c}">${esc(ext.n[0])}</i><div><h1>${esc(ext.n)}</h1><span class="publisher">NEXCODE · ${esc(t('ext.details'))}</span></div></header>
+    <p class="description">${esc(ext.d)}</p><div class="actions"><button class="btn pri" data-ext-action="${action}" data-ext-id="${ext.id}"${P ? '' : ' disabled'}>${esc(actionLabel)}</button></div>
+    <div class="version-info">${installed ? `<span>${esc(t('ext.installedVersion', { v: currentVersion }))}</span>` : ''}<span>${esc(t('ext.availableVersion', { v: VERSION }))}</span><span>${esc(t('ext.supported'))}: ${esc(supported)}</span></div>
+    <p class="notice">${esc(t('ext.bundledNote'))}</p></article>`;
+}
+$('#extList').addEventListener('input', (e) => {
+  if (e.target.id !== 'extSearch') return;
+  extQuery = e.target.value; renderExtList();
+  const input = $('#extSearch'); input.focus(); input.setSelectionRange(extQuery.length, extQuery.length);
+});
+$('#extList').addEventListener('click', (e) => {
+  const detail = e.target.closest('[data-ext-details]'); if (detail) { openExtDetails(detail.dataset.extDetails); return; }
+  const action = e.target.closest('[data-ext-action]'); if (action) setProjectExtension(action.dataset.extId, action.dataset.extAction);
+});
+
+let scmData = null, scmError = '', scmBusy = false, commitMessage = '';
+function scmNotice() {
+  if (!P) return t('scm.noProject');
+  if (scmError) return t('scm.statusError', { e: scmError });
+  if (!scmData) return t('scm.refresh');
+  if (!scmData.gitAvailable) return t('scm.gitMissing');
+  if (!scmData.repo) return t('scm.repoNeeded');
+  if (!scmData.ghInstalled) return t('scm.ghMissing');
+  if (!scmData.authenticated) return t('scm.authNeeded');
+  if (!scmData.remoteGithub) return t('scm.remoteNeeded');
+  return t('scm.connected');
+}
+function renderScm() {
+  const data = scmData, files = data?.files || [];
+  const staged = files.filter((file) => file.staged), unstaged = files.filter((file) => file.unstaged);
+  const canCommit = !!data?.connected && staged.length > 0 && !scmBusy;
+  const stateDetail = data?.repo ? t('scm.branch', { n: data.branch }) : '';
+  const row = (file, action) => `<div class="scm-file"><span class="status">${esc(file.code)}</span><span class="path" title="${esc(file.path)}">${esc(file.path)}</span><button class="ib" data-scm-file="${action}" data-scm-path="${esc(file.path)}" aria-label="${esc(t(action === 'stage' ? 'scm.stage' : 'scm.unstage'))}" title="${esc(t(action === 'stage' ? 'scm.stage' : 'scm.unstage'))}">${action === 'stage' ? '+' : '−'}</button></div>`;
+  const connectionAction = data?.ghInstalled && !data.authenticated ? `<button class="btn pri sm" data-scm-connect>${esc(t('scm.connect'))}</button>` : '';
+  const changedFiles = data?.repo ? `<section class="scm-group"><h3>${esc(t('scm.staged'))} · ${staged.length}</h3>${staged.length ? staged.map((file) => row(file, 'unstage')).join('') : `<div class="scm-empty">${esc(t('scm.noStaged'))}</div>`}</section>
+    <section class="scm-group"><h3>${esc(t('scm.unstaged'))} · ${unstaged.length}${unstaged.length ? ` <button class="btn sm" data-scm-stage-all>${esc(t('scm.stageAll'))}</button>` : ''}</h3>${unstaged.length ? unstaged.map((file) => row(file, 'stage')).join('') : `<div class="scm-empty">${esc(t('scm.noChanges'))}</div>`}</section>` : '';
+  $('#scmView').innerHTML = `<div class="scm"><header class="scm-head"><h2>${esc(t('scm.title'))}</h2><button class="ib" data-scm-refresh title="${esc(t('scm.refresh'))}" aria-label="${esc(t('scm.refresh'))}"${scmBusy ? ' disabled' : ''}>↻</button></header>
+    <div class="scm-state"><strong>${esc(scmNotice())}</strong>${esc(stateDetail)}${scmBusy ? ` · ${esc(t('scm.loading'))}` : ''}</div>${connectionAction}
+    ${changedFiles}<div class="scm-commit"><textarea id="scmMessage" placeholder="${esc(t('scm.commitPlaceholder'))}">${esc(commitMessage)}</textarea><button class="btn pri" data-scm-commit${canCommit ? '' : ' disabled'}>${esc(t('scm.commit'))}</button></div></div>`;
+}
+async function refreshScm() {
+  if (!P) { scmData = null; scmError = ''; scmBusy = false; renderScm(); return; }
+  const root = P.root;
+  scmBusy = true; scmError = ''; renderScm();
+  try {
+    const data = await nex.scm.status(root);
+    if (P?.root !== root) return;
+    scmData = data;
+  } catch (err) {
+    if (P?.root !== root) return;
+    scmData = null; scmError = errMsg(err);
+  } finally {
+    if (P?.root === root) { scmBusy = false; renderScm(); }
+  }
+}
+async function connectGithub() {
+  if (!P) { toast(t('scm.noProject'), 'info'); return; }
+  const root = P.root;
+  try {
+    const data = await nex.scm.status(root);
+    if (P?.root !== root) return;
+    if (!data.ghInstalled) { scmData = data; renderScm(); toast(t('scm.ghMissing'), 'err'); return; }
+    if (data.authenticated) { await refreshScm(); return; }
+    const tm = await newTerminal(SET.shell, root);
+    if (tm.mode === 'pipe') tm.xt.write('gh auth login\r\n');
+    nex.term.write(tm.id, 'gh auth login\r');
+    toast(t('scm.loginStarted'), 'info');
+  } catch (err) { toast(errMsg(err), 'err'); }
+}
+$('#scmView').addEventListener('input', (e) => { if (e.target.id === 'scmMessage') commitMessage = e.target.value; });
+$('#scmView').addEventListener('click', async (e) => {
+  const button = e.target.closest('button');
+  if (!button) return;
+  if (button.hasAttribute('data-scm-refresh')) { await refreshScm(); return; }
+  if (button.hasAttribute('data-scm-connect')) { await connectGithub(); return; }
+  if (!P) { toast(t('scm.noProject'), 'info'); return; }
+  const root = P.root;
+  if (button.hasAttribute('data-scm-stage-all')) {
+    try { await nex.scm.stageAll(root); await refreshScm(); }
+    catch (err) { toast(errMsg(err), 'err'); }
+    return;
+  }
+  if (button.hasAttribute('data-scm-file')) {
+    try { await nex.scm.stage(root, button.dataset.scmPath, button.dataset.scmFile === 'stage'); await refreshScm(); }
+    catch (err) { toast(errMsg(err), 'err'); }
+    return;
+  }
+  if (button.hasAttribute('data-scm-commit')) {
+    if (!commitMessage.trim()) { toast(t('scm.commitEmpty'), 'info'); return; }
+    if ([...docs.values()].some((doc) => doc.dirty)) { toast(t('scm.saveFirst'), 'info'); return; }
+    try {
+      await nex.scm.commit(root, commitMessage);
+      commitMessage = ''; toast(t('scm.commitSuccess'), 'ok');
+    } catch (err) { toast(errMsg(err), 'err'); }
+    await refreshScm();
+  }
 });
 
 /* ================= Menus ================= */
@@ -795,6 +1031,7 @@ function showMenu(items, at, owner = null) {
   const mw = menu.offsetWidth, mh = menu.offsetHeight;
   let x = r.left, y = r.bottom + 2;
   if (at.id === 'aGear') { x = r.right + 6; y = r.bottom - mh; }
+  if (['aLayout', 'bMore'].includes(at.id) || at.dataset?.menuOverflow) x = r.right - mw;
   menu.style.left = Math.max(4, Math.min(x, innerWidth - mw - 4)) + 'px';
   menu.style.top = Math.max(4, Math.min(y, innerHeight - mh - 4)) + 'px';
   menu.onclick = (e) => { const b = e.target.closest('[data-i]'); if (!b) return; closeMenu(); items[+b.dataset.i].run(); };
@@ -809,10 +1046,41 @@ menu.addEventListener('keydown', (e) => {
   if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && menuOwner != null) { e.preventDefault(); openTopMenu((menuOwner + (e.key === 'ArrowRight' ? 1 : -1) + MENUS.length) % MENUS.length, true); }
 });
 $('#aGear').addEventListener('click', (e) => showMenu([cmdItem('view.palette'), '-', cmdItem('pref.settings'), cmdItem('pref.theme'), cmdItem('pref.language'), cmdItem('pref.keys'), cmdItem('pref.custom'), cmdItem('view.extensions'), '-', cmdItem('help.welcome'), cmdItem('help.about')], e.currentTarget));
+function openLayoutMenu(anchor = $('#aLayout')) {
+  showMenu([
+    { t: t('cmd.toggleSide'), k: 'Ctrl+B', check: !document.body.classList.contains('noside'), run: toggleSide },
+    { t: t('cmd.togglePanel'), k: 'Ctrl+J', check: panelOpen(), run: togglePanel },
+    '-', cmdItem('view.minimap'), cmdItem('view.wrap')
+  ], anchor);
+}
+function copyActivePath(relative) {
+  const p = activeTab()?.p;
+  if (!p) return;
+  const clipboard = navigator.clipboard;
+  if (!clipboard?.writeText) { toast(t('ex.clipboardUnavailable'), 'err'); return; }
+  clipboard.writeText(relative ? p : absOf(p))
+    .then(() => toast(t('ex.pathCopied'), 'info'))
+    .catch((err) => toast(errMsg(err), 'err'));
+}
+function openEditorActionsMenu(anchor = $('#bMore')) {
+  const hasFile = !!activeTab()?.p;
+  showMenu([
+    cmdItem('run.run'), cmdItem('run.stop'), '-',
+    cmdItem('view.splitEditor'), '-',
+    { ...cmdItem('file.closeTab'), dis: !activeTab() },
+    { ...cmdItem('file.closeAll'), dis: !tabs.length },
+    '-', { t: t('ex.copyPath'), run: () => copyActivePath(false), dis: !hasFile },
+    { t: t('ex.copyRel'), run: () => copyActivePath(true), dis: !hasFile },
+    { ...cmdItem('help.reveal'), dis: !P }
+  ], anchor);
+}
+$('#aLayout').addEventListener('click', (e) => openLayoutMenu(e.currentTarget));
+$('#bMore').addEventListener('click', (e) => openEditorActionsMenu(e.currentTarget));
+$('#bSplit').addEventListener('click', toggleSplitEditor);
 
 /* ================= Comandos e atalhos ================= */
-const ed_ = (action) => () => { ed.focus(); ed.trigger('nexcode', action, {}); };
-const role = (r, action) => () => { if (edFocused || (!document.activeElement || document.activeElement === document.body)) { ed.focus(); if (action) ed.trigger('nexcode', action, {}); else nex.editRole(r); } else nex.editRole(r); };
+const ed_ = (action) => () => { const editor = currentEditor(); editor.focus(); editor.trigger('nexcode', action, {}); };
+const role = (r, action) => () => { if (edFocused || (!document.activeElement || document.activeElement === document.body)) { const editor = currentEditor(); editor.focus(); if (action) editor.trigger('nexcode', action, {}); else nex.editRole(r); } else nex.editRole(r); };
 const CMDS = [
   { id: 'file.newFile', t: 'cmd.newFile', k: 'Ctrl+N', run: () => startNew(false) },
   { id: 'file.newFolder', t: 'cmd.newFolder', run: () => startNew(true) },
@@ -850,9 +1118,11 @@ const CMDS = [
   { id: 'view.palette', t: 'cmd.palette', k: 'Ctrl+Shift+P', run: () => openPal('>') },
   { id: 'view.explorer', t: 'cmd.explorer', k: 'Ctrl+Shift+E', run: () => showSide('files') },
   { id: 'view.search', t: 'cmd.search', run: () => findIn('') },
+  { id: 'view.scm', t: 'scm.title', k: 'Ctrl+Shift+G', run: () => showSide('scm') },
   { id: 'view.extensions', t: 'cmd.extensions', k: 'Ctrl+Shift+X', run: () => showSide('ext') },
   { id: 'view.toggleSide', t: 'cmd.toggleSide', k: 'Ctrl+B', run: toggleSide },
   { id: 'view.togglePanel', t: 'cmd.togglePanel', k: 'Ctrl+J', run: togglePanel },
+  { id: 'view.splitEditor', t: 'cmd.splitEditor', check: () => !!splitEd, run: toggleSplitEditor },
   { id: 'view.minimap', t: 'cmd.minimap', check: () => SET.minimap, run: () => setSetting('minimap', !SET.minimap) },
   { id: 'view.wrap', t: 'cmd.wrap', k: 'Alt+Z', check: () => SET.wrap, run: () => setSetting('wrap', !SET.wrap) },
   { id: 'view.zoomIn', t: 'cmd.zoomIn', k: 'Ctrl+=', run: () => nex.win.zoom(0.5) },
@@ -917,7 +1187,7 @@ document.addEventListener('keydown', (e) => {
   if (!$('#ask').hidden || !$('#dlg').hidden && !/^(F5)$/.test(e.key)) return;
   const combo = keyOf(e); if (!combo) return;
   const id = KEYMAP.get(combo); if (!id) return;
-  if (e.target.closest?.('#exIn')) return;
+  if (e.target.closest?.('#exIn, .xterm')) return;
   e.preventDefault(); e.stopPropagation(); runCmd(id);
 }, true);
 window.addEventListener('beforeunload', () => { for (const [, d] of docs) if (d.dirty) nex.write(P.root, d.rel, d.model.getValue()); saveProjectState(true); });
@@ -927,20 +1197,57 @@ const MENUS = [
   ['menu.file', () => [cmdItem('file.newFile'), cmdItem('file.newFolder'), cmdItem('project.new'), '-', cmdItem('file.openFolder'), ...(recent.length ? [{ head: t('cmd.openRecent') }, ...recent.slice(0, 6).map((r) => ({ t: r.split(/[\\/]/).pop() + '  —  ' + r, run: () => openProject(r) }))] : []), '-', cmdItem('file.save'), cmdItem('file.saveAll'), cmdItem('file.autoSave'), '-', cmdItem('pref.settings'), cmdItem('pref.theme'), cmdItem('pref.language'), cmdItem('pref.keys'), '-', cmdItem('file.closeTab'), cmdItem('file.closeAll'), { ...cmdItem('file.closeFolder'), dis: !P }, '-', cmdItem('app.quit')]],
   ['menu.edit', () => ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', '-', 'edit.find', 'edit.replace', '-', 'edit.findInFiles', '-', 'edit.lineComment', 'edit.blockComment', 'edit.format'].map((x) => (x === '-' ? x : cmdItem(x)))],
   ['menu.selection', () => ['sel.all', 'sel.expand', 'sel.shrink', '-', 'sel.copyLineUp', 'sel.copyLineDown', 'sel.moveLineUp', 'sel.moveLineDown', '-', 'sel.cursorAbove', 'sel.cursorBelow', 'sel.nextMatch', 'sel.allMatches'].map((x) => (x === '-' ? x : cmdItem(x)))],
-  ['menu.view', () => ['view.palette', '-', 'view.explorer', 'view.search', 'view.extensions', '-', 'view.toggleSide', 'view.togglePanel', 'view.minimap', 'view.wrap', '-', 'view.zoomIn', 'view.zoomOut', 'view.zoomReset', 'view.fullscreen'].map((x) => (x === '-' ? x : cmdItem(x)))],
+  ['menu.view', () => ['view.palette', '-', 'view.explorer', 'view.search', 'view.scm', 'view.extensions', '-', 'view.toggleSide', 'view.togglePanel', 'view.splitEditor', 'view.minimap', 'view.wrap', '-', 'view.zoomIn', 'view.zoomOut', 'view.zoomReset', 'view.fullscreen'].map((x) => (x === '-' ? x : cmdItem(x)))],
   ['menu.go', () => ['go.file', 'go.line', 'go.symbol', 'go.def', '-', 'go.nextTab', 'go.prevTab'].map((x) => (x === '-' ? x : cmdItem(x)))],
   ['menu.run', () => ['run.run', 'run.stop', '-', 'run.browser'].map((x) => (x === '-' ? x : cmdItem(x)))],
   ['menu.terminal', () => [cmdItem('term.new'), ...shellItems().map((s) => ({ ...s, t: t('cmd.newTermOf', { n: s.t }) })), '-', cmdItem('term.runFile'), cmdItem('term.clear'), cmdItem('term.kill'), '-', { head: t('cmd.customCmds') }, ...customCmds().map((c) => ({ t: c.custom.name, k: c.k, run: c.run })), cmdItem('pref.custom')]],
   ['menu.help', () => ['help.welcome', 'pref.keys', '-', 'help.repo', 'help.reveal', '-', 'help.devtools', 'help.reload', '-', 'help.about'].map((x) => (x === '-' ? x : cmdItem(x)))]
 ];
-function buildMenus() { $('#mbar').innerHTML = MENUS.map(([k], i) => `<button data-m="${i}" role="menuitem" aria-haspopup="true">${esc(t(k))}</button>`).join(''); }
-function openTopMenu(i, focus) {
+function buildMenus() {
+  $('#mbar').innerHTML = MENUS.map(([k], i) => `<button data-m="${i}" role="menuitem" aria-haspopup="true">${esc(t(k))}</button>`).join('') +
+    `<button id="topMore" data-menu-overflow="1" role="menuitem" aria-label="${esc(t('cmd.moreMenus'))}" title="${esc(t('cmd.moreMenus'))}" aria-haspopup="menu" hidden><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><circle cx="3" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="13" cy="8" r="1.2"/></svg></button>`;
+  requestAnimationFrame(() => { adaptTopMenus(); requestAnimationFrame(adaptTopMenus); });
+}
+function adaptTopMenus() {
+  const nav = $('#mbar');
+  if (!nav) return;
+  const buttons = [...nav.querySelectorAll('button[data-m]')], more = $('#topMore');
+  if (!more) return;
+  buttons.forEach((b) => { b.hidden = false; });
+  more.hidden = true;
+  const widths = buttons.map((b) => b.getBoundingClientRect().width);
+  const gap = parseFloat(getComputedStyle(nav).columnGap) || 0;
+  const total = widths.reduce((sum, width) => sum + width, 0) + gap * Math.max(0, widths.length - 1);
+  const available = Math.floor(nav.getBoundingClientRect().width);
+  if (!available || total <= available) return;
+  more.hidden = false;
+  let used = total + more.getBoundingClientRect().width + gap;
+  for (let i = buttons.length - 1; i >= 0 && used > available; i--) {
+    buttons[i].hidden = true;
+    used -= widths[i] + gap;
+  }
+}
+const topMenuObserver = new ResizeObserver(adaptTopMenus);
+topMenuObserver.observe($('#mbar'));
+window.addEventListener('resize', adaptTopMenus);
+window.addEventListener('fullscreenchange', adaptTopMenus);
+function openTopMenu(i, focus, anchor) {
   const btn = $(`.mbar>button[data-m="${i}"]`); if (!btn) return;
-  $$('.mbar>button').forEach((b) => b.classList.toggle('open', b === btn));
-  showMenu(MENUS[i][1](), btn, i);
+  const source = btn.hidden ? (anchor || $('#topMore')) : btn;
+  $$('.mbar>button').forEach((b) => b.classList.toggle('open', b === source));
+  showMenu(MENUS[i][1](), source, i);
   if (focus) menu.querySelector('button')?.focus();
 }
-$('#mbar').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (!b) return; if (menuOwner === +b.dataset.m) closeMenu(); else openTopMenu(+b.dataset.m, true); });
+$('#mbar').addEventListener('click', (e) => {
+  const more = e.target.closest('[data-menu-overflow]');
+  if (more) {
+    const hidden = [...$('#mbar').querySelectorAll('button[data-m]')].filter((b) => b.hidden);
+    showMenu(hidden.map((b) => ({ t: t(MENUS[+b.dataset.m][0]), run: () => openTopMenu(+b.dataset.m, true, more) })), more);
+    return;
+  }
+  const b = e.target.closest('[data-m]'); if (!b) return;
+  if (menuOwner === +b.dataset.m) closeMenu(); else openTopMenu(+b.dataset.m, true);
+});
 $('#mbar').addEventListener('mouseover', (e) => { const b = e.target.closest('[data-m]'); if (b && menuOwner != null && menuOwner !== +b.dataset.m) openTopMenu(+b.dataset.m); });
 
 /* ================= Pesquisa do topo ================= */
@@ -976,12 +1283,12 @@ async function updatePal() {
   } else if (mode === 'cmd') {
     items = allCommands().map((c) => ({ c, m: q ? fuzzy(q, c.t) : { score: 0, hits: [] } })).filter((x) => x.m).sort((a, b) => b.m.score - a.m.score).map(({ c, m }) => ({ html: `<span>${markHits(c.t, m.hits)}</span>${c.k ? `<kbd>${esc(c.k)}</kbd>` : ''}`, run: c.run }));
   } else if (mode === 'line') {
-    const [ln, col] = q.split(':').map(Number); const model = ed.getModel();
-    items = !model ? [{ html: `<span class="d">${esc(t('pal.noFile'))}</span>`, run: () => {} }] : ln ? [{ html: `${esc(t('pal.goLine', { l: ln }))}${col ? ':' + col : ''} <span class="d">${esc(t('pal.of', { n: model.getLineCount() }))}</span>`, run: () => { ed.setPosition({ lineNumber: ln, column: col || 1 }); ed.revealLineInCenter(ln); ed.focus(); } }] : [{ html: `<span class="d">${esc(t('pal.typeLine', { n: model.getLineCount() }))}</span>`, run: () => {} }];
+    const [ln, col] = q.split(':').map(Number), editor = currentEditor(), model = editor.getModel();
+    items = !model ? [{ html: `<span class="d">${esc(t('pal.noFile'))}</span>`, run: () => {} }] : ln ? [{ html: `${esc(t('pal.goLine', { l: ln }))}${col ? ':' + col : ''} <span class="d">${esc(t('pal.of', { n: model.getLineCount() }))}</span>`, run: () => { editor.setPosition({ lineNumber: ln, column: col || 1 }); editor.revealLineInCenter(ln); editor.focus(); } }] : [{ html: `<span class="d">${esc(t('pal.typeLine', { n: model.getLineCount() }))}</span>`, run: () => {} }];
   } else if (mode === 'sym') {
-    const model = ed.getModel(); const syms = [];
+    const editor = currentEditor(), model = editor.getModel(); const syms = [];
     if (model) model.getLinesContent().forEach((l, i) => { const m = l.match(/(?:function|def|class|fun|fn|func|interface|struct|const|let|var|val)\s+([A-Za-z_$][\w$]*)/) || l.match(/^\s*([.#]?[\w-][\w\s.#:>,-]*?)\s*\{\s*$/) || l.match(/\bid="([^"]+)"/); if (m) syms.push({ n: m[1].trim(), line: i + 1, k: (l.match(/function|def|class|fun|fn|func|interface|struct|const|let|var|val/) || ['css'])[0] }); });
-    items = model ? syms.map((s) => ({ s, m: q ? fuzzy(q, s.n) : { hits: [] } })).filter((x) => x.m).map(({ s, m }) => ({ html: `${SYM_ICON}<span>${markHits(s.n, m.hits)}</span><span class="d">${esc(s.k)}</span><kbd>${s.line}</kbd>`, run: () => { ed.setPosition({ lineNumber: s.line, column: 1 }); ed.revealLineInCenter(s.line); ed.focus(); } })) : [{ html: `<span class="d">${esc(t('pal.noFile'))}</span>`, run: () => {} }];
+    items = model ? syms.map((s) => ({ s, m: q ? fuzzy(q, s.n) : { hits: [] } })).filter((x) => x.m).map(({ s, m }) => ({ html: `${SYM_ICON}<span>${markHits(s.n, m.hits)}</span><span class="d">${esc(s.k)}</span><kbd>${s.line}</kbd>`, run: () => { editor.setPosition({ lineNumber: s.line, column: 1 }); editor.revealLineInCenter(s.line); editor.focus(); } })) : [{ html: `<span class="d">${esc(t('pal.noFile'))}</span>`, run: () => {} }];
   } else if (mode === 'text') {
     clearTimeout(palTimer);
     if (!P || q.length < 2) items = [{ html: `<span class="d">${esc(P ? t('pal.min2') : t('ex.openProjectFirst'))}</span>`, run: () => {} }];
@@ -1026,13 +1333,14 @@ $('#view').addEventListener('click', (e) => {
 
 /* ================= Configurações ================= */
 const SECTIONS = () => [
+  { id: 'language', items: [{ k: 'lang', type: 'select', opts: I18N.LANGS }] },
   { id: 'editor', items: [
     { k: 'fontSize', type: 'range', min: 10, max: 26, unit: 'px' }, { k: 'fontFamily', type: 'select', opts: { cascadia: 'Cascadia Code', consolas: 'Consolas', jetbrains: 'JetBrains Mono', fira: 'Fira Code' } },
     { k: 'tabSize', type: 'select', opts: { 2: t('opt.spaces2'), 4: t('opt.spaces4') } }, { k: 'wrap', type: 'toggle' }, { k: 'minimap', type: 'toggle' }, { k: 'lineNumbers', type: 'toggle' },
     { k: 'cursorStyle', type: 'select', opts: { line: t('opt.line'), block: t('opt.block'), underline: t('opt.underline') } }, { k: 'smoothCaret', type: 'toggle' }] },
   { id: 'smart', items: ['inlineSuggest', 'suggestions', 'autoCloseBrackets', 'autoHtmlClose', 'autoHtmlTags', 'autoFixTypos', 'autoSemicolon', 'autoCloseLine', 'pythonColon'].map((k) => ({ k, type: 'toggle' })) },
   { id: 'format', items: ['formatOnPaste', 'formatOnType', 'formatOnSave'].map((k) => ({ k, type: 'toggle' })) },
-  { id: 'look', items: [{ k: 'theme', type: 'theme' }, { k: 'lang', type: 'select', opts: I18N.LANGS }] },
+  { id: 'look', items: [{ k: 'theme', type: 'theme' }] },
   { id: 'terminal', items: [{ k: 'shell', type: 'select', opts: { powershell: 'PowerShell', cmd: 'Prompt de Comando', bash: 'Git Bash' } }, { k: 'venv', type: 'toggle' }, { k: 'termFontSize', type: 'range', min: 10, max: 22, unit: 'px' }, { k: 'termCursorBlink', type: 'toggle' }] },
   { id: 'files', items: [{ k: 'autosave', type: 'toggle' }, { k: 'autosaveDelay', type: 'range', min: 300, max: 3000, step: 100, unit: 'ms' }, { k: 'base', type: 'folder' }, { k: 'spaceMode', type: 'select', opts: { hifen: t('sp.hifen'), under: t('sp.under'), pascal: t('sp.pascal'), manter: t('sp.manter') } }, { k: 'reopenLast', type: 'toggle' }, { k: 'showWelcome', type: 'toggle' }] },
   { id: 'run', items: [{ k: 'browser', type: 'select', opts: { padrao: t('opt.defaultBrowser'), chrome: 'Google Chrome', edge: 'Microsoft Edge', firefox: 'Firefox' } }, { k: 'port', type: 'number', min: 1024, max: 65000 }, { k: 'saveBeforeRun', type: 'toggle' }, { k: 'clearOnRun', type: 'toggle' }] },
@@ -1104,7 +1412,7 @@ function setSetting(k, v) {
   if (typeof DEF[k] === 'number') v = Number(v);
   if (k === 'lang') { SET.lang = v; nex.store.set({ settings: SET }).then(() => { toast(t('t.langReload'), 'info'); setTimeout(() => location.reload(), 500); }); return; }
   SET[k] = v; saveSettings();
-  ed.updateOptions(editorOpts());
+  for (const editor of [ed, splitEd].filter(Boolean)) editor.updateOptions(editorOpts());
   if (k === 'tabSize') for (const d of docs.values()) if (d.model.getLanguageId() !== 'python') d.model.updateOptions({ tabSize: v });
   if (k === 'theme') { applyTheme(v); if (P?.config) { P.config.tema = v; nex.write(P.root, '.nexcode/projeto.json', JSON.stringify(P.config, null, 2) + '\n'); } if (activeTab()?.kind === 'settings') $$('.thc').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === v)); }
   for (const tm of terms.values()) { tm.xt.options.fontSize = SET.termFontSize; tm.xt.options.cursorBlink = SET.termCursorBlink; tm.xt.options.fontFamily = FONTS[SET.fontFamily]; }
@@ -1131,6 +1439,7 @@ function recordKey(btn) {
   document.addEventListener('keydown', recording, true);
 }
 $('#view').addEventListener('click', async (e) => {
+  const extAction = e.target.closest('[data-ext-action]'); if (extAction) { await setProjectExtension(extAction.dataset.extId, extAction.dataset.extAction); return; }
   const nav = e.target.closest('[data-sec]'); if (nav) { $('#sec-' + nav.dataset.sec)?.scrollIntoView({ block: 'start' }); return; }
   const kb = e.target.closest('[data-kb]'); if (kb) { recordKey(kb); return; }
   const kr = e.target.closest('[data-kbreset]'); if (kr) { if (kr.dataset.kbreset === '*') SET.keys = {}; else delete SET.keys[kr.dataset.kbreset]; saveSettings(); buildKeymap(); drawSettings(); return; }
@@ -1243,7 +1552,7 @@ $('#pCreate').addEventListener('click', async () => {
   }
   files['README.md'] = `# ${name}\n\n${t('np.platform')}: ${t({ desktop: 'pl.desktop', mobile: 'pl.mobile', both: 'pl.both' }[plat])}\n${t('np.langs')}: ${langs.map((i) => L[i].name).join(', ')}\n\nNEXCODE ${VERSION}.\n`;
   files['.gitignore'] = 'node_modules/\n.venv/\n__pycache__/\ndist/\nbuild/\ntarget/\nbin/\nobj/\n*.exe\n*.jar\n.dart_tool/\ndb.sqlite3\n';
-  files['.nexcode/projeto.json'] = JSON.stringify({ nome: name, pasta: folder, plataforma: plat, linguagens: langs, extensoes: exts, tema: theme, criadoCom: VERSION }, null, 2) + '\n';
+  files['.nexcode/projeto.json'] = JSON.stringify({ nome: name, pasta: folder, plataforma: plat, linguagens: langs, extensoes: exts, extensoesVersoes: Object.fromEntries(exts.map((id) => [id, VERSION])), tema: theme, criadoCom: VERSION }, null, 2) + '\n';
 
   $('#form').hidden = true; $('#prog').hidden = false; $('#pCreate').hidden = true; $('#pCancel').disabled = true; $('#pCancel').textContent = t('np.wait'); $('#pgMiss').innerHTML = '';
   $('#pgT').textContent = t('np.creating', { n: name }); $('#pgBar').style.width = '0'; $('#pgPct').textContent = '0%';

@@ -1,5 +1,13 @@
 # Histórico de versões
 
+## 0.4.0 — dezembro de 2026
+- Ações do editor aparecem somente com um arquivo aberto; as abas permanecem visíveis ao recolher o Explorador.
+- Menus superiores se adaptam à largura da janela e exibem todos os menus quando há espaço.
+- Controles da janela mais compactos e integrados ao tema.
+- Corrigidos Ctrl+C/Ctrl+V no terminal e a decodificação de caracteres Unicode no modo simples.
+- Seletor de idioma nas Configurações: Português (Brasil), English e Español; Português (Brasil) é o padrão.
+- Controle do código-fonte em português e gerenciamento do catálogo interno de extensões.
+
 ## 0.3.0 — dezembro de 2026
 - Menus no topo como no VS Code: Arquivo, Editar, Seleção, Ver, Ir, Executar, Terminal e Ajuda.
 - Temas completos de interface (8), incluindo Escuro e Claro Clássicos no estilo do VS Code.

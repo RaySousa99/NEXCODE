@@ -1,7 +1,7 @@
 // NEXCODE — dados: linguagens, combinações, extensões, temas e novidades
 (() => {
 const SC = '<' + '/script>';
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 
 /* rt: o que precisa estar instalado · check: comando para verificar · install: como instalar */
 const LANGS = [
@@ -136,6 +136,15 @@ const RUN = {
 };
 
 const CHANGELOG = [
+  { v: '0.4.0', date: 'dezembro de 2026', title: 'Abas e terminal mais confiáveis', items: [
+    'Ações do editor aparecem somente quando um arquivo está aberto; as abas continuam acessíveis ao recolher o Explorador.',
+    'Menus superiores se ajustam ao espaço disponível e mostram todas as opções quando há largura suficiente.',
+    'Controles da janela mais compactos e integrados ao tema do aplicativo.',
+    'Ctrl+C copia uma seleção do terminal sem substituir a interrupção do processo; Ctrl+V cola o conteúdo da área de transferência.',
+    'O terminal simples preserva caracteres acentuados e Unicode mesmo quando a saída chega em partes.',
+    'Idioma da interface disponível diretamente nas Configurações: Português (Brasil), English e Español; Português (Brasil) é o padrão.',
+    'Controle do código-fonte em português, com commits condicionados à autenticação GitHub e extensões do catálogo interno.'
+  ] },
   { v: '0.3.0', date: 'dezembro de 2026', title: 'Mais perto do VS Code', items: [
     'Menus no topo: Arquivo, Editar, Seleção, Ver, Ir, Executar, Terminal e Ajuda.',
     'Temas completos de interface, incluindo Escuro e Claro Clássicos no estilo do VS Code.',

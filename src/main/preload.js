@@ -1,5 +1,5 @@
 // Ponte segura entre a interface e o sistema
-const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const { contextBridge, ipcRenderer, webUtils, clipboard } = require('electron');
 
 contextBridge.exposeInMainWorld('nex', {
   info: () => ipcRenderer.invoke('app:info'),
@@ -20,9 +20,17 @@ contextBridge.exposeInMainWorld('nex', {
   openDefault: (root, rel) => ipcRenderer.invoke('fs:openDefault', root, rel),
   listDir: (root, rel) => ipcRenderer.invoke('fs:listDir', root, rel),
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
+  clipboard: { readText: () => clipboard.readText(), writeText: (text) => clipboard.writeText(String(text)) },
+  scm: {
+    status: (root) => ipcRenderer.invoke('scm:status', root),
+    stage: (root, rel, staged) => ipcRenderer.invoke('scm:stage', root, rel, staged),
+    stageAll: (root) => ipcRenderer.invoke('scm:stageAll', root),
+    commit: (root, message) => ipcRenderer.invoke('scm:commit', root, message)
+  },
   win: {
     zoom: (d) => ipcRenderer.invoke('win:zoom', d),
     fullscreen: () => ipcRenderer.invoke('win:fullscreen'),
+    theme: (colors) => ipcRenderer.invoke('win:theme', colors),
     devtools: () => ipcRenderer.invoke('win:devtools'),
     quit: () => ipcRenderer.invoke('win:quit')
   },

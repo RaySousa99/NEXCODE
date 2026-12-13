@@ -2,6 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const { StringDecoder } = require('string_decoder');
 
 let pty = null;
 try { pty = require('@lydell/node-pty'); } catch { try { pty = require('node-pty'); } catch { pty = null; } }
@@ -41,9 +42,16 @@ function create({ cwd, shell, cols, rows, venv }, send) {
     terms.set(id, { write: (d) => p.write(d), resize: (c, r) => { try { p.resize(c, r); } catch {} }, kill: () => { try { p.kill(); } catch {} } });
   } else {
     const p = spawn(sh.file, sh.args.filter(a => a !== '-i'), { cwd: dir, env: process.env, windowsHide: true });
-    p.stdout.on('data', (d) => send('term:data', id, d.toString()));
-    p.stderr.on('data', (d) => send('term:data', id, d.toString()));
-    p.on('exit', () => { terms.delete(id); send('term:exit', id); });
+    const stdoutDecoder = new StringDecoder('utf8');
+    const stderrDecoder = new StringDecoder('utf8');
+    p.stdout.on('data', (d) => { const text = stdoutDecoder.write(d); if (text) send('term:data', id, text); });
+    p.stderr.on('data', (d) => { const text = stderrDecoder.write(d); if (text) send('term:data', id, text); });
+    p.on('close', () => {
+      const stdoutTail = stdoutDecoder.end(), stderrTail = stderrDecoder.end();
+      if (stdoutTail) send('term:data', id, stdoutTail);
+      if (stderrTail) send('term:data', id, stderrTail);
+      terms.delete(id); send('term:exit', id);
+    });
     terms.set(id, { write: (d) => p.stdin.write(d.replace(/\r(?!\n)/g, '\r\n')), resize: () => {}, kill: () => p.kill() });
   }
   if (venv) { const a = activateCmd(dir, sh.name); if (a) setTimeout(() => write(id, a), 400); }
