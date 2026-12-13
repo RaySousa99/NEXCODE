@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'">
+<title>NEXCODE</title>
+<link rel="stylesheet" href="../../node_modules/@xterm/xterm/css/xterm.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="noproj">
+<div id="app">
+<header class="top">
+  <div class="tl">
+    <div class="logo"><svg width="26" height="26" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="ng" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2563EB"/><stop offset="1" stop-color="#06B6D4"/></linearGradient></defs><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" fill="#0B1120" stroke="url(#ng)" stroke-width="4" stroke-linejoin="round"/><path d="M23 42V22l18 20V22" fill="none" stroke="url(#ng)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="48" cy="13" r="3.2" fill="#06B6D4"/></svg><span>NEX<b>CODE</b></span></div>
+    <button class="tb" id="bNew" title="Novo projeto (Ctrl+Alt+N)"><svg width="15" height="15" viewBox="0 0 16 16"><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>Novo projeto</span></button>
+    <button class="tb" id="bOpen" title="Abrir pasta (Ctrl+O)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 3.5h4.5l1.5 1.5h7v8h-13z"/></svg><span>Abrir pasta</span></button>
+  </div>
+  <div class="cc" id="cc">
+    <svg class="s" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5L14 14"/></svg>
+    <input id="ccIn" placeholder="NEXCODE — pesquisar arquivos (Ctrl+P)" autocomplete="off" spellcheck="false" aria-label="Pesquisar">
+    <div class="pal" id="pal" hidden><div class="ph" id="palH"></div><ul id="palL" role="listbox"></ul></div>
+  </div>
+  <div class="tr">
+    <button class="ib play" id="bRun" title="Executar (F5)" aria-label="Executar"><svg width="16" height="16" viewBox="0 0 18 18"><path d="M5 3l10 6-10 6z" fill="currentColor"/></svg></button>
+    <button class="ib stop" id="bStop" title="Parar (Shift+F5)" aria-label="Parar"><svg width="14" height="14" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="1.5" fill="currentColor"/></svg></button>
+  </div>
+</header>
+
+<div id="main">
+  <nav class="act" aria-label="Barra de atividades">
+    <button class="on" data-v="files" title="Explorador (Ctrl+Shift+E)" aria-label="Explorador"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 3h8l4 4v12H5z"/><path d="M13 3v4h4"/></svg></button>
+    <button data-v="search" title="Pesquisar no projeto (Ctrl+Shift+F)" aria-label="Pesquisar"><svg width="21" height="21" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="9.5" cy="9.5" r="6"/><path d="M14 14l5 5"/></svg></button>
+    <button data-v="ext" title="Extensões (Ctrl+Shift+X)" aria-label="Extensões"><svg width="21" height="21" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="12" width="7" height="7" rx="1.5"/><rect x="12" y="12" width="7" height="7" rx="1.5"/><rect x="12.5" y="2.5" width="7" height="7" rx="1.5" transform="rotate(15 16 6)"/></svg></button>
+    <div class="sp"></div>
+    <button id="aGear" title="Gerenciar" aria-label="Gerenciar" aria-haspopup="menu"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg></button>
+  </nav>
+
+  <aside id="side">
+    <div class="sash" id="sash" role="separator" aria-orientation="vertical" aria-label="Redimensionar explorador" tabindex="0"></div>
+    <section id="vFiles">
+      <div class="sh"><span>EXPLORADOR</span><span class="ia">
+        <button class="ib" id="eNewFile" title="Novo arquivo" aria-label="Novo arquivo"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M3.5 1.5h6l3 3v10h-9z"/><path d="M8 7v5M5.5 9.5h5"/></svg></button>
+        <button class="ib" id="eNewDir" title="Nova pasta" aria-label="Nova pasta"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.5 3.5h4.5l1.5 1.5h7v8h-13z"/><path d="M8 7v4.5M5.8 9.2h4.4"/></svg></button>
+        <button class="ib" id="eRefresh" title="Atualizar" aria-label="Atualizar"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3"/></svg></button>
+        <button class="ib" id="eCollapse" title="Recolher pastas" aria-label="Recolher pastas"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 6l4 3 4-3M4 10l4 3 4-3" transform="rotate(180 8 9.5)"/></svg></button>
+      </span></div>
+      <div class="pname" id="pname" hidden></div>
+    </section>
+    <div class="sbody" id="tree"></div>
+    <section id="vSearch" hidden>
+      <div class="sh"><span>PESQUISAR</span></div>
+      <div style="padding:0 12px 8px"><input class="t" id="sIn" placeholder="Texto em todos os arquivos" style="height:30px;font-size:13px"></div>
+    </section>
+    <div class="sbody" id="sRes" hidden></div>
+    <div class="sbody" id="extList" hidden></div>
+  </aside>
+
+  <section id="work">
+    <div class="tabbar"><div id="tabs" role="tablist"></div><div class="acts"><button class="ib play" id="bRun2" title="Executar arquivo (F5)" aria-label="Executar arquivo"><svg width="15" height="15" viewBox="0 0 18 18"><path d="M5 3l10 6-10 6z" fill="currentColor"/></svg></button></div></div>
+    <div id="ed"><div id="mon"></div><div id="view" hidden></div></div>
+    <div id="panel">
+      <div id="grip" role="separator" aria-orientation="horizontal" aria-label="Redimensionar terminal" tabindex="0"></div>
+      <div class="ptabs">
+        <button class="pt">TERMINAL</button><div class="sp"></div>
+        <button class="ib" id="tNew" title="Novo terminal (Ctrl+Shift+')" aria-label="Novo terminal"><svg width="15" height="15" viewBox="0 0 16 16"><path d="M8 2.5v11M2.5 8h11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+        <button class="ib" id="tNewMenu" title="Escolher tipo de terminal" aria-label="Escolher tipo de terminal" style="width:18px"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" stroke="currentColor" stroke-width="1.4" fill="none"/></svg></button>
+        <button class="ib" id="tKill" title="Fechar terminal" aria-label="Fechar terminal"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 4h10M6 4V2.5h4V4M4.5 4l.7 9.5h5.6l.7-9.5"/></svg></button>
+        <button class="ib" id="tMax" title="Maximizar painel" aria-label="Maximizar painel"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 10l4-4 4 4"/></svg></button>
+        <button class="ib" id="tHide" title="Fechar painel (Ctrl+J)" aria-label="Fechar painel"><svg width="13" height="13" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.5"/></svg></button>
+      </div>
+      <div class="pbody"><div id="terms"></div><div id="tlist" hidden></div></div>
+    </div>
+  </section>
+</div>
+
+<footer class="status">
+  <button id="stBranch" title="Projeto"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="4" cy="3.5" r="1.8"/><circle cx="4" cy="12.5" r="1.8"/><circle cx="12" cy="5.5" r="1.8"/><path d="M4 5.3v5.4M12 7.3c0 3-8 2-8 3.4"/></svg><span id="stProj">Nenhuma pasta</span></button>
+  <span id="stFix" title="Correções automáticas nesta sessão"></span>
+  <div class="r">
+    <button id="stPos">Ln 1, Col 1</button><span id="stIndent"></span><span id="stLang"></span><span id="stPy"></span>
+    <button id="stTheme"></button><span id="stAi" class="ai">NEX IA</span>
+  </div>
+</footer>
+</div>
+
+<!-- Novo projeto -->
+<div id="dlg" class="back" hidden>
+ <div class="box" role="dialog" aria-modal="true" aria-labelledby="dlgT">
+  <div class="bh"><h2 id="dlgT">Novo projeto</h2><button class="x" id="dlgX" aria-label="Fechar">×</button></div>
+  <div id="form" class="g2">
+   <div>
+    <label class="f" for="pName">Nome do projeto</label>
+    <input id="pName" class="t" value="Meu App" autocomplete="off">
+    <label class="f" for="pBase">Local</label>
+    <div class="pathrow"><input id="pBase" class="t mono" autocomplete="off"><button class="btn" id="pBrowse" type="button">Procurar…</button></div>
+    <label class="f" for="pFolder">Nome da pasta <span class="mute">(pode alterar)</span></label>
+    <input id="pFolder" class="t mono" autocomplete="off">
+    <div class="f">Espaços no nome da pasta</div>
+    <div class="seg" id="pSpace">
+      <button type="button" data-v="hifen" aria-pressed="true">com hífen</button>
+      <button type="button" data-v="under" aria-pressed="false">com underline</button>
+      <button type="button" data-v="pascal" aria-pressed="false">JuntoMaiúsculo</button>
+      <button type="button" data-v="manter" aria-pressed="false">manter espaços</button>
+    </div>
+    <div class="full" id="pFull"></div>
+    <div class="f">Plataforma</div>
+    <div class="plat" id="pPlat">
+      <button type="button" data-v="desktop" aria-pressed="false"><svg width="28" height="24" viewBox="0 0 30 26" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="2" width="26" height="17" rx="2"/><path d="M10 24h10M15 19v5"/></svg>Desktop</button>
+      <button type="button" data-v="mobile" aria-pressed="false"><svg width="28" height="24" viewBox="0 0 30 26" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="9" y="1.5" width="12" height="23" rx="2.5"/><path d="M13.5 21h3"/></svg>Mobile</button>
+      <button type="button" data-v="both" aria-pressed="true"><svg width="28" height="24" viewBox="0 0 30 26" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="1.5" y="3" width="20" height="13" rx="2"/><path d="M7 22h8M11 16v6"/><rect x="20" y="9" width="8.5" height="15" rx="2" fill="var(--bg)"/></svg>Desktop e mobile</button>
+    </div>
+    <div class="f">Linguagens <span class="mute">(só dá pra marcar as que combinam entre si)</span></div>
+    <div class="stacks" id="pStacks"></div>
+    <div class="chips" id="pLangs"></div>
+    <div class="lh" id="pLangHint"></div>
+   </div>
+   <div>
+    <div class="f">Extensões e plugins deste projeto</div>
+    <div class="exts" id="pExts"></div>
+    <div class="f">Estilo de cores do código</div>
+    <div class="seg" id="pTheme"></div>
+    <pre class="pv" id="pPrev" aria-label="Exemplo do tema"></pre>
+   </div>
+  </div>
+  <div id="prog" hidden>
+    <div class="pgh"><b id="pgT">Criando projeto…</b><span id="pgPct">0%</span></div>
+    <div class="bar"><i id="pgBar"></i></div>
+    <ol id="pgList"></ol>
+    <div id="pgMiss"></div>
+  </div>
+  <div class="foot"><span class="hint" id="pHint"></span><button class="btn" id="pCancel" type="button">Cancelar</button><button class="btn pri" id="pCreate" type="button">Criar</button></div>
+ </div>
+</div>
+
+<div id="menu" class="menu" role="menu" hidden></div>
+<div id="toasts"></div>
+
+<script src="../../node_modules/@xterm/xterm/lib/xterm.js"></script>
+<script src="../../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+<script src="data.js"></script>
+<script src="smart.js"></script>
+<script src="../../node_modules/monaco-editor/min/vs/loader.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

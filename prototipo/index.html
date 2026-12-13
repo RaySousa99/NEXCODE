@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NEXCODE protótipo</title>
+<meta name="claude:search" content="Protótipo interativo do NEXCODE, um editor de código próprio no estilo de uma IDE como o VS Code, com visual escuro azul e ciano. Tem explorador de arquivos, abas de pré-visualização, editor com realce de sintaxe, terminal redimensionável com caminho do projeto e venv, menu de configurações e uma janela de Novo Projeto que só deixa combinar linguagens compatíveis. JavaScript, TypeScript e Python executam no terminal e HTML abre numa janela de navegador.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 3l25 14.5v29L32 61 7 46.5v-29z' fill='%230B1120' stroke='%2306B6D4' stroke-width='4'/%3E%3Cpath d='M23 42V22l18 20V22' fill='none' stroke='%232563EB' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0B1120;--p1:#111827;--p2:#162033;--p3:#1d2a42;--ln:#263449;--ink:#E2E8F0;--mute:#8b98ad;--acc:#2563EB;--acc2:#06B6D4;--ok:#22C55E;--warn:#F59E0B;--err:#EF4444;--info:#38BDF8;--ai:#A78BFA}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 Sora,system-ui,sans-serif;overflow:hidden}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
+.mono{font-family:"JetBrains Mono",Consolas,monospace}
+svg{flex:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#app{display:grid;grid-template-rows:46px minmax(0,1fr) 26px;height:100%}
+.top{display:flex;align-items:center;gap:6px;padding:0 10px;background:var(--p1);border-bottom:1px solid var(--ln)}
+.logo{display:flex;align-items:center;gap:9px;font-weight:800;font-size:16px;letter-spacing:.04em;margin-right:8px}
+.logo b{color:var(--acc2);font-weight:800}
+.tb{height:34px;padding:0 12px;border:0;background:none;border-radius:7px;color:var(--mute);display:flex;align-items:center;gap:6px}
+.tb:hover{background:var(--p2);color:var(--ink)}
+.proj{margin:0 auto;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 10px}
+.proj b{color:var(--ink);font-weight:600}
+.ib{width:36px;height:34px;border:0;border-radius:7px;background:none;color:var(--mute);display:grid;place-items:center}
+.ib:hover{background:var(--p2);color:var(--ink)}
+.ib.play{color:var(--ok)}
+.ib.play:hover{background:#12301f}
+.ib.stop{color:var(--err)}
+@media(max-width:760px){.tb span,.proj{display:none}.top .sp{flex:1}}
+</style>
+<div id="app">
+<header class="top">
+  <div class="logo"><svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="ng" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2563EB"/><stop offset="1" stop-color="#06B6D4"/></linearGradient></defs><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" fill="#0B1120" stroke="url(#ng)" stroke-width="4" stroke-linejoin="round"/><path d="M23 42V22l18 20V22" fill="none" stroke="url(#ng)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="48" cy="13" r="3.2" fill="#06B6D4"/></svg><span>NEX<b>CODE</b></span></div>
+  <button class="tb" id="bNew" title="Novo projeto (Ctrl+Alt+N)"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Novo projeto</span></button>
+  <button class="tb" id="bSide" title="Mostrar/ocultar painel lateral"><svg width="16" height="16" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="2" stroke="currentColor" fill="none" stroke-width="1.4"/><path d="M6 3v10" stroke="currentColor" stroke-width="1.4"/></svg><span>Painel</span></button>
+  <div class="proj" id="projLbl"></div><div class="sp"></div>
+  <button class="ib play" id="bRun" title="Executar (F5)" aria-label="Executar"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M5 3l10 6-10 6z" fill="currentColor"/></svg></button>
+  <button class="ib stop" id="bStop" title="Parar" aria-label="Parar"><svg width="16" height="16" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="1.5" fill="currentColor"/></svg></button>
+</header>
+<style>
+#main{display:grid;grid-template-columns:52px 260px minmax(0,1fr);min-height:0}
+.act{background:var(--p1);border-right:1px solid var(--ln);display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 0}
+.act button{width:44px;height:44px;border:0;background:none;border-radius:9px;color:var(--mute);display:grid;place-items:center;position:relative}
+.act button:hover{color:var(--ink)}
+.act button.on{color:var(--ink)}
+.act button.on::before{content:"";position:absolute;left:-4px;top:10px;bottom:10px;width:2px;background:var(--acc2);border-radius:2px}
+.act .sp{flex:1}
+@media(max-width:760px){#main{grid-template-columns:52px minmax(0,1fr)}#side{position:fixed;left:52px;top:46px;bottom:26px;width:min(290px,82vw);z-index:5;display:none;box-shadow:8px 0 30px #0008}body.sideopen #side{display:flex}}
+</style>
+<div id="main">
+<nav class="act" aria-label="Barra de atividades">
+  <button class="on" data-v="files" title="Explorador" aria-label="Explorador"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 3h8l4 4v12H5z"/><path d="M13 3v4h4"/></svg></button>
+  <button data-v="ext" title="Extensões" aria-label="Extensões"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="12" width="7" height="7" rx="1.5"/><rect x="12" y="12" width="7" height="7" rx="1.5"/><rect x="12.5" y="2.5" width="7" height="7" rx="1.5" transform="rotate(15 16 6)"/></svg></button>
+  <button id="aNew" title="Novo projeto" aria-label="Novo projeto"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 6h6l2 2h8v10H3z"/><path d="M11 11v5M8.5 13.5h5" stroke-linecap="round"/></svg></button>
+  <div class="sp"></div>
+  <button id="aGear" title="Gerenciar" aria-label="Gerenciar" aria-haspopup="menu" aria-expanded="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg></button>
+</nav>
+
+<style>
+#side{background:var(--p1);border-right:1px solid var(--ln);display:flex;flex-direction:column;min-height:0}
+.sh{display:flex;align-items:center;justify-content:space-between;padding:12px 14px 8px;font-size:13px;color:var(--mute);font-weight:600}
+.sbody{overflow:auto;flex:1;padding-bottom:10px}
+.row{display:flex;align-items:center;gap:8px;width:100%;min-height:30px;padding:4px 10px 4px calc(14px + var(--d,0)*14px);border:0;background:none;text-align:left;color:var(--ink);font-size:13.5px;white-space:nowrap;user-select:none}
+.row span{overflow:hidden;text-overflow:ellipsis}
+.row.dir{color:var(--mute)}
+button.row:hover{background:var(--p2)}
+button.row.on{background:var(--p3);box-shadow:inset 2px 0 0 var(--acc2)}
+.dot{width:9px;height:9px;border-radius:2px;flex:none;display:inline-block}
+.note{margin:12px 14px;padding:10px 12px;border-radius:8px;background:var(--p2);color:var(--mute);font-size:13px}
+.xrow{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--ln)}
+.xic{width:34px;height:34px;border-radius:8px;display:grid;place-items:center;font-weight:700;font-size:13px;color:#0B1120}
+.xrow b{display:block;font-weight:600;font-size:13.5px}
+.xrow small{display:block;color:var(--mute);font-size:13px;line-height:1.35}
+.xb{height:32px;padding:0 10px;border-radius:7px;border:1px solid var(--ln);background:var(--p2);font-size:13px}
+.xb.in{border-color:var(--acc2);color:var(--acc2)}
+</style>
+<aside id="side">
+  <div id="vFiles"><div class="sh"><span>EXPLORADOR</span></div></div>
+  <div class="sbody" id="tree"></div>
+  <div class="sbody" id="extList" hidden></div>
+  <p class="note">Protótipo: a instalação é simulada. JS, TS e Python rodam no terminal; HTML abre numa janela de navegador.</p>
+</aside>
+
+<style>
+#work{display:grid;grid-template-rows:38px minmax(0,1fr) var(--ph,240px);min-height:0}
+.tabbar{display:flex;background:var(--p1);border-bottom:1px solid var(--ln)}
+#tabs{display:flex;flex:1;overflow-x:auto;scrollbar-width:thin}
+.tab{display:flex;align-items:center;gap:8px;padding:0 6px 0 14px;border-right:1px solid var(--ln);color:var(--mute);font-size:13.5px;white-space:nowrap;flex:none;cursor:pointer;user-select:none}
+.tab.on{background:var(--edbg,#0B1120);color:var(--ink);box-shadow:inset 0 2px 0 var(--acc2)}
+.tab.pv span{font-style:italic}
+.tab i{font-style:normal;width:24px;height:24px;display:grid;place-items:center;border-radius:5px;opacity:.6}
+.tab i.dot{width:8px;height:8px;opacity:1}
+.tab i[data-close]:hover{background:var(--p3);opacity:1}
+.tabbar .ib{height:38px;border-radius:0}
+#ed{position:relative;background:var(--edbg,#0B1120);min-height:0}
+#ta{position:absolute;inset:0;width:100%;height:100%;border:0;resize:none;padding:12px 16px;background:transparent;color:var(--ink);font:14px/1.6 "JetBrains Mono",Consolas,monospace;outline:none;tab-size:2}
+#panel{position:relative;overflow:hidden;display:grid;grid-template-rows:34px minmax(0,1fr);border-top:1px solid var(--ln);background:var(--p1);min-height:0}
+#grip{position:absolute;left:0;right:0;top:0;height:7px;cursor:row-resize;z-index:3;touch-action:none}
+#grip::after{content:"";position:absolute;left:0;right:0;top:3px;height:2px;background:transparent;transition:background .15s}
+#grip:hover::after,#grip.drag::after,#grip:focus-visible::after{background:var(--acc2)}
+#grip:focus-visible{outline:0}
+.ptabs{display:flex;gap:2px;padding:0 6px 0 8px;align-items:stretch}
+.ptabs .pt{border:0;background:none;color:var(--ink);padding:0 12px;font-size:13px;font-weight:600;box-shadow:inset 0 -2px 0 var(--acc2)}
+.ptabs .sp{flex:1}
+.ptabs .shl{display:flex;align-items:center;gap:6px;color:var(--mute);font-size:13px;padding:0 8px}
+.ptabs .ib{height:34px;width:32px}
+#term{display:flex;flex-direction:column;min-height:0;font:13px/1.55 "JetBrains Mono",Consolas,monospace}
+#out{flex:1;overflow:auto;padding:8px 14px 0;white-space:pre-wrap;word-break:break-word}
+#out .err{color:var(--err)}#out .warn{color:var(--warn)}#out .ok{color:var(--ok)}#out .mute{color:var(--mute)}#out .info{color:var(--info)}
+.pr{color:var(--acc2)}.pr .vv{color:var(--ok)}
+.tin{display:flex;align-items:center;gap:8px;padding:2px 14px 8px}
+.tin input{flex:1;height:28px;border:0;background:transparent;outline:none;font:inherit;font-size:16px}
+</style>
+<section id="work">
+  <div class="tabbar"><div id="tabs" role="tablist"></div><button class="ib play" id="bRun2" title="Executar arquivo (F5)" aria-label="Executar arquivo"><svg width="16" height="16" viewBox="0 0 18 18"><path d="M5 3l10 6-10 6z" fill="currentColor"/></svg></button></div>
+  <div id="ed"><textarea id="ta" spellcheck="false" aria-label="Editor de código"></textarea></div>
+  <div id="panel">
+    <div id="grip" role="separator" aria-orientation="horizontal" aria-label="Redimensionar o terminal" tabindex="0"></div>
+    <div class="ptabs"><button class="pt">TERMINAL</button><div class="sp"></div>
+      <span class="shl"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 4l4 4-4 4M8 12h5"/></svg><span id="shName">powershell</span></span>
+      <button class="ib" id="bClear" title="Limpar terminal" aria-label="Limpar terminal"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 4h10M6 4V2.5h4V4M4.5 4l.7 9.5h5.6l.7-9.5"/></svg></button>
+      <button class="ib" id="bMax" title="Maximizar/restaurar painel" aria-label="Maximizar painel"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 10l4-4 4 4"/></svg></button>
+    </div>
+    <div id="term"><div id="out" aria-live="polite"></div><label class="tin"><span class="pr" id="tPr"></span><input id="tIn" class="mono" placeholder="digite help" autocomplete="off" spellcheck="false" aria-label="Comando do terminal"></label></div>
+  </div>
+</section>
+</div>
+<style>
+.status{display:flex;align-items:center;gap:14px;padding:0 10px;background:var(--acc);color:#fff;font-size:13px;white-space:nowrap;overflow:hidden}
+.status span{display:flex;align-items:center;gap:5px}
+.status .r{margin-left:auto;display:flex;gap:14px}
+.status .ai{color:#fff;background:#6d5bd0;padding:0 8px;border-radius:4px}
+@media(max-width:600px){#stPlat,#stTheme,#stPos{display:none!important}}
+</style>
+<footer class="status"><span><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="4" cy="3.5" r="1.8"/><circle cx="4" cy="12.5" r="1.8"/><circle cx="12" cy="5.5" r="1.8"/><path d="M4 5.3v5.4M12 7.3c0 3-8 2-8 3.4"/></svg>main</span><span id="stPlat"></span><div class="r"><span id="stPos">Ln 1, Col 1</span><span id="stLang">—</span><span id="stPy"></span><span id="stTheme"></span><span id="stAi" class="ai">NEX IA</span></div></footer>
+</div>
+
+<style>
+.menu{position:fixed;left:56px;bottom:34px;z-index:30;width:250px;padding:6px;background:var(--p1);border:1px solid var(--ln);border-radius:10px;box-shadow:0 18px 50px #000b}
+.menu[hidden]{display:none}
+.menu button{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:36px;padding:0 10px;border:0;background:none;border-radius:6px;font-size:13.5px;text-align:left}
+.menu button:hover,.menu button:focus-visible{background:var(--acc);outline:0}
+.menu kbd{font:12px "JetBrains Mono",monospace;color:var(--mute)}
+.menu button:hover kbd{color:#dbe6ff}
+.menu hr{border:0;border-top:1px solid var(--ln);margin:5px 4px}
+</style>
+<div id="gm" class="menu" role="menu" hidden>
+  <button data-m="settings" role="menuitem">Configurações<kbd>Ctrl+,</kbd></button>
+  <button data-m="theme" role="menuitem">Tema de cores<kbd>Ctrl+K T</kbd></button>
+  <button data-m="keys" role="menuitem">Atalhos de teclado</button>
+  <button data-m="ext" role="menuitem">Extensões<kbd>Ctrl+Shift+X</kbd></button>
+  <button data-m="term" role="menuitem">Terminal padrão</button>
+  <hr>
+  <button data-m="update" role="menuitem">Verificar atualizações</button>
+  <button data-m="about" role="menuitem">Sobre o NEXCODE</button>
+</div>
+
+<style>
+.back{position:fixed;inset:0;background:#030712cc;display:grid;place-items:center;z-index:20;padding:12px}
+.back[hidden]{display:none}
+.box{width:min(1040px,100%);max-height:100%;overflow:auto;background:var(--p1);border:1px solid var(--ln);border-radius:16px;box-shadow:0 30px 80px #000a}
+.box.sm{width:min(620px,100%)}
+.bh{display:flex;align-items:center;justify-content:space-between;padding:18px 22px 0}
+.bh h2{margin:0;font-size:24px;line-height:1.1;font-weight:700}
+.x{width:40px;height:40px;border:0;background:none;color:var(--mute);font-size:24px;border-radius:8px}
+.x:hover{background:var(--p2);color:var(--ink)}
+.g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;padding:6px 22px 18px}
+@media(max-width:840px){.g2{grid-template-columns:minmax(0,1fr)}}
+.f{display:block;font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 7px}
+.f .mute{font-weight:400}
+.t{width:100%;height:44px;padding:0 12px;background:var(--bg);border:1px solid var(--ln);border-radius:9px;font-size:16px}
+.t:focus{border-color:var(--acc2);outline:none}
+.pathrow{display:flex;gap:8px}
+.btn{height:44px;padding:0 18px;border-radius:9px;border:1px solid var(--ln);background:var(--p2);font-weight:600;white-space:nowrap}
+.btn:hover{background:var(--p3)}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn.pri:hover{background:#1d4fd0}
+.btn.pri:disabled{opacity:.45;cursor:not-allowed}
+.seg,.chips{display:flex;flex-wrap:wrap;gap:6px}
+.seg button,.chips button{min-height:38px;padding:0 12px;border:1px solid var(--ln);background:var(--bg);border-radius:9px;font-size:13.5px;display:flex;align-items:center;gap:7px}
+.seg button[aria-pressed=true],.chips button[aria-pressed=true]{border-color:var(--acc2);background:#0b2a3d;color:#d7f6ff}
+.chips button:disabled{opacity:.32;cursor:not-allowed}
+.stacks{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.stacks button{min-height:32px;padding:0 10px;border:1px dashed var(--ln);background:none;border-radius:20px;font-size:13px;color:var(--mute)}
+.stacks button:hover{border-color:var(--acc2);color:var(--ink)}
+.lh{margin-top:8px;font-size:13px;color:var(--mute)}
+.lh b{color:var(--info);font-weight:500}
+.full{margin-top:10px;padding:10px 12px;border-radius:9px;background:var(--bg);border:1px dashed var(--ln);font-size:13px;color:var(--acc2);word-break:break-all}
+.plat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.plat button{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 6px;border:1px solid var(--ln);background:var(--bg);border-radius:11px;font-size:13.5px;color:var(--mute)}
+.plat button[aria-pressed=true]{border-color:var(--acc2);color:var(--ink);background:#0b2a3d}
+.exts{border:1px solid var(--ln);border-radius:11px;max-height:250px;overflow:auto;background:var(--bg)}
+.ext{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;align-items:start;padding:10px 12px;border-bottom:1px solid var(--ln);cursor:pointer}
+.ext:last-child{border-bottom:0}
+.ext input{width:18px;height:18px;margin:2px 0 0;accent-color:var(--acc)}
+.ext b{font-weight:600;font-size:14px}
+.ext em{font-style:normal;font-size:13px;color:var(--acc2);margin-left:6px}
+.ext em.ia{color:var(--ai)}
+.ext small{display:block;color:var(--mute);font-size:13px}
+.exh{padding:7px 12px;font-size:13px;color:var(--mute);background:var(--p2);font-weight:600}
+.pv{margin:10px 0 0;padding:14px 16px;border-radius:11px;font:13.5px/1.6 "JetBrains Mono",Consolas,monospace;overflow:auto;min-height:170px;border:1px solid var(--ln);white-space:pre}
+.pv .n{display:inline-block;width:26px;user-select:none}
+.foot{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:14px 22px;border-top:1px solid var(--ln);flex-wrap:wrap}
+.hint{margin-right:auto;color:var(--mute);font-size:13px}
+#prog{padding:10px 22px 18px}
+.pgh{display:flex;justify-content:space-between;font-size:16px;margin:8px 0 10px}
+.bar{height:8px;border-radius:9px;background:var(--bg);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--acc2));transition:width .3s}
+#pgList{list-style:none;padding:0;margin:14px 0 0;max-height:46vh;overflow:auto;font-size:13.5px}
+#pgList li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;padding:6px 0;color:var(--mute)}
+#pgList li.do,#pgList li.ok{color:var(--ink)}
+#pgList li code{display:block;color:var(--acc2);font:12.5px "JetBrains Mono",monospace}
+.st{width:14px;height:14px;border-radius:50%;border:2px solid var(--ln);margin-top:3px}
+li.do .st{border-color:var(--acc2);border-right-color:transparent;animation:spin .7s linear infinite}
+li.ok .st{border:0;background:var(--ok)}
+@keyframes spin{to{transform:rotate(360deg)}}
+</style>
+<div id="dlg" class="back" hidden>
+ <div class="box" role="dialog" aria-modal="true" aria-labelledby="dlgT">
+  <div class="bh"><h2 id="dlgT">Novo projeto</h2><button class="x" id="dlgX" aria-label="Fechar">×</button></div>
+  <div id="form" class="g2">
+   <div>
+    <label class="f" for="pName">Nome do projeto</label>
+    <input id="pName" class="t" value="Meu App Incrível" autocomplete="off">
+    <label class="f" for="pBase">Local</label>
+    <div class="pathrow"><input id="pBase" class="t mono" autocomplete="off"><button class="btn" id="pBrowse" type="button">Procurar…</button></div>
+    <label class="f" for="pFolder">Nome da pasta <span class="mute">(pode alterar)</span></label>
+    <input id="pFolder" class="t mono" autocomplete="off">
+    <div class="f">Espaços no nome da pasta</div>
+    <div class="seg" id="pSpace">
+      <button type="button" data-v="hifen" aria-pressed="true">com hífen</button>
+      <button type="button" data-v="under" aria-pressed="false">com underline</button>
+      <button type="button" data-v="pascal" aria-pressed="false">JuntoMaiúsculo</button>
+      <button type="button" data-v="manter" aria-pressed="false">manter espaços</button>
+    </div>
+    <div class="full mono" id="pFull"></div>
+    <div class="f">Plataforma</div>
+    <div class="plat" id="pPlat">
+      <button type="button" data-v="desktop" aria-pressed="false"><svg width="30" height="26" viewBox="0 0 30 26" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="2" width="26" height="17" rx="2"/><path d="M10 24h10M15 19v5"/></svg>Desktop</button>
+      <button type="button" data-v="mobile" aria-pressed="false"><svg width="30" height="26" viewBox="0 0 30 26" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="9" y="1.5" width="12" height="23" rx="2.5"/><path d="M13.5 21h3"/></svg>Mobile</button>
+      <button type="button" data-v="both" aria-pressed="true"><svg width="30" height="26" viewBox="0 0 30 26" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="1.5" y="3" width="20" height="13" rx="2"/><path d="M7 22h8M11 16v6"/><rect x="20" y="9" width="8.5" height="15" rx="2" fill="var(--bg)"/></svg>Desktop e mobile</button>
+    </div>
+    <div class="f">Linguagens <span class="mute">(só aparecem as que combinam entre si)</span></div>
+    <div class="stacks" id="pStacks"></div>
+    <div class="chips" id="pLangs"></div>
+    <div class="lh" id="pLangHint"></div>
+   </div>
+   <div>
+    <div class="f">Extensões e plugins deste projeto</div>
+    <div class="exts" id="pExts"></div>
+    <div class="f">Estilo de cores do código</div>
+    <div class="seg" id="pTheme"></div>
+    <pre class="pv" id="pPrev" aria-label="Exemplo do tema"></pre>
+   </div>
+  </div>
+  <div id="prog" hidden>
+    <div class="pgh"><b id="pgT">Criando projeto…</b><span id="pgPct" class="mono">0%</span></div>
+    <div class="bar"><i id="pgBar"></i></div>
+    <ol id="pgList"></ol>
+  </div>
+  <div class="foot"><span class="hint" id="pHint"></span><button class="btn" id="pCancel" type="button">Cancelar</button><button class="btn pri" id="pCreate" type="button">Criar</button></div>
+ </div>
+</div>
+
+<style>
+.shb{padding:6px 22px 22px}
+.shb h3{margin:22px 0 4px;font-size:16px}
+.srow{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 0;border-bottom:1px solid var(--ln)}
+.srow p{margin:0}.srow small{display:block;color:var(--mute);font-size:13px}
+.sw{appearance:none;width:42px;height:24px;border-radius:20px;background:var(--p3);position:relative;cursor:pointer;flex:none;margin:0}
+.sw::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:var(--mute);transition:transform .15s}
+.sw:checked{background:var(--acc)}.sw:checked::after{transform:translateX(18px);background:#fff}
+input[type=range]{accent-color:var(--acc2);width:160px}
+.keys{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 18px;margin-top:12px}
+.keys kbd{font:13px "JetBrains Mono",monospace;background:var(--bg);border:1px solid var(--ln);border-radius:6px;padding:3px 8px;white-space:nowrap;justify-self:start}
+</style>
+<div id="sh" class="back" hidden><div class="box sm" role="dialog" aria-modal="true" aria-labelledby="shT"><div class="bh"><h2 id="shT"></h2><button class="x" id="shX" aria-label="Fechar">×</button></div><div id="shB" class="shb"></div></div></div>
+
+<style>
+.brw{position:fixed;inset:0;z-index:25;display:grid;place-items:center;background:#03071299;padding:12px}
+.brw[hidden]{display:none}
+.bwin{width:min(1060px,100%);height:min(760px,100%);display:grid;grid-template-rows:40px 42px minmax(0,1fr);background:#dfe3ea;border-radius:12px;overflow:hidden;box-shadow:0 30px 80px #000c;color:#1e293b}
+.bbar{display:flex;align-items:end;gap:10px;padding:0 6px 0 14px;background:#cfd5de}
+.btab{display:flex;align-items:center;gap:8px;height:32px;padding:0 14px;background:#f8fafc;border-radius:9px 9px 0 0;font-size:13px;max-width:240px;white-space:nowrap;overflow:hidden}
+.bbar .x{margin-left:auto;align-self:center;color:#334155;width:36px;height:34px}
+.bbar .x:hover{background:#b8c0cc;color:#0f172a}
+.baddr{display:flex;align-items:center;gap:8px;padding:0 10px;background:#f8fafc;border-bottom:1px solid #d6dbe3}
+.baddr button{width:32px;height:32px;border:0;border-radius:50%;background:none;color:#334155;display:grid;place-items:center}
+.baddr button:hover{background:#e2e8f0}
+.url{flex:1;height:30px;border-radius:15px;background:#e9edf2;display:flex;align-items:center;padding:0 14px;font-size:13px;color:#334155;overflow:hidden;white-space:nowrap}
+.bwin iframe{width:100%;height:100%;border:0;background:#fff;display:block}
+</style>
+<div id="brw" class="brw" hidden>
+ <div class="bwin" role="dialog" aria-label="Navegador">
+  <div class="bbar"><div class="btab"><svg width="14" height="14" viewBox="0 0 64 64"><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" fill="#2563EB"/></svg><span id="bwT">index.html</span></div><button class="x" id="bwX" aria-label="Fechar navegador">×</button></div>
+  <div class="baddr"><button id="bwR" title="Recarregar" aria-label="Recarregar"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3"/></svg></button><div class="url mono" id="bwU">http://localhost:5500/index.html</div></div>
+  <iframe id="bwF" sandbox="allow-scripts allow-forms allow-modals" title="Página do projeto"></iframe>
+ </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.52.0/min/vs/loader.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const MIN='https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.52.0/min';
+const PYO='https://cdn.jsdelivr.net/pyodide/v0.26.4/full/';
+const SC='<'+'/script>';
+
+/* ---------- Configurações (lembradas neste navegador) ---------- */
+const DEF={fontSize:14,wrap:false,minimap:true,autosave:true,shell:'ps',venv:true,base:'E:\\Projetos',browser:'padrao',ph:240};
+let SET={...DEF};
+try{Object.assign(SET,JSON.parse(localStorage.getItem('nexcode-set')||'{}'))}catch(e){}
+const saveSet=()=>{try{localStorage.setItem('nexcode-set',JSON.stringify(SET))}catch(e){}};
+
+/* ---------- Linguagens ---------- */
+const LANGS=[
+ {id:'html',name:'HTML/CSS',c:'#e96d3f',rt:'servidor local (live-server)',cmd:'npm i -g live-server',files:n=>({'index.html':`<!DOCTYPE html>\n<html lang="pt-BR">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>${n}</title>\n  <link rel="stylesheet" href="style.css">\n</head>\n<body>\n  <main>\n    <h1>${n}</h1>\n    <p>Seu site está no ar pelo NEXCODE.</p>\n    <button id="b">Clique aqui</button>\n    <p id="msg"></p>\n  </main>\n  <script src="script.js">${SC}\n</body>\n</html>\n`,'style.css':`body {\n  margin: 0;\n  min-height: 100vh;\n  display: grid;\n  place-items: center;\n  font-family: system-ui, sans-serif;\n  background: #0B1120;\n  color: #E2E8F0;\n}\nh1 { color: #06B6D4; }\nbutton {\n  background: #2563EB;\n  color: #fff;\n  border: 0;\n  padding: 12px 20px;\n  border-radius: 8px;\n  font-size: 16px;\n  cursor: pointer;\n}\n`,'script.js':`let cliques = 0;\ndocument.getElementById("b").onclick = () => {\n  cliques++;\n  document.getElementById("msg").textContent = "Cliques: " + cliques;\n};\n`})},
+ {id:'js',name:'JavaScript',c:'#f0db4f',rt:'Node.js 22 LTS',cmd:'winget install OpenJS.NodeJS.LTS',files:n=>({'src/index.js':`// ${n}\nfunction saudacao(quem) {\n  return \`Olá, \${quem}! Projeto pronto.\`;\n}\n\nconsole.log(saudacao("Ray"));\nconsole.log("Soma:", [1, 2, 3, 4].reduce((a, b) => a + b, 0));\n`})},
+ {id:'ts',name:'TypeScript',c:'#3d8fd6',rt:'TypeScript 5',cmd:'npm i -D typescript tsx',files:n=>({'src/app.ts':`// ${n}\ntype Jogador = { nome: string; nivel: number };\n\nconst ray: Jogador = { nome: "Ray", nivel: 7 };\n\nfunction subirNivel(j: Jogador): Jogador {\n  return { ...j, nivel: j.nivel + 1 };\n}\n\nconsole.log(subirNivel(ray));\n`})},
+ {id:'py',name:'Python',c:'#4b8bbe',rt:'Python 3.12',cmd:'winget install Python.Python.3.12',files:n=>({'src/main.py':`# ${n}\ndef saudacao(quem):\n    return f"Olá, {quem}! Projeto pronto."\n\nprint(saudacao("Ray"))\nprint("Soma:", sum([1, 2, 3, 4]))\n`})},
+ {id:'php',name:'PHP',c:'#8892bf',rt:'PHP 8.3',cmd:'winget install PHP.PHP.8.3',files:n=>({'index.php':`<?php\n// ${n}\n$nome = "Ray";\necho "Olá, $nome! Projeto pronto.";\n`})},
+ {id:'go',name:'Go',c:'#00add8',rt:'Go 1.23',cmd:'winget install GoLang.Go',files:n=>({'main.go':`// ${n}\npackage main\n\nimport "fmt"\n\nfunc main() {\n\tfmt.Println("Olá, Ray! Projeto pronto.")\n}\n`})},
+ {id:'cs',name:'C#',c:'#9b6bd6',rt:'.NET 8 SDK',cmd:'winget install Microsoft.DotNet.SDK.8',files:n=>({'Program.cs':`// ${n}\nusing System;\n\nConsole.WriteLine("Olá, Ray! Projeto pronto.");\n`})},
+ {id:'java',name:'Java',c:'#e2574c',rt:'JDK 21',cmd:'winget install EclipseAdoptium.Temurin.21.JDK',files:n=>({'src/Main.java':`// ${n}\npublic class Main {\n    public static void main(String[] args) {\n        System.out.println("Olá, Ray! Projeto pronto.");\n    }\n}\n`})},
+ {id:'kotlin',name:'Kotlin',c:'#a97bff',rt:'Kotlin 2 + JDK 21',cmd:'scoop install kotlin',files:n=>({'src/Main.kt':`// ${n}\nfun main() {\n    val nome = "Ray"\n    println("Olá, $nome! Projeto pronto.")\n}\n`})},
+ {id:'dart',name:'Dart/Flutter',c:'#40c4ff',rt:'Flutter SDK',cmd:'git clone https://github.com/flutter/flutter -b stable',files:n=>({'lib/main.dart':`// ${n}\nimport 'package:flutter/material.dart';\n\nvoid main() => runApp(const MeuApp());\n\nclass MeuApp extends StatelessWidget {\n  const MeuApp({super.key});\n\n  @override\n  Widget build(BuildContext context) {\n    return const MaterialApp(\n      home: Scaffold(body: Center(child: Text('Olá, Ray!'))),\n    );\n  }\n}\n`})},
+ {id:'cpp',name:'C++',c:'#659ad2',rt:'g++ (MSYS2)',cmd:'winget install MSYS2.MSYS2',files:n=>({'src/main.cpp':`// ${n}\n#include <iostream>\n\nint main() {\n    std::cout << "Olá, Ray! Projeto pronto." << std::endl;\n    return 0;\n}\n`})},
+ {id:'rs',name:'Rust',c:'#dea584',rt:'Rust (rustup)',cmd:'winget install Rustlang.Rustup',files:n=>({'src/main.rs':`// ${n}\nfn main() {\n    let nome = "Ray";\n    println!("Olá, {}! Projeto pronto.", nome);\n}\n`})},
+];
+const L=Object.fromEntries(LANGS.map(l=>[l.id,l]));
+/* Quais linguagens funcionam juntas no mesmo projeto */
+const PAIRS=['html-js','html-ts','html-php','html-py','html-cs','html-go','js-ts','js-py','js-php','js-go','java-kotlin','dart-kotlin'];
+const COMP={};for(const p of PAIRS){const[a,b]=p.split('-');(COMP[a]??=new Set()).add(b);(COMP[b]??=new Set()).add(a)}
+const MOBILE_OK=['dart','kotlin','java','js','ts','html'];
+const STACKS=[
+ {n:'Site',plat:'both',l:['html','js']},
+ {n:'Site com PHP',plat:'both',l:['html','js','php']},
+ {n:'Web com Python',plat:'both',l:['html','js','py']},
+ {n:'App desktop (Electron)',plat:'desktop',l:['html','js','ts']},
+ {n:'App Android',plat:'mobile',l:['kotlin','java']},
+ {n:'App Flutter',plat:'both',l:['dart','kotlin']},
+];
+
+/* ---------- Extensões / plugins ---------- */
+const EXTS=[
+ {id:'ai',n:'NEX IA',d:'Gera código a partir de um comentário e explica erros',f:'*',c:'#A78BFA',ia:1},
+ {id:'git',n:'Git integrado',d:'Commit, branch e push pro GitHub sem sair do editor',f:'*',c:'#f05133'},
+ {id:'icons',n:'Ícones de arquivos',d:'Um ícone por tipo de arquivo no explorador',f:'*',c:'#06B6D4'},
+ {id:'prettier',n:'Formatador Prettier',d:'Formata JS, TS, HTML e CSS ao salvar',f:['js','ts','html'],c:'#c596c7'},
+ {id:'eslint',n:'ESLint',d:'Aponta erros e más práticas em JS/TS',f:['js','ts'],c:'#8080f2'},
+ {id:'live',n:'Recarregar ao vivo',d:'Atualiza o navegador sozinho quando você salva o HTML',f:['html'],c:'#e96d3f'},
+ {id:'ruff',n:'Ruff',d:'Linter e formatador de Python muito rápido',f:['py'],c:'#d7ff64'},
+ {id:'venv',n:'Ambientes Python',d:'Cria e ativa a .venv do projeto sozinho',f:['py'],c:'#4b8bbe'},
+ {id:'flutter',n:'Flutter Tools',d:'Hot reload, emulador e build de APK',f:['dart'],c:'#40c4ff'},
+ {id:'android',n:'Android Toolkit',d:'Gradle, emulador e build de APK',f:['kotlin','java'],p:'mobile',c:'#3ddc84'},
+ {id:'electron',n:'Electron Starter',d:'Empacota o projeto como app de desktop (.exe)',f:['js','ts','html'],p:'desktop',c:'#9feaf9'},
+ {id:'dotnet',n:'.NET Tools',d:'Build, debug e pacotes NuGet para C#',f:['cs'],c:'#9b6bd6'},
+ {id:'rust',n:'Rust Analyzer',d:'Autocompletar e checagem para Rust',f:['rs'],c:'#dea584'},
+ {id:'gotools',n:'Go Tools',d:'gopls, testes e formatação',f:['go'],c:'#00add8'},
+ {id:'cppb',n:'C/C++ Build',d:'Compila com g++ e depura',f:['cpp'],c:'#659ad2'},
+ {id:'phps',n:'PHP Server',d:'Servidor local e Composer',f:['php'],c:'#8892bf'},
+ {id:'rest',n:'Cliente REST',d:'Testa APIs dentro do editor',f:[],c:'#F59E0B'},
+ {id:'supa',n:'Supabase',d:'Navega nas tabelas e roda SQL do projeto',f:[],c:'#3ecf8e'},
+ {id:'todo',n:'Tarefas TODO',d:'Junta todos os TODO do projeto num painel',f:[],c:'#E2E8F0'},
+];
+const X=Object.fromEntries(EXTS.map(e=>[e.id,e]));
+const recOk=(e,langs,plat)=>{if(e.f==='*')return true;if(e.p&&!(plat===e.p||plat==='both'))return false;return e.f.some(l=>langs.has(l))};
+
+/* ---------- Temas do código ---------- */
+const THEMES=[
+ {id:'nexcode',n:'NEXCODE',base:'vs-dark',bg:'#0B1120',fg:'#E2E8F0',kw:'#5B8DEF',str:'#4ADE80',num:'#F59E0B',com:'#5B6B84',fn:'#22D3EE',ln:'#3A4A63',sel:'#1E3A5F'},
+ {id:'mare',n:'Maré',base:'vs-dark',bg:'#0f1d20',fg:'#d6ebe8',kw:'#4cc2b8',str:'#f2a86a',num:'#ef8fae',com:'#5f7f7b',fn:'#9fd3ff',ln:'#3f5956',sel:'#1d3438'},
+ {id:'brasa',n:'Brasa',base:'vs-dark',bg:'#1a1614',fg:'#ecdfd5',kw:'#ff7a59',str:'#a5d67e',num:'#f4c152',com:'#85776d',fn:'#70c6ff',ln:'#5e5047',sel:'#3a2a23'},
+ {id:'grafite',n:'Grafite',base:'vs-dark',bg:'#17181c',fg:'#e4e5e9',kw:'#ff6f91',str:'#b6e388',num:'#ffd166',com:'#6c707b',fn:'#77c1ff',ln:'#4a4d57',sel:'#2a2c33'},
+ {id:'papel',n:'Papel',base:'vs',bg:'#fbfaf6',fg:'#1f2328',kw:'#1d4ed8',str:'#15803d',num:'#c2410c',com:'#8b9099',fn:'#0e7490',ln:'#b4b7bd',sel:'#dbe4f5'},
+];
+const T=Object.fromEntries(THEMES.map(t=>[t.id,t]));
+
+const EXT_LANG={js:'javascript',ts:'typescript',py:'python',html:'html',css:'css',java:'java',kt:'kotlin',dart:'dart',cs:'csharp',cpp:'cpp',rs:'rust',go:'go',php:'php',md:'markdown',json:'json'};
+const LANG_NAME={javascript:'JavaScript',typescript:'TypeScript',python:'Python',html:'HTML',css:'CSS',java:'Java',kotlin:'Kotlin',dart:'Dart',csharp:'C#',cpp:'C++',rust:'Rust',go:'Go',php:'PHP',markdown:'Markdown',json:'JSON',plaintext:'Texto'};
+const extOf=p=>p.split('.').pop().toLowerCase();
+const langOf=p=>EXT_LANG[extOf(p)]||'plaintext';
+const PLAT={desktop:'Desktop',mobile:'Mobile',both:'Desktop e mobile'};
+const SHELLS={ps:'powershell',cmd:'cmd',bash:'Git Bash'};
+
+/* ---------- Estado ---------- */
+let project=null, active=null, openTabs=[], previewTab=null, ed=null, models={}, pyP=null;
+const ta=$('#ta');
+
+function makeFiles(name,langs,plat,theme,exts,folder){
+  const files={};
+  for(const id of langs) Object.assign(files,L[id].files(name));
+  files['README.md']=`# ${name}\n\nPlataforma: ${PLAT[plat]}\nLinguagens: ${langs.map(i=>L[i].name).join(', ')}\n\nCriado com o NEXCODE.\n`;
+  files['.nexcode/projeto.json']=JSON.stringify({nome:name,pasta:folder,plataforma:plat,linguagens:langs,extensoes:exts,tema:theme},null,2)+'\n';
+  return files;
+}
+function mainFile(files){
+  const order=['index.html','src/index.js','src/app.ts','src/main.py','lib/main.dart','src/Main.kt','src/Main.java','Program.cs','src/main.cpp','src/main.rs','main.go','index.php'];
+  return order.find(p=>p in files)||Object.keys(files)[0];
+}
+const hasVenv=()=>project&&project.langs.includes('py');
+
+/* ---------- Terminal ---------- */
+const out=$('#out');
+function promptParts(){
+  const path=project.full.replace(/"/g,'');
+  const v=hasVenv()&&SET.venv?'(.venv) ':'';
+  if(SET.shell==='cmd')return [v,path+'>'];
+  if(SET.shell==='bash')return [v,'ray@NEXCODE /'+path[0].toLowerCase()+path.slice(2).replace(/\\/g,'/')+' $'];
+  return [v,'PS '+path+'>'];
+}
+function promptHtml(){const[v,p]=promptParts();return (v?`<span class="vv">${esc(v)}</span>`:'')+esc(p)}
+function renderPrompt(){$('#tPr').innerHTML=promptHtml();$('#shName').textContent=SHELLS[SET.shell]}
+function term(t,cls=''){const d=document.createElement('div');if(cls)d.className=cls;d.textContent=t;out.appendChild(d);out.scrollTop=out.scrollHeight}
+function termCmd(c){const d=document.createElement('div');d.innerHTML=`<span class="pr">${promptHtml()}</span> ${esc(c)}`;out.appendChild(d);out.scrollTop=out.scrollHeight}
+const fmt=v=>{if(typeof v==='string')return v;try{return JSON.stringify(v)}catch(e){return String(v)}};
+
+/* ---------- Explorador e abas ---------- */
+const DOTC={js:'#f0db4f',ts:'#3d8fd6',py:'#4b8bbe',html:'#e96d3f',css:'#2d9fd8',java:'#e2574c',kt:'#a97bff',dart:'#40c4ff',cs:'#9b6bd6',cpp:'#659ad2',rs:'#dea584',go:'#00add8',php:'#8892bf',md:'#8b98ad',json:'#F59E0B'};
+const dotColor=p=>DOTC[extOf(p)]||'#8b98ad';
+const FOLDER='<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 3.5h4.5l1.5 1.5h7v8h-13z"/></svg>';
+function renderTree(){
+  const paths=Object.keys(project.files).sort((a,b)=>{const da=a.includes('/'),db=b.includes('/');return da===db?a.localeCompare(b):(da?-1:1)});
+  const seen=new Set();let h=`<div class="row dir" style="--d:0;font-weight:600;color:var(--ink)">${FOLDER}<span>${esc(project.folder)}</span></div>`;
+  if(hasVenv())h+=`<div class="row dir" style="--d:1">${FOLDER}<span>.venv</span></div>`;
+  for(const p of paths){const parts=p.split('/');
+    for(let i=0;i<parts.length-1;i++){const k=parts.slice(0,i+1).join('/');if(!seen.has(k)){seen.add(k);h+=`<div class="row dir" style="--d:${i+1}">${FOLDER}<span>${esc(parts[i])}</span></div>`}}
+    h+=`<button class="row${p===active?' on':''}" style="--d:${parts.length}" data-p="${esc(p)}" title="Um clique: pré-visualizar · dois cliques: manter aberto"><i class="dot" style="background:${dotColor(p)}"></i><span>${esc(parts.at(-1))}</span></button>`}
+  $('#tree').innerHTML=h;
+}
+function renderTabs(){
+  $('#tabs').innerHTML=openTabs.map(p=>`<div class="tab${p===active?' on':''}${p===previewTab?' pv':''}" role="tab" aria-selected="${p===active}" data-p="${esc(p)}" tabindex="0" title="${p===previewTab?'Pré-visualização: clique duas vezes para manter':esc(p)}"><i class="dot" style="background:${dotColor(p)}"></i><span>${esc(p.split('/').at(-1))}</span><i data-close="${esc(p)}" title="Fechar">×</i></div>`).join('');
+  const on=$('#tabs .tab.on');if(on)on.scrollIntoView({block:'nearest',inline:'nearest'});
+}
+function renderExtList(){
+  const inst=new Set(project.exts);
+  $('#extList').innerHTML=`<div class="sh"><span>EXTENSÕES</span><span>${inst.size} instaladas</span></div>`+EXTS.map(e=>`<div class="xrow"><div class="xic" style="background:${e.c}">${esc(e.n[0])}</div><div><b>${esc(e.n)}</b><small>${esc(e.d)}</small></div><button class="xb${inst.has(e.id)?' in':''}" data-x="${e.id}">${inst.has(e.id)?'Remover':'Instalar'}</button></div>`).join('');
+}
+function renderStatus(){
+  $('#projLbl').innerHTML=`<b>${esc(project.name)}</b> · ${esc(project.full)}`;
+  $('#stPlat').textContent=PLAT[project.plat];
+  $('#stTheme').textContent='Tema '+T[project.theme].n;
+  $('#stLang').textContent=active?LANG_NAME[langOf(active)]:'—';
+  const py=active&&extOf(active)==='py';
+  $('#stPy').textContent=py?(hasVenv()&&SET.venv?"3.12.4 ('.venv': venv)":'Python 3.12.4'):'';
+  $('#stPy').hidden=!py;
+  $('#stAi').hidden=!project.exts.includes('ai');
+}
+
+/* Um clique abre em pré-visualização (substitui a anterior); dois cliques mantém a aba */
+function openFile(p,pin=false){
+  if(!openTabs.includes(p)){
+    if(!pin&&previewTab&&openTabs.includes(previewTab)){openTabs[openTabs.indexOf(previewTab)]=p}
+    else openTabs.push(p);
+    previewTab=pin?(previewTab===p?null:previewTab):p;
+    if(pin&&previewTab&&!openTabs.includes(previewTab))previewTab=null;
+  } else if(pin&&previewTab===p) previewTab=null;
+  active=p;
+  renderTabs(); renderTree(); renderStatus();
+  if(ed){
+    let m=models[p];
+    if(!m||m.isDisposed()){
+      m=monaco.editor.createModel(project.files[p],langOf(p),monaco.Uri.parse('file:///'+p));
+      m.onDidChangeContent(()=>{project.files[p]=m.getValue();if(previewTab===p){previewTab=null;renderTabs()}if(SET.autosave&&project.exts.includes('live')&&/\.(html|css|js)$/.test(p)&&!$('#brw').hidden)scheduleReload()});
+      models[p]=m;
+    }
+    ed.setModel(m);
+  } else { ta.value=project.files[p]; }
+}
+function closeTab(p){
+  openTabs=openTabs.filter(x=>x!==p); if(previewTab===p)previewTab=null;
+  if(active===p){active=openTabs.at(-1)||null; if(active) openFile(active,true); else {renderTabs();renderTree();renderStatus(); if(ed) ed.setModel(null); else ta.value='';}}
+  else renderTabs();
+}
+
+/* ---------- Tema ---------- */
+function applyTheme(id){
+  const t=T[id]; document.documentElement.style.setProperty('--edbg',t.bg); ta.style.color=t.fg;
+  if(window.monaco&&ed) monaco.editor.setTheme('nx-'+id);
+}
+function defineThemes(){
+  for(const t of THEMES){const c=x=>x.slice(1);
+    monaco.editor.defineTheme('nx-'+t.id,{base:t.base,inherit:true,rules:[
+      {token:'',foreground:c(t.fg)},{token:'keyword',foreground:c(t.kw)},{token:'string',foreground:c(t.str)},{token:'number',foreground:c(t.num)},
+      {token:'comment',foreground:c(t.com),fontStyle:'italic'},{token:'type',foreground:c(t.fn)},{token:'type.identifier',foreground:c(t.fn)},
+      {token:'tag',foreground:c(t.kw)},{token:'attribute.name',foreground:c(t.fn)},{token:'attribute.value',foreground:c(t.str)},
+      {token:'annotation',foreground:c(t.num)},{token:'delimiter',foreground:c(t.fg)}],
+      colors:{'editor.background':t.bg,'editor.foreground':t.fg,'editorLineNumber.foreground':t.ln,'editorLineNumber.activeForeground':t.fg,'editor.selectionBackground':t.sel,'editor.lineHighlightBackground':t.sel+'66','editorCursor.foreground':'#06B6D4','editorGutter.background':t.bg,'minimap.background':t.bg}});
+  }
+}
+function applyEditorSettings(){
+  ta.style.fontSize=SET.fontSize+'px';ta.style.whiteSpace=SET.wrap?'pre-wrap':'pre';
+  if(ed)ed.updateOptions({fontSize:SET.fontSize,lineHeight:Math.round(SET.fontSize*1.6),wordWrap:SET.wrap?'on':'off',minimap:{enabled:SET.minimap}});
+}
+
+/* ---------- Executar ---------- */
+const win=p=>p.replace(/\//g,'\\');
+function cmdFor(p){const m={js:'node',py:'python',ts:'npx tsx',java:'java',kt:'kotlinc -script',dart:'flutter run',cs:'dotnet run',cpp:'g++ -o app && .\\app',rs:'cargo run',go:'go run',php:'php'};return (m[extOf(p)]||'start')+' '+win(p)}
+function runJS(code){
+  const say=(cls,a)=>term(a.map(fmt).join(' '),cls);
+  const con={log:(...a)=>say('',a),info:(...a)=>say('info',a),warn:(...a)=>say('warn',a),error:(...a)=>say('err',a)};
+  const t0=performance.now();
+  try{new Function('console',code)(con);term(`✓ terminou em ${Math.round(performance.now()-t0)} ms`,'ok')}
+  catch(e){term(e.name+': '+e.message,'err')}
+}
+async function runTS(p){
+  if(!window.monaco||!models[p]){term('O TypeScript precisa do editor completo carregado.','warn');return}
+  try{const get=await monaco.languages.typescript.getTypeScriptWorker();const w=await get(models[p].uri);const o=await w.getEmitOutput(models[p].uri.toString());runJS(o.outputFiles[0].text)}
+  catch(e){term('Não consegui converter o TypeScript aqui: '+e.message,'err')}
+}
+function loadPy(){
+  if(pyP) return pyP;
+  term('Baixando o Python (Pyodide, cerca de 10 MB). Só na primeira vez…','mute');
+  pyP=new Promise((res,rej)=>{const d=window.define;window.define=undefined;const s=document.createElement('script');s.src=PYO+'pyodide.js';
+    s.onload=()=>{window.define=d;loadPyodide({indexURL:PYO}).then(res,rej)};s.onerror=()=>{window.define=d;pyP=null;rej(new Error('não consegui baixar o Python'))};document.head.appendChild(s)});
+  return pyP;
+}
+async function runPy(code){
+  try{const py=await loadPy();py.setStdout({batched:s=>term(s)});py.setStderr({batched:s=>term(s,'err')});
+    const t0=performance.now();await py.runPythonAsync(code);term(`✓ terminou em ${Math.round(performance.now()-t0)} ms`,'ok')}
+  catch(e){term(String(e.message||e).trim().split('\n').slice(-3).join('\n'),'err')}
+}
+function buildHtml(){
+  const f=project.files;let h=f['index.html'];if(h==null)return '<p style="font:16px sans-serif">Este projeto não tem index.html</p>';
+  h=h.replace(/<link[^>]*href="([^"]+\.css)"[^>]*>/g,(m,p)=>f[p]!=null?`<style>${f[p]}</style>`:m);
+  h=h.replace(/<script[^>]*src="([^"]+\.js)"[^>]*>\s*<\/script>/g,(m,p)=>f[p]!=null?'<script>'+f[p]+SC:m);
+  return h;
+}
+const BROWSER={padrao:'navegador padrão',chrome:'Google Chrome',edge:'Microsoft Edge',firefox:'Firefox'};
+let rlT=0;
+function scheduleReload(){clearTimeout(rlT);rlT=setTimeout(()=>{$('#bwF').srcdoc=buildHtml()},400)}
+function openBrowser(){
+  const page=active&&extOf(active)==='html'?active:'index.html';
+  termCmd('npx live-server --port=5500');
+  term(`Servindo ${project.folder} em http://localhost:5500`,'info');
+  term(`Abrindo no ${BROWSER[SET.browser]}…`,'mute');
+  $('#bwU').textContent='http://localhost:5500/'+page;
+  $('#bwT').textContent=(project.files[page]?.match(/<title>([^<]*)/)||[])[1]||page;
+  $('#bwF').srcdoc=buildHtml();$('#brw').hidden=false;$('#bwR').focus();
+}
+async function run(){
+  if(!active){term('Abra um arquivo para executar.','warn');return}
+  const e=extOf(active), code=project.files[active];
+  if(['html','css'].includes(e)||(e==='js'&&project.langs.includes('html')&&!active.startsWith('src/'))){openBrowser();return}
+  termCmd(cmdFor(active));
+  if(e==='js') runJS(code);
+  else if(e==='ts') await runTS(active);
+  else if(e==='py') await runPy(code);
+  else {term(`[protótipo] No app desktop esse comando roda no terminal de verdade, com o ${LANG_NAME[langOf(active)]} instalado ao criar o projeto.`,'mute')}
+}
+
+/* ---------- Terminal: comandos ---------- */
+$('#tIn').addEventListener('keydown',e=>{
+  if(e.key!=='Enter')return;const v=e.target.value.trim();e.target.value='';if(!v){termCmd('');return}termCmd(v);
+  const [c,...a]=v.split(/\s+/);
+  if(c==='help')term('Comandos: run · ls · dir · cd · clear · cls · open <arquivo> · ext · help','mute');
+  else if(c==='clear'||c==='cls')out.innerHTML='';
+  else if(c==='ls'||c==='dir')term(Object.keys(project.files).map(win).join('\n'));
+  else if(c==='cd')term(project.full.replace(/"/g,''));
+  else if(c==='run')run();
+  else if(c==='ext')term(project.exts.map(id=>'• '+X[id].n).join('\n')||'nenhuma');
+  else if(c==='open'&&project.files[a[0]]!=null)openFile(a[0],true);
+  else if(['node','python','py'].includes(c)&&project.files[(a[0]||'').replace(/\\/g,'/')]!=null){openFile(a[0].replace(/\\/g,'/'),true);run()}
+  else term(`'${c}' não é reconhecido como comando. Digite help.`,'err');
+});
+
+/* ---------- Painel do terminal: arrastar a borda ---------- */
+const work=$('#work'), grip=$('#grip');
+function setPH(h,min=70){const max=work.clientHeight-80;SET.ph=Math.max(min,Math.min(max,Math.round(h)));work.style.setProperty('--ph',SET.ph+'px')}
+grip.addEventListener('pointerdown',e=>{
+  e.preventDefault();grip.setPointerCapture(e.pointerId);grip.classList.add('drag');document.body.style.cursor='row-resize';
+  const y0=e.clientY,h0=$('#panel').offsetHeight;
+  const mv=ev=>setPH(h0-(ev.clientY-y0));
+  const up=()=>{grip.classList.remove('drag');document.body.style.cursor='';grip.removeEventListener('pointermove',mv);grip.removeEventListener('pointerup',up);saveSet()};
+  grip.addEventListener('pointermove',mv);grip.addEventListener('pointerup',up);
+});
+grip.addEventListener('keydown',e=>{if(e.key==='ArrowUp'){setPH(SET.ph+20);saveSet()}else if(e.key==='ArrowDown'){setPH(SET.ph-20);saveSet()}});
+grip.addEventListener('dblclick',()=>{setPH(240);saveSet()});
+let maxed=false,prevPH=240;
+$('#bMax').addEventListener('click',()=>{if(maxed){setPH(prevPH)}else{prevPH=SET.ph;setPH(work.clientHeight)}maxed=!maxed;$('#bMax svg').style.transform=maxed?'rotate(180deg)':''});
+
+/* ---------- Carregar projeto ---------- */
+function loadProject(p){
+  for(const k in models){try{models[k].dispose()}catch(e){}} models={};
+  project=p; openTabs=[]; active=null; previewTab=null;
+  applyTheme(p.theme); renderExtList(); renderPrompt();
+  openFile(mainFile(p.files),true);
+}
+
+/* ================= Janela Novo projeto ================= */
+const S={space:'hifen',plat:'both',langs:new Set(['html','js']),theme:'nexcode',ext:new Set(),off:new Set(),folderTouched:false};
+const stripAcc=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+function slug(name,mode){
+  const clean=name.trim().replace(/[<>:"/\\|?*]/g,'');
+  if(mode==='manter')return clean.replace(/\s+/g,' ');
+  const w=stripAcc(clean).split(/[^A-Za-z0-9]+/).filter(Boolean);
+  if(mode==='pascal')return w.map(x=>x[0].toUpperCase()+x.slice(1)).join('');
+  return w.join(mode==='under'?'_':'-').toLowerCase();
+}
+function fullPath(){const b=$('#pBase').value.trim().replace(/[\\/]+$/,'');const f=$('#pFolder').value.trim();const p=b+'\\'+f;return /\s/.test(p)?`"${p}"`:p}
+function syncFolder(){if(!S.folderTouched)$('#pFolder').value=slug($('#pName').value,S.space);$('#pFull').textContent=fullPath();validate()}
+function pressSeg(box,v){$$(box+' [data-v]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v))}
+
+function blockReason(id){
+  if(S.langs.has(id))return '';
+  if(S.plat==='mobile'&&!MOBILE_OK.includes(id))return 'não serve para app mobile';
+  for(const s of S.langs)if(!COMP[id]?.has(s))return `não combina com ${L[s].name}`;
+  return '';
+}
+function renderLangs(){
+  $('#pStacks').innerHTML=STACKS.map((s,i)=>`<button type="button" data-s="${i}" title="${esc(s.l.map(x=>L[x].name).join(' + '))}">${esc(s.n)}</button>`).join('');
+  $('#pLangs').innerHTML=LANGS.map(l=>{const r=blockReason(l.id);return `<button type="button" data-l="${l.id}" aria-pressed="${S.langs.has(l.id)}"${r?` disabled title="${esc(l.name)} ${esc(r)}"`:''}><i class="dot" style="background:${l.c}"></i>${l.name}</button>`}).join('');
+  const sel=[...S.langs].map(i=>L[i].name), can=LANGS.filter(l=>!S.langs.has(l.id)&&!blockReason(l.id)).map(l=>l.name);
+  $('#pLangHint').innerHTML=!sel.length?'Escolha uma linguagem ou um dos atalhos acima.':`Você marcou <b>${esc(sel.join(' + '))}</b>. `+(can.length?`Ainda combina com: ${esc(can.join(', '))}.`:'Nenhuma outra linguagem combina com essa escolha.');
+}
+function renderExts(){
+  for(const e of EXTS){if(recOk(e,S.langs,S.plat)){if(!S.off.has(e.id))S.ext.add(e.id)}else if(e.f!=='*'&&e.f.length)S.ext.delete(e.id)}
+  const rec=EXTS.filter(e=>recOk(e,S.langs,S.plat)), oth=EXTS.filter(e=>!recOk(e,S.langs,S.plat));
+  const row=(e,r)=>`<label class="ext"><input type="checkbox" data-e="${e.id}"${S.ext.has(e.id)?' checked':''}><span><b>${esc(e.n)}</b>${e.ia?'<em class="ia">IA</em>':''}${r?'<em>recomendada</em>':''}<small>${esc(e.d)}</small></span></label>`;
+  $('#pExts').innerHTML=`<div class="exh">Recomendadas para este projeto</div>`+rec.map(e=>row(e,1)).join('')+`<div class="exh">Outras</div>`+oth.map(e=>row(e,0)).join('');
+}
+function themeChips(sel){return THEMES.map(t=>`<button type="button" data-v="${t.id}" aria-pressed="${t.id===sel}"><i class="dot" style="background:${t.bg};box-shadow:inset 0 0 0 3px ${t.kw}"></i>${t.n}</button>`).join('')}
+function hl(code,t){
+  const re=/(\/\/[^\n]*|#[^\n]*)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`)|(\b\d+(?:\.\d+)?\b)|(\b(?:def|return|if|else|for|in|import|from|const|let|function|class|fun|val|fn|func|package|public|static|void|type|new|using|int|extends|final|override|echo)\b)|(\b[A-Za-z_]\w*(?=\s*\())/g;
+  let h='',i=0,m;
+  while((m=re.exec(code))){h+=esc(code.slice(i,m.index));const col=m[1]?t.com:m[2]?t.str:m[3]?t.num:m[4]?t.kw:t.fn;h+=`<span style="color:${col}${m[1]?';font-style:italic':''}">${esc(m[0])}</span>`;i=re.lastIndex}
+  h+=esc(code.slice(i));
+  return h.split('\n').map((ln,k)=>`<span class="n" style="color:${t.ln}">${k+1}</span>${ln}`).join('\n');
+}
+function renderPrev(){
+  const t=T[S.theme];const first=LANGS.find(l=>S.langs.has(l.id)&&l.id!=='html')||L.js;
+  const code=first.files($('#pName').value||'Meu projeto');const p=mainFile(code);
+  const pv=$('#pPrev');pv.style.background=t.bg;pv.style.color=t.fg;pv.innerHTML=hl(code[p].trimEnd(),t);
+}
+function validate(){
+  const okN=$('#pName').value.trim().length>0, okF=$('#pFolder').value.trim().length>0, okL=S.langs.size>0;
+  $('#pCreate').disabled=!(okN&&okF&&okL);
+  $('#pHint').textContent=!okN?'Dê um nome ao projeto.':!okF?'Defina o nome da pasta.':!okL?'Marque pelo menos uma linguagem.':`${S.langs.size} linguagem(ns) · ${S.ext.size} extensões serão instaladas`;
+}
+function refreshForm(){renderLangs();renderExts();renderPrev();validate()}
+function openDlg(){
+  closeMenu();
+  $('#form').hidden=false;$('#prog').hidden=true;$('#pCancel').textContent='Cancelar';$('#pCreate').hidden=false;
+  if(!$('#pBase').value)$('#pBase').value=SET.base;
+  pressSeg('#pPlat',S.plat);$('#pTheme').innerHTML=themeChips(S.theme);
+  refreshForm();syncFolder();
+  $('#dlg').hidden=false;setTimeout(()=>$('#pName').focus(),30);
+}
+function closeDlg(){if(creating)return;$('#dlg').hidden=true}
+
+$('#pName').addEventListener('input',()=>{syncFolder();renderPrev()});
+$('#pBase').addEventListener('input',syncFolder);
+$('#pFolder').addEventListener('input',e=>{S.folderTouched=e.target.value.trim()!=='';syncFolder()});
+$('#pBrowse').addEventListener('click',()=>{$('#pHint').textContent='No app desktop, isto abre o seletor de pastas do Windows.'});
+$('#pSpace').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b)return;S.space=b.dataset.v;S.folderTouched=false;pressSeg('#pSpace',S.space);syncFolder()});
+$('#pPlat').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b)return;S.plat=b.dataset.v;pressSeg('#pPlat',S.plat);
+  const removed=S.plat==='mobile'?[...S.langs].filter(id=>!MOBILE_OK.includes(id)):[];removed.forEach(id=>S.langs.delete(id));
+  refreshForm();if(removed.length)$('#pHint').textContent=`Removido para mobile: ${removed.map(i=>L[i].name).join(', ')}`});
+$('#pLangs').addEventListener('click',e=>{const b=e.target.closest('[data-l]');if(!b||b.disabled)return;const id=b.dataset.l;S.langs.has(id)?S.langs.delete(id):S.langs.add(id);refreshForm()});
+$('#pStacks').addEventListener('click',e=>{const b=e.target.closest('[data-s]');if(!b)return;const s=STACKS[+b.dataset.s];S.langs=new Set(s.l);S.plat=s.plat;pressSeg('#pPlat',S.plat);refreshForm()});
+$('#pExts').addEventListener('change',e=>{const id=e.target.dataset.e;if(!id)return;if(e.target.checked){S.ext.add(id);S.off.delete(id)}else{S.ext.delete(id);S.off.add(id)}validate()});
+$('#pTheme').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b)return;S.theme=b.dataset.v;pressSeg('#pTheme',S.theme);renderPrev()});
+$('#pCancel').addEventListener('click',closeDlg);
+$('#dlgX').addEventListener('click',closeDlg);
+$('#dlg').addEventListener('mousedown',e=>{if(e.target.id==='dlg')closeDlg()});
+
+let creating=false;
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+$('#pCreate').addEventListener('click',async()=>{
+  if($('#pCreate').disabled)return;
+  creating=true;
+  const name=$('#pName').value.trim(), folder=$('#pFolder').value.trim(), full=fullPath();
+  const langs=LANGS.filter(l=>S.langs.has(l.id)).map(l=>l.id), exts=EXTS.filter(e=>S.ext.has(e.id)).map(e=>e.id), plat=S.plat, theme=S.theme;
+  const steps=[
+    {t:'Criando a pasta do projeto',c:`mkdir ${full}`},
+    {t:'Gerando a estrutura (src, README.md, .nexcode/projeto.json)',c:'nexcode scaffold'},
+    ...langs.map(id=>({t:`Instalando ${L[id].rt} para ${L[id].name}`,c:L[id].cmd})),
+  ];
+  if(plat!=='desktop'&&langs.some(l=>['kotlin','java','dart'].includes(l)))steps.push({t:'Instalando Android SDK e emulador',c:'sdkmanager "platform-tools" "emulator"'});
+  if(plat!=='mobile'&&langs.includes('ts'))steps.push({t:'Preparando empacotamento desktop',c:'npm i -D electron'});
+  if(langs.includes('py'))steps.push({t:'Criando e ativando o ambiente virtual Python',c:'python -m venv .venv; .venv\\Scripts\\Activate.ps1'});
+  exts.forEach(id=>steps.push({t:`Instalando extensão ${X[id].n}`,c:`nexcode ext install ${id}`}));
+  steps.push({t:`Aplicando o tema ${T[theme].n}`,c:''},{t:'Abrindo o projeto',c:''});
+
+  $('#form').hidden=true;$('#prog').hidden=false;$('#pCreate').hidden=true;$('#pCancel').textContent='Aguarde…';$('#pHint').textContent='';
+  $('#pgT').textContent=`Criando ${name}…`;
+  $('#pgList').innerHTML=steps.map(s=>`<li><i class="st"></i><span>${esc(s.t)}${s.c?`<code>&gt; ${esc(s.c)}</code>`:''}</span></li>`).join('');
+  const lis=$$('#pgList li');term(`── Novo projeto: ${name} ──`,'mute');
+  for(let i=0;i<steps.length;i++){
+    lis[i].className='do';lis[i].scrollIntoView({block:'nearest'});if(steps[i].c){term('> '+steps[i].c,'info')}
+    await wait(260+Math.random()*420);
+    lis[i].className='ok';const pct=Math.round((i+1)/steps.length*100);$('#pgBar').style.width=pct+'%';$('#pgPct').textContent=pct+'%';
+  }
+  await wait(300);
+  loadProject({name,folder,full,plat,langs,exts,theme,files:makeFiles(name,langs,plat,theme,exts,folder)});
+  term(`✓ Projeto pronto em ${full}`,'ok');
+  if(langs.includes('py')&&SET.venv)term('Ambiente virtual .venv ativado.','ok');
+  creating=false;$('#dlg').hidden=true;$('#pgBar').style.width='0';
+});
+
+/* ================= Menu da engrenagem e configurações ================= */
+const gm=$('#gm'), gear=$('#aGear');
+function openMenu(){gm.hidden=false;gear.setAttribute('aria-expanded','true');gm.querySelector('button').focus()}
+function closeMenu(){gm.hidden=true;gear.setAttribute('aria-expanded','false')}
+gear.addEventListener('click',e=>{e.stopPropagation();gm.hidden?openMenu():closeMenu()});
+document.addEventListener('mousedown',e=>{if(!gm.hidden&&!gm.contains(e.target)&&e.target!==gear&&!gear.contains(e.target))closeMenu()});
+gm.addEventListener('keydown',e=>{const items=$$('#gm button');const i=items.indexOf(document.activeElement);
+  if(e.key==='ArrowDown'){e.preventDefault();items[(i+1)%items.length].focus()}else if(e.key==='ArrowUp'){e.preventDefault();items[(i-1+items.length)%items.length].focus()}});
+gm.addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;closeMenu();const m=b.dataset.m;
+  if(m==='settings')openSettings();else if(m==='theme')openSettings('sTheme');else if(m==='term')openSettings('sShell');
+  else if(m==='keys')openKeys();else if(m==='ext')showSide('ext');
+  else if(m==='update')term('NEXCODE 0.1.0 (protótipo) · você já está na versão mais recente.','info');
+  else if(m==='about')openSheet('Sobre o NEXCODE',`<p>NEXCODE 0.1.0 · protótipo</p><p style="color:var(--mute)">Editor de código multi-linguagem com projetos prontos, extensões e IA. Criado por Ray Sousa.</p><p style="color:var(--mute)">Base planejada: Electron + TypeScript + Monaco Editor + xterm.js.</p>`)});
+
+const sh=$('#sh');
+function openSheet(title,html,bind){$('#shT').textContent=title;$('#shB').innerHTML=html;sh.hidden=false;if(bind)bind();$('#shX').focus()}
+function closeSheet(){sh.hidden=true}
+$('#shX').addEventListener('click',closeSheet);
+sh.addEventListener('mousedown',e=>{if(e.target===sh)closeSheet()});
+
+function seg(id,opts,val){return `<div class="seg" id="${id}">${Object.entries(opts).map(([k,v])=>`<button type="button" data-v="${k}" aria-pressed="${k===val}">${esc(v)}</button>`).join('')}</div>`}
+function sw(id,on){return `<input type="checkbox" class="sw" id="${id}"${on?' checked':''}>`}
+function openSettings(focus){
+  openSheet('Configurações',`
+  <h3>Editor</h3>
+  <div class="srow"><p><label for="sFont">Tamanho da fonte</label><small id="sFontV">${SET.fontSize}px</small></p><input type="range" id="sFont" min="11" max="22" value="${SET.fontSize}"></div>
+  <div class="srow"><p><label for="sWrap">Quebra de linha automática</label><small>Linhas longas continuam embaixo</small></p>${sw('sWrap',SET.wrap)}</div>
+  <div class="srow"><p><label for="sMini">Minimapa</label><small>Miniatura do código na lateral do editor</small></p>${sw('sMini',SET.minimap)}</div>
+  <div class="srow"><p><label for="sAuto">Salvar automaticamente</label><small>Salva ao digitar e recarrega o navegador</small></p>${sw('sAuto',SET.autosave)}</div>
+  <h3>Aparência</h3>
+  <p style="color:var(--mute);font-size:13px;margin:4px 0 8px">Tema de cores do código deste projeto</p>
+  <div class="seg" id="sTheme">${themeChips(project.theme)}</div>
+  <h3>Terminal</h3>
+  <p style="color:var(--mute);font-size:13px;margin:4px 0 8px">Terminal padrão</p>
+  ${seg('sShell',{ps:'PowerShell',cmd:'Prompt de Comando',bash:'Git Bash'},SET.shell)}
+  <div class="srow"><p><label for="sVenv">Ativar a .venv sozinho</label><small>Em projetos com Python, como no VS Code</small></p>${sw('sVenv',SET.venv)}</div>
+  <h3>Projetos e execução</h3>
+  <p style="margin:10px 0 6px"><label for="sBase" style="color:var(--mute);font-size:13px">Pasta padrão dos novos projetos</label></p>
+  <input class="t mono" id="sBase" value="${esc(SET.base)}">
+  <p style="color:var(--mute);font-size:13px;margin:14px 0 8px">Abrir sites no</p>
+  ${seg('sBrowser',{padrao:'Navegador padrão',chrome:'Chrome',edge:'Edge',firefox:'Firefox'},SET.browser)}
+  <p style="color:var(--mute);font-size:13px;margin-top:18px">As configurações ficam salvas neste navegador.</p>`,()=>{
+    const done=()=>{saveSet();applyEditorSettings();renderPrompt();renderStatus()};
+    $('#sFont').addEventListener('input',e=>{SET.fontSize=+e.target.value;$('#sFontV').textContent=SET.fontSize+'px';done()});
+    [['sWrap','wrap'],['sMini','minimap'],['sAuto','autosave'],['sVenv','venv']].forEach(([id,k])=>$('#'+id).addEventListener('change',e=>{SET[k]=e.target.checked;done();if(k==='venv')renderTree()}));
+    $('#sTheme').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b)return;project.theme=b.dataset.v;pressSeg('#sTheme',project.theme);applyTheme(project.theme);done()});
+    $('#sShell').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b)return;SET.shell=b.dataset.v;pressSeg('#sShell',SET.shell);done()});
+    $('#sBrowser').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b)return;SET.browser=b.dataset.v;pressSeg('#sBrowser',SET.browser);done()});
+    $('#sBase').addEventListener('input',e=>{SET.base=e.target.value;$('#pBase').value=SET.base;done()});
+    if(focus){const el=$('#'+focus);el.scrollIntoView({block:'center'});el.querySelector('button')?.focus()}
+  });
+}
+function openKeys(){
+  const K=[['F5','Executar o arquivo aberto'],['Ctrl+Enter','Executar o arquivo aberto'],['Ctrl+Alt+N','Novo projeto'],['Ctrl+,','Configurações'],['Ctrl+Shift+X','Extensões'],['Ctrl+B','Mostrar/ocultar painel lateral'],['Ctrl+J','Mostrar/ocultar terminal'],['Esc','Fechar janela aberta'],['1 clique no arquivo','Abre em pré-visualização (substitui)'],['2 cliques no arquivo','Abre e mantém a aba']];
+  openSheet('Atalhos de teclado',`<div class="keys">${K.map(([k,d])=>`<kbd>${esc(k)}</kbd><span>${esc(d)}</span>`).join('')}</div>`);
+}
+
+/* ---------- Eventos da IDE ---------- */
+$('#tree').addEventListener('click',e=>{const b=e.target.closest('[data-p]');if(b){openFile(b.dataset.p,false)}});
+$('#tree').addEventListener('dblclick',e=>{const b=e.target.closest('[data-p]');if(b){openFile(b.dataset.p,true);document.body.classList.remove('sideopen');ed?.focus()}});
+$('#tabs').addEventListener('click',e=>{const x=e.target.closest('[data-close]');if(x){e.stopPropagation();closeTab(x.dataset.close);return}const t=e.target.closest('[data-p]');if(t&&t.dataset.p!==active)openFile(t.dataset.p,false)});
+$('#tabs').addEventListener('dblclick',e=>{const t=e.target.closest('[data-p]');if(t&&!e.target.closest('[data-close]'))openFile(t.dataset.p,true)});
+$('#tabs').addEventListener('auxclick',e=>{const t=e.target.closest('[data-p]');if(t&&e.button===1)closeTab(t.dataset.p)});
+$('#extList').addEventListener('click',async e=>{const b=e.target.closest('[data-x]');if(!b)return;const id=b.dataset.x;
+  if(project.exts.includes(id)){project.exts=project.exts.filter(x=>x!==id);termCmd(`nexcode ext uninstall ${id}`);term(`✓ ${X[id].n} removida`,'ok')}
+  else{b.textContent='Instalando…';b.disabled=true;termCmd(`nexcode ext install ${id}`);await wait(700);project.exts.push(id);term(`✓ ${X[id].n} instalada`,'ok')}
+  renderExtList();renderStatus()});
+function showSide(v){
+  $$('.act [data-v]').forEach(x=>x.classList.toggle('on',x.dataset.v===v));
+  $('#tree').hidden=v!=='files';$('#vFiles').hidden=v!=='files';$('#extList').hidden=v!=='ext';
+  if(innerWidth<=760)document.body.classList.add('sideopen');else if(sideHidden)toggleSide();
+}
+$$('.act [data-v]').forEach(b=>b.addEventListener('click',()=>{
+  if(b.classList.contains('on')&&(innerWidth<=760?document.body.classList.contains('sideopen'):!sideHidden)){toggleSide();return}
+  showSide(b.dataset.v);
+}));
+let sideHidden=false;
+function toggleSide(){if(innerWidth<=760){document.body.classList.toggle('sideopen');return}sideHidden=!sideHidden;$('#main').style.gridTemplateColumns=sideHidden?'52px 0 minmax(0,1fr)':'';$('#side').style.display=sideHidden?'none':''}
+$('#bSide').addEventListener('click',toggleSide);
+$('#bNew').addEventListener('click',openDlg);$('#aNew').addEventListener('click',openDlg);
+$('#bRun').addEventListener('click',run);$('#bRun2').addEventListener('click',run);
+$('#bStop').addEventListener('click',()=>{if(!$('#brw').hidden){$('#brw').hidden=true;term('Servidor local parado.','warn')}else term('Nada em execução.','mute')});
+$('#bClear').addEventListener('click',()=>{out.innerHTML=''});
+$('#bwX').addEventListener('click',()=>{$('#brw').hidden=true});
+$('#bwR').addEventListener('click',()=>{$('#bwF').srcdoc=buildHtml()});
+ta.addEventListener('input',()=>{if(active){project.files[active]=ta.value;if(previewTab===active){previewTab=null;renderTabs()}}});
+ta.addEventListener('keydown',e=>{if(e.key==='Tab'){e.preventDefault();const s=ta.selectionStart;ta.setRangeText('  ',s,ta.selectionEnd,'end');ta.dispatchEvent(new Event('input'))}});
+document.addEventListener('keydown',e=>{
+  const k=e.key.toLowerCase();
+  if(e.key==='Escape'){if(!gm.hidden)closeMenu();else if(!sh.hidden)closeSheet();else if(!$('#dlg').hidden)closeDlg();else if(!$('#brw').hidden)$('#brw').hidden=true}
+  else if(e.key==='F5'||(e.ctrlKey&&e.key==='Enter')){e.preventDefault();run()}
+  else if(e.ctrlKey&&e.altKey&&k==='n'){e.preventDefault();openDlg()}
+  else if(e.ctrlKey&&e.key===','){e.preventDefault();openSettings()}
+  else if(e.ctrlKey&&e.shiftKey&&k==='x'){e.preventDefault();showSide('ext')}
+  else if(e.ctrlKey&&!e.shiftKey&&k==='b'){e.preventDefault();toggleSide()}
+  else if(e.ctrlKey&&k==='j'){e.preventDefault();setPH(SET.ph>0?0:240,0);saveSet()}
+});
+
+/* ---------- Início: projeto de exemplo + janela aberta ---------- */
+const sample={name:'Meu primeiro app',folder:'meu-primeiro-app',full:SET.base.replace(/[\\/]+$/,'')+'\\meu-primeiro-app',plat:'both',langs:['html','js','py'],exts:['ai','git','icons','prettier','live','ruff','venv'],theme:'nexcode'};
+sample.files=makeFiles(sample.name,sample.langs,sample.plat,sample.theme,sample.exts,sample.folder);
+setPH(SET.ph);applyEditorSettings();
+loadProject(sample);
+term('NEXCODE 0.1.0 (protótipo). Digite help para ver os comandos.','mute');
+if(SET.venv)term('Ambiente virtual .venv ativado.','ok');
+openDlg();
+
+/* ---------- Monaco (o editor do VS Code) ---------- */
+function startMonaco(){
+  window.MonacoEnvironment={getWorker(){const code=`self.MonacoEnvironment={baseUrl:'${MIN}/'};importScripts('${MIN}/vs/base/worker/workerMain.min.js');`;return new Worker(URL.createObjectURL(new Blob([code],{type:'text/javascript'})))}};
+  require.config({paths:{vs:MIN+'/vs'}});
+  require(['vs/editor/editor.main'],()=>{
+    defineThemes();
+    ta.remove();
+    ed=monaco.editor.create($('#ed'),{model:null,theme:'nx-'+project.theme,fontFamily:'"JetBrains Mono",Consolas,monospace',fontSize:SET.fontSize,lineHeight:Math.round(SET.fontSize*1.6),automaticLayout:true,minimap:{enabled:SET.minimap},wordWrap:SET.wrap?'on':'off',padding:{top:10},smoothScrolling:true,cursorBlinking:'smooth',scrollBeyondLastLine:false,tabSize:2,bracketPairColorization:{enabled:true}});
+    ed.onDidChangeCursorPosition(e=>{$('#stPos').textContent=`Ln ${e.position.lineNumber}, Col ${e.position.column}`});
+    ed.addCommand(monaco.KeyMod.CtrlCmd|monaco.KeyCode.Enter,run);
+    ed.addCommand(monaco.KeyCode.F5,run);
+    ed.addCommand(monaco.KeyMod.CtrlCmd|monaco.KeyCode.Comma,()=>openSettings());
+    monaco.languages.typescript.typescriptDefaults.setCompilerOptions({target:monaco.languages.typescript.ScriptTarget.ES2020,module:monaco.languages.typescript.ModuleKind.None});
+    const p=active,pv=previewTab;if(p){openFile(p,true);previewTab=pv;renderTabs()}
+  },()=>term('Editor avançado não carregou; usando o editor simples.','warn'));
+}
+if(window.require&&window.require.config)startMonaco();else term('Editor avançado não carregou; usando o editor simples.','warn');
+}
+</script>
+</body>
+</html>
