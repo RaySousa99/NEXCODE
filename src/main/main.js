@@ -1,0 +1,188 @@
+// NEXCODE — processo principal (Electron)
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, net } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const fsp = fs.promises;
+const os = require('os');
+const { exec } = require('child_process');
+const { pathToFileURL } = require('url');
+const terminals = require('./terminals');
+const server = require('./server');
+
+const APP_ROOT = path.resolve(__dirname, '..', '..');
+const IGNORE = new Set(['node_modules', '.git', '.venv', 'venv', '__pycache__', 'dist', 'build', 'out', '.dart_tool', 'target', 'bin', 'obj', '.gradle', '.idea']);
+let win = null;
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'nex', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }
+]);
+
+/* ---------- Configurações e projetos recentes (pasta de dados do app) ---------- */
+const storeFile = () => path.join(app.getPath('userData'), 'nexcode.json');
+function readStore() {
+  try { return JSON.parse(fs.readFileSync(storeFile(), 'utf8')); } catch { return {}; }
+}
+function writeStore(data) {
+  try { fs.mkdirSync(path.dirname(storeFile()), { recursive: true }); fs.writeFileSync(storeFile(), JSON.stringify(data, null, 2)); } catch (e) { console.error(e); }
+}
+
+/* Garante que um caminho relativo fica dentro da pasta do projeto */
+function inside(root, rel) {
+  const full = path.resolve(root, rel || '.');
+  const r = path.resolve(root);
+  if (full !== r && !full.startsWith(r + path.sep)) throw new Error('Caminho fora do projeto');
+  return full;
+}
+
+async function listFiles(root) {
+  const out = [];
+  async function walk(dir, rel, depth) {
+    if (out.length > 5000 || depth > 12) return;
+    let entries = [];
+    try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (IGNORE.has(e.name)) { if (e.isDirectory()) out.push({ p: rel + e.name, dir: true, skip: true }); continue; }
+      const r = rel + e.name;
+      if (e.isDirectory()) { out.push({ p: r, dir: true }); await walk(path.join(dir, e.name), r + '/', depth + 1); }
+      else out.push({ p: r, dir: false });
+    }
+  }
+  await walk(root, '', 0);
+  return out;
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1440, height: 900, minWidth: 900, minHeight: 600,
+    backgroundColor: '#0B1120', title: 'NEXCODE', show: false,
+    icon: path.join(APP_ROOT, 'assets', 'icon.png'),
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#111827', symbolColor: '#E2E8F0', height: 46 },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false }
+  });
+  Menu.setApplicationMenu(null);
+  win.loadURL('nex://app/src/renderer/index.html');
+  win.once('ready-to-show', () => win.show());
+  if (process.argv.includes('--dev')) win.webContents.openDevTools({ mode: 'detach' });
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+}
+
+app.whenReady().then(() => {
+  protocol.handle('nex', (req) => {
+    const u = new URL(req.url);
+    const file = path.normalize(path.join(APP_ROOT, decodeURIComponent(u.pathname)));
+    if (!file.startsWith(APP_ROOT)) return new Response('Proibido', { status: 403 });
+    return net.fetch(pathToFileURL(file).toString());
+  });
+  createWindow();
+});
+app.on('window-all-closed', () => { terminals.killAll(); server.stop(); app.quit(); });
+
+const send = (...args) => { if (win && !win.isDestroyed()) win.webContents.send(...args); };
+
+/* ---------- App ---------- */
+ipcMain.handle('app:info', () => ({
+  version: app.getVersion(), platform: process.platform, home: os.homedir(),
+  ptyMode: terminals.mode(), defaultBase: fs.existsSync('E:\\Projetos') ? 'E:\\Projetos' : path.join(os.homedir(), 'Projetos')
+}));
+ipcMain.handle('store:get', () => readStore());
+ipcMain.handle('store:set', (_e, data) => { writeStore({ ...readStore(), ...data }); return true; });
+
+/* ---------- Pastas e arquivos ---------- */
+ipcMain.handle('dialog:pickFolder', async (_e, { title, defaultPath } = {}) => {
+  const r = await dialog.showOpenDialog(win, { title: title || 'Escolher pasta', defaultPath: defaultPath && fs.existsSync(defaultPath) ? defaultPath : undefined, properties: ['openDirectory', 'createDirectory'] });
+  return r.canceled ? null : r.filePaths[0];
+});
+
+ipcMain.handle('project:create', async (_e, { base, folder, files }) => {
+  if (!base || !folder) throw new Error('Informe o local e o nome da pasta.');
+  const root = path.join(base, folder);
+  if (fs.existsSync(root) && (await fsp.readdir(root)).length) throw new Error('Essa pasta já existe e não está vazia.');
+  await fsp.mkdir(root, { recursive: true });
+  for (const [rel, content] of Object.entries(files)) {
+    const full = inside(root, rel);
+    await fsp.mkdir(path.dirname(full), { recursive: true });
+    await fsp.writeFile(full, content, 'utf8');
+  }
+  return root;
+});
+
+ipcMain.handle('project:read', async (_e, root) => {
+  if (!fs.existsSync(root)) throw new Error('Pasta não encontrada: ' + root);
+  let config = null;
+  try { config = JSON.parse(await fsp.readFile(path.join(root, '.nexcode', 'projeto.json'), 'utf8')); } catch {}
+  return { root, name: path.basename(root), files: await listFiles(root), config, venv: fs.existsSync(path.join(root, '.venv')) };
+});
+
+ipcMain.handle('fs:read', async (_e, root, rel) => {
+  const full = inside(root, rel);
+  const st = await fsp.stat(full);
+  if (st.size > 5 * 1024 * 1024) throw new Error('Arquivo grande demais para abrir no editor (mais de 5 MB).');
+  const buf = await fsp.readFile(full);
+  if (buf.subarray(0, 8000).includes(0)) throw new Error('Arquivo binário: não dá pra abrir como texto.');
+  return buf.toString('utf8');
+});
+ipcMain.handle('fs:write', async (_e, root, rel, content) => {
+  const full = inside(root, rel);
+  await fsp.mkdir(path.dirname(full), { recursive: true });
+  await fsp.writeFile(full, content, 'utf8');
+  if (/\.(html?|css|js)$/i.test(rel)) server.reload();
+  return true;
+});
+ipcMain.handle('fs:mkdir', async (_e, root, rel) => { await fsp.mkdir(inside(root, rel), { recursive: true }); return true; });
+ipcMain.handle('fs:exists', (_e, p) => fs.existsSync(p));
+ipcMain.handle('fs:reveal', (_e, p) => shell.openPath(p));
+
+/* Busca de texto nos arquivos do projeto */
+ipcMain.handle('search:text', async (_e, root, query) => {
+  const q = String(query || '').toLowerCase();
+  if (q.length < 2) return [];
+  const res = [];
+  for (const f of await listFiles(root)) {
+    if (f.dir || res.length >= 200) continue;
+    try {
+      const full = inside(root, f.p);
+      if ((await fsp.stat(full)).size > 1024 * 1024) continue;
+      const lines = (await fsp.readFile(full, 'utf8')).split(/\r?\n/);
+      lines.forEach((ln, i) => { if (res.length < 200 && ln.toLowerCase().includes(q)) res.push({ p: f.p, line: i + 1, text: ln.trim().slice(0, 160) }); });
+    } catch {}
+  }
+  return res;
+});
+
+/* ---------- Ambiente: verificar linguagens instaladas e rodar comandos ---------- */
+function run(cmd, opts = {}) {
+  return new Promise((resolve) => {
+    exec(cmd, { timeout: opts.timeout || 8000, cwd: opts.cwd, windowsHide: true, env: process.env }, (err, stdout, stderr) => {
+      resolve({ ok: !err, out: String(stdout || '') + String(stderr || ''), code: err ? err.code : 0 });
+    });
+  });
+}
+ipcMain.handle('runtime:check', async (_e, cmd, pattern) => {
+  const r = await run(cmd, { timeout: 15000 });
+  const text = r.out.trim();
+  const ok = pattern ? new RegExp(pattern, 'i').test(text) : r.ok;
+  return { ok, version: ok ? (text.split(/\r?\n/).find(l => l.trim()) || '').trim().slice(0, 80) : '' };
+});
+ipcMain.handle('runtime:exec', async (_e, cmd, cwd, timeout) => run(cmd, { cwd, timeout: timeout || 180000 }));
+
+/* ---------- Terminais ---------- */
+ipcMain.handle('term:create', (_e, opts) => terminals.create(opts, send));
+ipcMain.on('term:write', (_e, id, data) => terminals.write(id, data));
+ipcMain.on('term:resize', (_e, id, cols, rows) => terminals.resize(id, cols, rows));
+ipcMain.on('term:kill', (_e, id) => terminals.kill(id));
+
+ipcMain.handle('shell:openWeb', (_e, url) => { if (!/^https:\/\//.test(url)) throw new Error('Endereço não permitido'); return shell.openExternal(url); });
+
+/* ---------- Servidor local (sites) e navegador ---------- */
+ipcMain.handle('server:start', (_e, root, port) => server.start(root, port || 5500));
+ipcMain.handle('shell:openUrl', async (_e, url, browser) => {
+  if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(url)) throw new Error('Endereço não permitido');
+  const exe = { chrome: 'chrome', edge: 'msedge', firefox: 'firefox' }[browser];
+  if (exe && process.platform === 'win32') {
+    const r = await run(`start "" ${exe} "${url}"`);
+    if (r.ok) return true;
+  }
+  await shell.openExternal(url);
+  return true;
+});

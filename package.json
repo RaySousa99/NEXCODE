@@ -1,0 +1,25 @@
+{
+  "name": "nexcode",
+  "productName": "NEXCODE",
+  "version": "0.2.0",
+  "description": "Editor de código multi-linguagem com projetos prontos, terminal, extensões e sugestões inteligentes.",
+  "main": "src/main/main.js",
+  "author": "Ray Sousa",
+  "license": "MIT",
+  "homepage": "https://github.com/RaySousa99/NEXCODE",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "0.10.0",
+    "@xterm/xterm": "5.5.0",
+    "monaco-editor": "0.52.2"
+  },
+  "optionalDependencies": {
+    "@lydell/node-pty": "1.1.0"
+  },
+  "devDependencies": {
+    "electron": "45.7.0"
+  }
+}
