@@ -10,14 +10,21 @@ let srv = null, root = null, port = 0;
 const clients = new Set();
 
 function handler(req, res) {
-  const url = decodeURIComponent((req.url || '/').split('?')[0]);
+  let url;
+  try { url = decodeURIComponent((req.url || '/').split('?')[0]); }
+  catch (err) {
+    if (!(err instanceof URIError)) throw err;
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    return res.end('URL inválida');
+  }
   if (url === '/__nexcode_reload') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
     res.write('\n'); clients.add(res); req.on('close', () => clients.delete(res));
     return;
   }
-  let file = path.normalize(path.join(root, url));
-  if (!file.startsWith(path.resolve(root))) { res.writeHead(403); return res.end('Proibido'); }
+  let file = path.resolve(root, url.replace(/^[/\\]+/, ''));
+  const relative = path.relative(path.resolve(root), file);
+  if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) { res.writeHead(403); return res.end('Proibido'); }
   if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Arquivo não encontrado: ' + url); }
