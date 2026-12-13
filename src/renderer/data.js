@@ -1,7 +1,7 @@
 // NEXCODE — dados: linguagens, combinações, extensões, temas e novidades
 (() => {
 const SC = '<' + '/script>';
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 
 /* rt: o que precisa estar instalado · check: comando para verificar · install: como instalar */
 const LANGS = [
@@ -27,6 +27,12 @@ const LANGS = [
       'src/main.py': `# ${n}\ndef saudacao(nome):\n    return f"Olá, {nome}! Seu projeto está pronto."\n\n\nprint(saudacao("mundo"))\nprint("Soma:", sum([1, 2, 3, 4]))\n`,
       'requirements.txt': ''
     }) },
+  { id: 'django', name: 'Django', c: '#44b78b', rt: 'Python 3 + Django', check: ['python --version', 'Python 3'], install: { winget: 'Python.Python.3.12' }, web: true,
+    files: (n) => ({
+      'requirements.txt': 'django>=5.0\n',
+      'templates/index.html': `{% load static %}\n<!DOCTYPE html>\n<html lang="pt-BR">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>${n}</title>\n  <link rel="stylesheet" href="{% static 'style.css' %}">\n</head>\n<body>\n  <main>\n    <h1>${n}</h1>\n    <p>Seu site Django está no ar pelo NEXCODE.</p>\n  </main>\n</body>\n</html>\n`,
+      'static/style.css': `body {\n  margin: 0;\n  min-height: 100vh;\n  display: grid;\n  place-items: center;\n  font-family: system-ui, sans-serif;\n  background: #0B1120;\n  color: #E2E8F0;\n}\n\nh1 {\n  color: #44b78b;\n}\n`
+    }) },
   { id: 'php', name: 'PHP', c: '#8892bf', rt: 'PHP 8', check: ['php --version', 'PHP \\d'], install: { winget: 'PHP.PHP.8.3' },
     files: (n) => ({ 'index.php': `<?php\n// ${n}\n$nome = "mundo";\necho "Olá, $nome! Seu projeto está pronto.";\n` }) },
   { id: 'go', name: 'Go', c: '#00add8', rt: 'Go', check: ['go version', 'go\\d'], install: { winget: 'GoLang.Go' },
@@ -46,12 +52,13 @@ const LANGS = [
 ];
 
 /* Pares de linguagens que funcionam no mesmo projeto */
-const PAIRS = ['html-js', 'html-ts', 'html-php', 'html-py', 'html-cs', 'html-go', 'js-ts', 'js-py', 'js-php', 'js-go', 'java-kotlin', 'dart-kotlin'];
+const PAIRS = ['django-py', 'django-html', 'django-js', 'html-js', 'html-ts', 'html-php', 'html-py', 'html-cs', 'html-go', 'js-ts', 'js-py', 'js-php', 'js-go', 'java-kotlin', 'dart-kotlin'];
 const MOBILE_OK = ['dart', 'kotlin', 'java', 'js', 'ts', 'html'];
 const STACKS = [
   { n: 'Site', plat: 'both', l: ['html', 'js'] },
   { n: 'Site com PHP', plat: 'both', l: ['html', 'js', 'php'] },
   { n: 'Web com Python', plat: 'both', l: ['html', 'js', 'py'] },
+  { n: 'Site com Django', plat: 'both', l: ['django', 'py', 'html', 'js'] },
   { n: 'App desktop (Electron)', plat: 'desktop', l: ['html', 'js', 'ts'] },
   { n: 'App Android', plat: 'mobile', l: ['kotlin', 'java'] },
   { n: 'App Flutter', plat: 'both', l: ['dart', 'kotlin'] },
@@ -66,7 +73,8 @@ const EXTS = [
   { id: 'eslint', n: 'ESLint', d: 'Aponta erros e más práticas em JS/TS', f: ['js', 'ts'], c: '#8080f2' },
   { id: 'live', n: 'Recarregar ao vivo', d: 'Atualiza o navegador sozinho quando você salva', f: ['html'], c: '#e96d3f' },
   { id: 'ruff', n: 'Ruff', d: 'Linter e formatador de Python muito rápido', f: ['py'], c: '#d7ff64' },
-  { id: 'venv', n: 'Ambientes Python', d: 'Cria e ativa a .venv do projeto sozinho', f: ['py'], c: '#4b8bbe' },
+  { id: 'djangox', n: 'Django Tools', d: 'Templates, manage.py e servidor de desenvolvimento', f: ['django'], c: '#44b78b' },
+  { id: 'venv', n: 'Ambientes Python', d: 'Cria e ativa a .venv do projeto sozinho', f: ['py', 'django'], c: '#4b8bbe' },
   { id: 'flutter', n: 'Flutter Tools', d: 'Hot reload, emulador e build de APK', f: ['dart'], c: '#40c4ff' },
   { id: 'android', n: 'Android Toolkit', d: 'Gradle, emulador e build de APK', f: ['kotlin', 'java'], p: 'mobile', c: '#3ddc84' },
   { id: 'electron', n: 'Electron Starter', d: 'Empacota o projeto como app de desktop (.exe)', f: ['js', 'ts', 'html'], p: 'desktop', c: '#9feaf9' },
@@ -80,16 +88,40 @@ const EXTS = [
   { id: 'todo', n: 'Tarefas TODO', d: 'Junta todos os TODO do projeto num painel', f: [], c: '#E2E8F0' }
 ];
 
+/* Temas completos: interface (ui), código (syn) e terminal */
+const DARK_ANSI = { black: '#1e293b', red: '#EF4444', green: '#22C55E', yellow: '#F59E0B', blue: '#3b82f6', magenta: '#A78BFA', cyan: '#06B6D4', white: '#E2E8F0', brightBlack: '#64748b', brightRed: '#f87171', brightGreen: '#4ade80', brightYellow: '#fbbf24', brightBlue: '#60a5fa', brightMagenta: '#c4b5fd', brightCyan: '#22d3ee', brightWhite: '#f8fafc' };
+const LIGHT_ANSI = { black: '#000000', red: '#cd3131', green: '#107c10', yellow: '#949800', blue: '#0451a5', magenta: '#bc05bc', cyan: '#0598bc', white: '#555555', brightBlack: '#666666', brightRed: '#cd3131', brightGreen: '#14ce14', brightYellow: '#b5ba00', brightBlue: '#0451a5', brightMagenta: '#bc05bc', brightCyan: '#0598bc', brightWhite: '#a5a5a5' };
 const THEMES = [
-  { id: 'nexcode', n: 'NEXCODE', base: 'vs-dark', bg: '#0B1120', fg: '#E2E8F0', kw: '#5B8DEF', str: '#4ADE80', num: '#F59E0B', com: '#5B6B84', fn: '#22D3EE', ln: '#3A4A63', sel: '#1E3A5F' },
-  { id: 'mare', n: 'Maré', base: 'vs-dark', bg: '#0f1d20', fg: '#d6ebe8', kw: '#4cc2b8', str: '#f2a86a', num: '#ef8fae', com: '#5f7f7b', fn: '#9fd3ff', ln: '#3f5956', sel: '#1d3438' },
-  { id: 'brasa', n: 'Brasa', base: 'vs-dark', bg: '#1a1614', fg: '#ecdfd5', kw: '#ff7a59', str: '#a5d67e', num: '#f4c152', com: '#85776d', fn: '#70c6ff', ln: '#5e5047', sel: '#3a2a23' },
-  { id: 'grafite', n: 'Grafite', base: 'vs-dark', bg: '#17181c', fg: '#e4e5e9', kw: '#ff6f91', str: '#b6e388', num: '#ffd166', com: '#6c707b', fn: '#77c1ff', ln: '#4a4d57', sel: '#2a2c33' },
-  { id: 'papel', n: 'Papel', base: 'vs', bg: '#fbfaf6', fg: '#1f2328', kw: '#1d4ed8', str: '#15803d', num: '#c2410c', com: '#8b9099', fn: '#0e7490', ln: '#b4b7bd', sel: '#dbe4f5' }
+  { id: 'nexcode', n: 'NEXCODE Escuro', type: 'dark',
+    ui: { bg: '#0B1120', p1: '#111827', p2: '#162033', p3: '#1d2a42', ln: '#263449', ink: '#E2E8F0', mute: '#8b98ad', acc: '#2563EB', acc2: '#06B6D4', sel: '#1E3A5F', status: '#2563EB', statusInk: '#ffffff' },
+    syn: { bg: '#0B1120', fg: '#E2E8F0', kw: '#5B8DEF', ctl: '#A78BFA', str: '#4ADE80', num: '#F59E0B', com: '#5B6B84', fn: '#22D3EE', type: '#38BDF8', vr: '#E2E8F0', tag: '#5B8DEF', attr: '#22D3EE', ln: '#3A4A63', sel: '#1E3A5F' } },
+  { id: 'nexcode-claro', n: 'NEXCODE Claro', type: 'light',
+    ui: { bg: '#F8FAFC', p1: '#FFFFFF', p2: '#F1F5F9', p3: '#E2E8F0', ln: '#D9E1EC', ink: '#0F172A', mute: '#64748B', acc: '#2563EB', acc2: '#0891B2', sel: '#DBEAFE', status: '#2563EB', statusInk: '#ffffff' },
+    syn: { bg: '#FFFFFF', fg: '#0F172A', kw: '#1D4ED8', ctl: '#7C3AED', str: '#15803D', num: '#C2410C', com: '#94A3B8', fn: '#0E7490', type: '#0369A1', vr: '#0F172A', tag: '#1D4ED8', attr: '#0E7490', ln: '#B6C0CE', sel: '#DBEAFE' } },
+  { id: 'escuro-classico', n: 'Escuro Clássico (estilo VS Code)', type: 'dark',
+    ui: { bg: '#1E1E1E', p1: '#252526', p2: '#2A2D2E', p3: '#37373D', ln: '#3C3C3C', ink: '#CCCCCC', mute: '#9D9D9D', acc: '#0E639C', acc2: '#0078D4', sel: '#04395E', status: '#007ACC', statusInk: '#ffffff', title: '#3C3C3C' },
+    syn: { bg: '#1E1E1E', fg: '#D4D4D4', kw: '#569CD6', ctl: '#C586C0', str: '#CE9178', num: '#B5CEA8', com: '#6A9955', fn: '#DCDCAA', type: '#4EC9B0', vr: '#9CDCFE', tag: '#569CD6', attr: '#9CDCFE', ln: '#858585', sel: '#264F78' } },
+  { id: 'claro-classico', n: 'Claro Clássico (estilo VS Code)', type: 'light',
+    ui: { bg: '#FFFFFF', p1: '#F3F3F3', p2: '#E8E8E8', p3: '#E4E6F1', ln: '#E5E5E5', ink: '#3B3B3B', mute: '#6F6F6F', acc: '#005FB8', acc2: '#005FB8', sel: '#E4E6F1', status: '#007ACC', statusInk: '#ffffff', title: '#DDDDDD' },
+    syn: { bg: '#FFFFFF', fg: '#000000', kw: '#0000FF', ctl: '#AF00DB', str: '#A31515', num: '#098658', com: '#008000', fn: '#795E26', type: '#267F99', vr: '#001080', tag: '#800000', attr: '#E50000', ln: '#237893', sel: '#ADD6FF' } },
+  { id: 'mare', n: 'Maré', type: 'dark',
+    ui: { bg: '#0f1d20', p1: '#13262a', p2: '#183035', p3: '#1f3c42', ln: '#28474d', ink: '#d6ebe8', mute: '#86a5a1', acc: '#1f8f86', acc2: '#4cc2b8', sel: '#1d3e44', status: '#1f8f86', statusInk: '#ffffff' },
+    syn: { bg: '#0f1d20', fg: '#d6ebe8', kw: '#4cc2b8', ctl: '#e4a3d0', str: '#f2a86a', num: '#ef8fae', com: '#5f7f7b', fn: '#9fd3ff', type: '#7fe0c8', vr: '#d6ebe8', tag: '#4cc2b8', attr: '#9fd3ff', ln: '#3f5956', sel: '#1d3438' } },
+  { id: 'brasa', n: 'Brasa', type: 'dark',
+    ui: { bg: '#1a1614', p1: '#211c19', p2: '#2a231f', p3: '#352b26', ln: '#3d322c', ink: '#ecdfd5', mute: '#a8978b', acc: '#c2410c', acc2: '#ff7a59', sel: '#4a2e22', status: '#c2410c', statusInk: '#ffffff' },
+    syn: { bg: '#1a1614', fg: '#ecdfd5', kw: '#ff7a59', ctl: '#f0a6ca', str: '#a5d67e', num: '#f4c152', com: '#85776d', fn: '#70c6ff', type: '#ffb38a', vr: '#ecdfd5', tag: '#ff7a59', attr: '#70c6ff', ln: '#5e5047', sel: '#3a2a23' } },
+  { id: 'grafite', n: 'Grafite', type: 'dark',
+    ui: { bg: '#17181c', p1: '#1d1e23', p2: '#24262c', p3: '#2e3038', ln: '#34363f', ink: '#e4e5e9', mute: '#9a9ca6', acc: '#e0446d', acc2: '#ff6f91', sel: '#3a2a33', status: '#e0446d', statusInk: '#ffffff' },
+    syn: { bg: '#17181c', fg: '#e4e5e9', kw: '#ff6f91', ctl: '#c9a0ff', str: '#b6e388', num: '#ffd166', com: '#6c707b', fn: '#77c1ff', type: '#7fdbca', vr: '#e4e5e9', tag: '#ff6f91', attr: '#77c1ff', ln: '#4a4d57', sel: '#2a2c33' } },
+  { id: 'alto-contraste', n: 'Alto Contraste', type: 'dark',
+    ui: { bg: '#000000', p1: '#000000', p2: '#0c0c0c', p3: '#1a1a1a', ln: '#6FC3DF', ink: '#FFFFFF', mute: '#d0d0d0', acc: '#F38518', acc2: '#F38518', sel: '#0f4a85', status: '#000000', statusInk: '#ffffff' },
+    syn: { bg: '#000000', fg: '#FFFFFF', kw: '#569CD6', ctl: '#C586C0', str: '#CE9178', num: '#B5CEA8', com: '#7CA668', fn: '#DCDCAA', type: '#4EC9B0', vr: '#9CDCFE', tag: '#569CD6', attr: '#9CDCFE', ln: '#FFFFFF', sel: '#0f4a85' } }
 ];
+
 
 /* Comando para executar cada tipo de arquivo (sep = separador de comandos do terminal) */
 const RUN = {
+  django: () => 'python manage.py runserver',
   py: (f) => `python "${f}"`,
   js: (f) => `node "${f}"`,
   ts: (f) => `npx tsx "${f}"`,
@@ -104,6 +136,21 @@ const RUN = {
 };
 
 const CHANGELOG = [
+  { v: '0.3.0', date: 'dezembro de 2026', title: 'Mais perto do VS Code', items: [
+    'Menus no topo: Arquivo, Editar, Seleção, Ver, Ir, Executar, Terminal e Ajuda.',
+    'Temas completos de interface, incluindo Escuro e Claro Clássicos no estilo do VS Code.',
+    'Explorador com seleção de arquivos e pastas, menu do botão direito, arrastar e soltar, renomear (F2), copiar, recortar, colar e mandar para a Lixeira.',
+    'Novo arquivo e nova pasta são criados dentro da pasta selecionada.',
+    'Ícones do explorador só aparecem ao passar o mouse; o nome encurta com "…" para caber.',
+    'Imagens abrem numa aba de visualização.',
+    'Caminho do arquivo embaixo das abas, até a função ou tag onde o cursor está.',
+    'Ícones de linguagem nas abas e no explorador; aba de pré-visualização igual às outras, só que em itálico.',
+    'Nova linguagem: Django, com ambiente, instalação e servidor prontos.',
+    'O terminal só abre quando é chamado, ou se estava aberto da última vez no projeto. As abas abertas também voltam.',
+    'Idioma do NEXCODE: Português, English e Español.',
+    'Atalhos de teclado editáveis e comandos personalizados que rodam no terminal.',
+    'Código se alinha sozinho ao colar e enquanto você digita.'
+  ] },
   { v: '0.2.0', date: 'dezembro de 2026', title: 'O NEXCODE virou app de verdade', items: [
     'App de desktop para Windows: cria pastas e arquivos de verdade no seu computador.',
     'Botão Procurar abre o seletor de pastas do Windows.',
@@ -125,5 +172,5 @@ const CHANGELOG = [
   ] }
 ];
 
-window.NEX_DATA = { VERSION, LANGS, PAIRS, MOBILE_OK, STACKS, EXTS, THEMES, RUN, CHANGELOG };
+window.NEX_DATA = { DARK_ANSI, LIGHT_ANSI, VERSION, LANGS, PAIRS, MOBILE_OK, STACKS, EXTS, THEMES, RUN, CHANGELOG };
 })();

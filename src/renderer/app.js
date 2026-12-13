@@ -1,15 +1,21 @@
 // NEXCODE — interface principal
 (async () => {
-const { VERSION, LANGS, PAIRS, MOBILE_OK, STACKS, EXTS, THEMES, RUN, CHANGELOG } = window.NEX_DATA;
+const { VERSION, LANGS, PAIRS, MOBILE_OK, STACKS, EXTS, THEMES, RUN, CHANGELOG, DARK_ANSI, LIGHT_ANSI } = window.NEX_DATA;
+const { fileIcon, folderIcon, IMG } = window.NEX_ICONS;
+const I18N = window.NEX_I18N, t = I18N.t;
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const norm = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const L = Object.fromEntries(LANGS.map((l) => [l.id, l]));
 const X = Object.fromEntries(EXTS.map((e) => [e.id, e]));
-const T = Object.fromEntries(THEMES.map((t) => [t.id, t]));
+const T = Object.fromEntries(THEMES.map((th) => [th.id, th]));
 const COMP = {}; for (const p of PAIRS) { const [a, b] = p.split('-'); (COMP[a] ??= new Set()).add(b); (COMP[b] ??= new Set()).add(a); }
-const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+const debounce = (fn, ms) => { let h; return (...a) => { clearTimeout(h); h = setTimeout(() => fn(...a), ms); }; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const extOf = (p) => { const n = p.split('/').pop(); return n.includes('.') ? n.split('.').pop().toLowerCase() : ''; };
+const parentOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+const baseName = (p) => p.split('/').pop();
+const errMsg = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
 const info = await nex.info();
 const WIN = info.platform === 'win32';
@@ -17,69 +23,94 @@ if (WIN) document.body.classList.add('win');
 const store = await nex.store.get();
 const FONTS = { cascadia: '"Cascadia Code", "Cascadia Mono", Consolas, monospace', consolas: 'Consolas, "Courier New", monospace', jetbrains: '"JetBrains Mono", Consolas, monospace', fira: '"Fira Code", Consolas, monospace' };
 const DEF = {
-  fontSize: 14, fontFamily: 'cascadia', tabSize: 2, wrap: false, minimap: true, lineNumbers: true, cursorStyle: 'line', smoothCaret: true,
+  lang: 'pt', fontSize: 14, fontFamily: 'cascadia', tabSize: 2, wrap: false, minimap: true, lineNumbers: true, cursorStyle: 'line', smoothCaret: true,
   inlineSuggest: true, suggestions: true, autoCloseBrackets: true, autoHtmlClose: true, autoHtmlTags: true, autoFixTypos: true, autoSemicolon: true, autoCloseLine: true, pythonColon: true,
+  formatOnPaste: true, formatOnType: true, formatOnSave: false,
   theme: 'nexcode', shell: WIN ? 'powershell' : 'bash', venv: true, termFontSize: 13, termCursorBlink: true,
   autosave: true, autosaveDelay: 800, base: info.defaultBase, spaceMode: 'hifen', reopenLast: true, showWelcome: true,
-  browser: 'padrao', port: 5500, saveBeforeRun: true, clearOnRun: false, sw: 260, ph: 260
+  browser: 'padrao', port: 5500, saveBeforeRun: true, clearOnRun: false, sw: 260, ph: 260, keys: {}, custom: []
 };
 const SET = { ...DEF, ...(store.settings || {}) };
+I18N.setLang(SET.lang);
+I18N.applyStatic();
 let recent = store.recent || [];
+let pstate = store.projects || {};
 const saveSettings = debounce(() => nex.store.set({ settings: SET }), 300);
 
-/* ---------- Avisos ---------- */
+/* ---------- Avisos e confirmação ---------- */
 function toast(msg, kind = 'ai', ms = 3200) {
-  const box = $('#toasts');
-  const el = document.createElement('div');
-  el.className = 'toast ' + kind; el.textContent = msg;
-  box.appendChild(el);
+  const box = $('#toasts'); const el = document.createElement('div');
+  el.className = 'toast ' + kind; el.textContent = msg; box.appendChild(el);
   while (box.children.length > 3) box.firstChild.remove();
   setTimeout(() => el.remove(), ms);
+}
+function ask(title, desc, yes) {
+  return new Promise((res) => {
+    $('#askT').textContent = title; $('#askD').textContent = desc || '';
+    $('#askYes').textContent = yes || t('ok'); $('#askNo').textContent = t('cancel');
+    const box = $('#ask'); box.hidden = false; $('#askYes').focus();
+    const done = (v) => { box.hidden = true; $('#askYes').onclick = $('#askNo').onclick = null; box.onkeydown = null; res(v); };
+    $('#askYes').onclick = () => done(true); $('#askNo').onclick = () => done(false);
+    box.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } };
+  });
 }
 
 /* ---------- Monaco ---------- */
 await new Promise((res, rej) => { require.config({ paths: { vs: new URL('../../node_modules/monaco-editor/min/vs', location.href).href.replace(/\/$/, '') } }); require(['vs/editor/editor.main'], res, rej); });
-for (const t of THEMES) {
-  const c = (x) => x.slice(1);
-  monaco.editor.defineTheme('nx-' + t.id, { base: t.base, inherit: true, rules: [
-    { token: '', foreground: c(t.fg) }, { token: 'keyword', foreground: c(t.kw) }, { token: 'string', foreground: c(t.str) }, { token: 'number', foreground: c(t.num) },
-    { token: 'comment', foreground: c(t.com), fontStyle: 'italic' }, { token: 'type', foreground: c(t.fn) }, { token: 'type.identifier', foreground: c(t.fn) },
-    { token: 'tag', foreground: c(t.kw) }, { token: 'attribute.name', foreground: c(t.fn) }, { token: 'attribute.value', foreground: c(t.str) },
-    { token: 'annotation', foreground: c(t.num) }, { token: 'delimiter', foreground: c(t.fg) }],
-    colors: { 'editor.background': t.bg, 'editor.foreground': t.fg, 'editorLineNumber.foreground': t.ln, 'editorLineNumber.activeForeground': t.fg, 'editor.selectionBackground': t.sel, 'editor.lineHighlightBackground': t.sel + '55', 'editorCursor.foreground': '#06B6D4', 'editorGutter.background': t.bg, 'minimap.background': t.bg, 'editorGhostText.foreground': t.base === 'vs' ? '#9aa3b2' : '#5f6f8a', 'editorWidget.background': '#111827', 'editorSuggestWidget.background': '#111827', 'editorSuggestWidget.selectedBackground': '#1E3A5F', 'editorWidget.border': '#263449' } });
+for (const th of THEMES) {
+  const s = th.syn, u = th.ui, c = (x) => x.slice(1);
+  monaco.editor.defineTheme('nx-' + th.id, { base: th.type === 'light' ? 'vs' : th.id === 'alto-contraste' ? 'hc-black' : 'vs-dark', inherit: true, rules: [
+    { token: '', foreground: c(s.fg) }, { token: 'keyword', foreground: c(s.kw) }, { token: 'keyword.flow', foreground: c(s.ctl) }, { token: 'string', foreground: c(s.str) }, { token: 'string.escape', foreground: c(s.num) },
+    { token: 'number', foreground: c(s.num) }, { token: 'comment', foreground: c(s.com), fontStyle: 'italic' }, { token: 'type', foreground: c(s.type) }, { token: 'type.identifier', foreground: c(s.type) },
+    { token: 'identifier', foreground: c(s.vr) }, { token: 'variable', foreground: c(s.vr) }, { token: 'predefined', foreground: c(s.fn) }, { token: 'function', foreground: c(s.fn) },
+    { token: 'tag', foreground: c(s.tag) }, { token: 'metatag', foreground: c(s.tag) }, { token: 'attribute.name', foreground: c(s.attr) }, { token: 'attribute.value', foreground: c(s.str) },
+    { token: 'annotation', foreground: c(s.num) }, { token: 'delimiter', foreground: c(s.fg) }, { token: 'regexp', foreground: c(s.num) }],
+    colors: { 'editor.background': s.bg, 'editor.foreground': s.fg, 'editorLineNumber.foreground': s.ln, 'editorLineNumber.activeForeground': s.fg, 'editor.selectionBackground': s.sel, 'editor.lineHighlightBackground': s.sel + '44', 'editor.lineHighlightBorder': '#00000000', 'editorCursor.foreground': u.acc2, 'editorGutter.background': s.bg, 'minimap.background': s.bg, 'editorGhostText.foreground': th.type === 'light' ? '#9aa3b2' : '#66768f', 'editorWidget.background': u.p1, 'editorWidget.border': u.ln, 'editorSuggestWidget.background': u.p1, 'editorSuggestWidget.border': u.ln, 'editorSuggestWidget.selectedBackground': u.sel, 'editorHoverWidget.background': u.p1, 'editorHoverWidget.border': u.ln, 'input.background': u.bg, 'input.border': u.ln, 'focusBorder': u.acc2, 'list.hoverBackground': u.p2, 'editorIndentGuide.background1': u.ln + '88', 'editorBracketMatch.border': u.acc2 } });
 }
 const editorOpts = () => ({
   fontFamily: FONTS[SET.fontFamily], fontSize: SET.fontSize, lineHeight: Math.round(SET.fontSize * 1.55), wordWrap: SET.wrap ? 'on' : 'off',
   minimap: { enabled: SET.minimap }, lineNumbers: SET.lineNumbers ? 'on' : 'off', cursorStyle: SET.cursorStyle, cursorSmoothCaretAnimation: SET.smoothCaret ? 'on' : 'off',
   autoClosingBrackets: SET.autoCloseBrackets ? 'always' : 'never', autoClosingQuotes: SET.autoCloseBrackets ? 'always' : 'never',
-  inlineSuggest: { enabled: SET.inlineSuggest, suppressSuggestions: true, showToolbar: 'never' }, quickSuggestions: SET.suggestions, suggestOnTriggerCharacters: SET.suggestions, tabCompletion: 'on', acceptSuggestionOnEnter: 'off'
+  inlineSuggest: { enabled: SET.inlineSuggest, suppressSuggestions: true, showToolbar: 'never' }, quickSuggestions: SET.suggestions, suggestOnTriggerCharacters: SET.suggestions,
+  tabCompletion: 'on', acceptSuggestionOnEnter: 'off', formatOnPaste: SET.formatOnPaste, formatOnType: SET.formatOnType, autoIndent: 'full'
 });
-const ed = monaco.editor.create($('#mon'), { model: null, theme: 'nx-' + SET.theme, automaticLayout: true, smoothScrolling: true, scrollBeyondLastLine: false, padding: { top: 8 }, bracketPairColorization: { enabled: true }, guides: { bracketPairs: true }, stickyScroll: { enabled: true }, fixedOverflowWidgets: true, renderWhitespace: 'selection', ...editorOpts() });
+const ed = monaco.editor.create($('#mon'), { model: null, automaticLayout: true, smoothScrolling: true, scrollBeyondLastLine: false, padding: { top: 6 }, bracketPairColorization: { enabled: true }, guides: { bracketPairs: true }, stickyScroll: { enabled: true }, fixedOverflowWidgets: true, renderWhitespace: 'selection', ...editorOpts() });
 let fixCount = 0;
-const attachSmart = NexSmart.install(monaco, () => SET, (msg) => { fixCount++; $('#stFix').textContent = `✦ ${fixCount} correç${fixCount > 1 ? 'ões' : 'ão'}`; toast(msg + ' · Ctrl+Z desfaz', 'ai'); });
-attachSmart(ed);
+NexSmart.install(monaco, () => SET, (m) => {
+  if (m.type === 'fix') { fixCount++; $('#stFix').textContent = '✦ ' + t('st.fixes', { n: fixCount }); toast(t('t.corrected', { a: m.from, b: m.to }), 'ai'); }
+  else if (m.type === 'tag') toast(t('t.tag', { a: m.text }), 'ai');
+})(ed);
+NexFormat.install(monaco, () => SET)(ed);
 ed.addCommand(monaco.KeyCode.Tab, () => ed.trigger('nexcode', 'editor.action.inlineSuggest.commit', {}), 'inlineSuggestionVisible');
-ed.onDidChangeCursorPosition((e) => { $('#stPos').textContent = `Ln ${e.position.lineNumber}, Col ${e.position.column}`; });
+let edFocused = false;
+ed.onDidFocusEditorText(() => { edFocused = true; });
+ed.onDidBlurEditorText(() => { setTimeout(() => { edFocused = ed.hasTextFocus(); }, 0); });
+ed.onDidChangeCursorPosition((e) => { $('#stPos').textContent = t('st.ln', { l: e.position.lineNumber, c: e.position.column }); crumbSyms(); });
 
+/* ---------- Tema da interface inteira ---------- */
+const termTheme = (th) => ({ background: th.ui.bg, foreground: th.ui.ink, cursor: th.ui.acc2, cursorAccent: th.ui.bg, selectionBackground: th.ui.sel, ...(th.type === 'light' ? LIGHT_ANSI : DARK_ANSI) });
 function applyTheme(id) {
-  if (!T[id]) id = 'nexcode';
-  SET.theme = id; monaco.editor.setTheme('nx-' + id);
-  document.documentElement.style.setProperty('--edbg', T[id].bg);
+  const th = T[id] || T.nexcode; SET.theme = th.id;
+  const st = document.documentElement.style;
+  for (const [k, v] of Object.entries(th.ui)) st.setProperty('--' + k, v);
+  if (!th.ui.title) st.setProperty('--title', th.ui.p1);
+  st.setProperty('--edbg', th.syn.bg); st.colorScheme = th.type;
+  monaco.editor.setTheme('nx-' + th.id);
+  for (const tm of terms.values()) tm.xt.options.theme = termTheme(th);
   renderStatus();
 }
 
 /* ---------- Estado ---------- */
-let P = null;                      // projeto aberto
-const docs = new Map();            // arquivo -> { model, saved, dirty, timer }
+let P = null;
+const docs = new Map();      // caminho -> { rel, model, saved, dirty, timer }
 let tabs = [], activeId = null, previewId = null;
-const expanded = new Set();
-let pyVersion = '';
+const expanded = new Set(), loadedSkip = new Set();
+let sel = new Set(), focusP = null, anchorP = null, clip = null, editing = null, visible = [];
+let pyVersion = '', sideView = 'files';
+const terms = new Map(); let activeTerm = null;
 
-/* ---------- Layout: barras que arrastam ---------- */
-function applyLayout() {
-  document.documentElement.style.setProperty('--sw', SET.sw + 'px');
-  document.documentElement.style.setProperty('--ph', SET.ph + 'px');
-}
+/* ---------- Bordas que arrastam ---------- */
+function applyLayout() { document.documentElement.style.setProperty('--sw', SET.sw + 'px'); document.documentElement.style.setProperty('--ph', SET.ph + 'px'); }
 function dragBar(el, axis, onMove) {
   el.addEventListener('pointerdown', (e) => {
     e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add('drag');
@@ -87,8 +118,7 @@ function dragBar(el, axis, onMove) {
     const start = axis === 'x' ? e.clientX : e.clientY;
     const mv = (ev) => onMove((axis === 'x' ? ev.clientX : ev.clientY) - start, false);
     const up = () => { el.classList.remove('drag'); document.body.style.cursor = ''; el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); onMove(0, true); };
-    onMove(0, null);
-    el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up);
+    onMove(0, null); el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up);
   });
 }
 let sw0 = 0, ph0 = 0;
@@ -96,400 +126,774 @@ dragBar($('#sash'), 'x', (d, end) => { if (end === null) { sw0 = SET.sw; return;
 dragBar($('#grip'), 'y', (d, end) => { if (end === null) { ph0 = $('#panel').offsetHeight; return; } if (end) { saveSettings(); fitTerm(); return; } SET.ph = Math.max(80, Math.min($('#work').clientHeight - 90, ph0 - d)); applyLayout(); fitTerm(); });
 $('#sash').addEventListener('dblclick', () => { SET.sw = 260; applyLayout(); saveSettings(); });
 $('#grip').addEventListener('dblclick', () => { SET.ph = 260; applyLayout(); saveSettings(); fitTerm(); });
-$('#sash').addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { SET.sw = Math.max(170, SET.sw + (e.key === 'ArrowRight' ? 20 : -20)); applyLayout(); saveSettings(); } });
-$('#grip').addEventListener('keydown', (e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { SET.ph = Math.max(80, SET.ph + (e.key === 'ArrowUp' ? 20 : -20)); applyLayout(); saveSettings(); fitTerm(); } });
-const toggleSide = () => { document.body.classList.toggle('noside'); };
-const showPanel = () => { if (document.body.classList.contains('nopanel')) { document.body.classList.remove('nopanel'); setTimeout(fitTerm, 30); } };
-const togglePanel = () => { document.body.classList.toggle('nopanel'); if (!document.body.classList.contains('nopanel')) { setTimeout(fitTerm, 30); terms.get(activeTerm)?.xt.focus(); } };
+const toggleSide = () => document.body.classList.toggle('noside');
+const panelOpen = () => !document.body.classList.contains('nopanel');
+function showPanel() { if (!panelOpen()) { document.body.classList.remove('nopanel'); setTimeout(fitTerm, 30); saveProjectState(); } }
+function hidePanel() { document.body.classList.add('nopanel'); saveProjectState(); }
+async function togglePanel() {
+  if (panelOpen()) { hidePanel(); ed.focus(); return; }
+  showPanel(); if (!terms.size) await newTerminal(); else terms.get(activeTerm)?.xt.focus();
+}
 let maxed = false, phBefore = 260;
 $('#tMax').addEventListener('click', () => { if (maxed) SET.ph = phBefore; else { phBefore = SET.ph; SET.ph = $('#work').clientHeight - 90; } maxed = !maxed; $('#tMax svg').style.transform = maxed ? 'rotate(180deg)' : ''; applyLayout(); setTimeout(fitTerm, 30); });
-$('#tHide').addEventListener('click', togglePanel);
+$('#tHide').addEventListener('click', hidePanel);
 
-/* ---------- Explorador ---------- */
-const CHEV = '<svg class="chev" width="14" height="14" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" fill="none"/></svg>';
-const DOTC = { js: '#f0db4f', ts: '#3d8fd6', py: '#4b8bbe', html: '#e96d3f', htm: '#e96d3f', css: '#2d9fd8', java: '#e2574c', kt: '#a97bff', dart: '#40c4ff', cs: '#9b6bd6', cpp: '#659ad2', rs: '#dea584', go: '#00add8', php: '#8892bf', md: '#8b98ad', json: '#F59E0B', toml: '#9c4221', yaml: '#cb171e', csproj: '#9b6bd6', txt: '#8b98ad' };
-const extOf = (p) => (p.includes('.') ? p.split('.').pop().toLowerCase() : '');
-const icon = (p) => `<i class="dot" style="background:${DOTC[extOf(p)] || '#64748b'}"></i>`;
-let newEntry = null; // { dir: bool }
+/* ================= Explorador ================= */
+const CHEV = '<svg class="chev" width="16" height="16" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.4" fill="none"/></svg>';
+const CHEV_OPEN = '<svg class="chev" width="16" height="16" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.4" fill="none"/></svg>';
+const SPACER = '<i class="chev" style="width:16px;display:inline-block"></i>';
+const tree = $('#tree');
+const absOf = (rel) => P.root + (WIN ? '\\' : '/') + (rel || '').split('/').join(WIN ? '\\' : '/');
+const isDir = (p) => P?.files.some((f) => f.p === p && f.dir);
 
 function renderTree() {
-  const tree = $('#tree');
   if (!P) {
     $('#pname').hidden = true;
-    tree.innerHTML = `<div class="empty-side"><p>Nenhuma pasta aberta.</p><button class="btn pri" data-a="open">Abrir pasta</button><button class="btn" data-a="new">Novo projeto</button></div>`;
+    tree.innerHTML = `<div class="empty-side"><p>${esc(t('ex.noFolder'))}</p><button class="btn pri" data-a="open">${esc(t('cmd.openFolder'))}</button><button class="btn" data-a="new">${esc(t('cmd.newProject'))}</button></div>`;
     return;
   }
-  $('#pname').hidden = false; $('#pname').textContent = P.name; $('#pname').title = P.root;
+  $('#pname').hidden = false; $('#pnText').textContent = P.name; $('#pname').title = P.root;
   const kids = new Map();
-  for (const f of P.files) { const par = f.p.includes('/') ? f.p.slice(0, f.p.lastIndexOf('/')) : ''; if (!kids.has(par)) kids.set(par, []); kids.get(par).push(f); }
-  for (const list of kids.values()) list.sort((a, b) => (a.dir === b.dir ? a.p.localeCompare(b.p, 'pt', { sensitivity: 'base' }) : a.dir ? -1 : 1));
-  let h = newEntry ? `<div class="row" style="--d:0">${newEntry.dir ? CHEV : '<i class="chev"></i>'}<input id="newIn" placeholder="${newEntry.dir ? 'nome da pasta' : 'nome do arquivo (ex: src/app.js)'}" aria-label="Nome"></div>` : '';
+  for (const f of P.files) { const par = parentOf(f.p); if (!kids.has(par)) kids.set(par, []); kids.get(par).push(f); }
+  for (const list of kids.values()) list.sort((a, b) => (a.dir === b.dir ? a.p.localeCompare(b.p, 'pt', { sensitivity: 'base', numeric: true }) : a.dir ? -1 : 1));
+  let h = ''; visible = [];
+  const inputRow = (d, isDirNew, value = '') => `<div class="row" style="--d:${d}">${isDirNew ? CHEV + folderIcon('', false) : SPACER + fileIcon(value || 'x')}<input id="exIn" value="${esc(value)}" placeholder="${esc(t(isDirNew ? 'ex.folderName' : 'ex.fileName'))}" spellcheck="false"></div>`;
   const walk = (par, d) => {
+    if (editing?.mode === 'new' && editing.dir === par) h += inputRow(d, editing.isDir);
     for (const f of kids.get(par) || []) {
-      const name = f.p.split('/').pop();
+      const name = baseName(f.p);
+      if (editing?.mode === 'rename' && editing.p === f.p) { h += inputRow(d, f.dir, name); if (f.dir && expanded.has(f.p)) walk(f.p, d + 1); continue; }
+      visible.push(f.p);
+      const cls = `row${sel.has(f.p) ? ' sel' : ''}${focusP === f.p ? ' focus' : ''}${clip?.mode === 'cut' && clip.paths.includes(f.p) ? ' cut' : ''}${'f:' + f.p === activeId || 'i:' + f.p === activeId ? ' on' : ''}`;
       if (f.dir) {
-        const open = expanded.has(f.p) && !f.skip;
-        h += `<button class="row${open ? ' open' : ''}${f.skip ? ' dim' : ''}" data-d="${esc(f.p)}" style="--d:${d}" title="${esc(f.p)}">${CHEV}<span>${esc(name)}</span></button>`;
+        const open = expanded.has(f.p);
+        h += `<div class="${cls} dir${f.skip ? ' dim' : ''}" data-p="${esc(f.p)}" data-dir="1" draggable="true" role="treeitem" aria-expanded="${open}" style="--d:${d}" title="${esc(f.p)}">${open ? CHEV_OPEN : CHEV}${folderIcon(name, open)}<span>${esc(name)}</span></div>`;
         if (open) walk(f.p, d + 1);
-      } else h += `<button class="row${'f:' + f.p === activeId ? ' on' : ''}" data-p="${esc(f.p)}" style="--d:${d}" title="${esc(f.p)}"><i class="chev"></i>${icon(f.p)}<span>${esc(name)}</span></button>`;
+      } else h += `<div class="${cls}" data-p="${esc(f.p)}" draggable="true" role="treeitem" style="--d:${d}" title="${esc(f.p)}">${SPACER}${fileIcon(f.p)}<span>${esc(name)}</span></div>`;
     }
   };
   walk('', 0);
   tree.innerHTML = h;
-  if (newEntry) {
-    const inp = $('#newIn'); inp.focus();
-    inp.addEventListener('keydown', async (e) => {
-      if (e.key === 'Escape') { newEntry = null; renderTree(); }
-      if (e.key !== 'Enter') return;
-      const v = inp.value.trim().replace(/\\/g, '/'); const isDir = newEntry.dir; newEntry = null;
-      if (!v) return renderTree();
+  const inp = $('#exIn');
+  if (inp) {
+    inp.focus();
+    if (editing.mode === 'rename') { const dot = inp.value.lastIndexOf('.'); inp.setSelectionRange(0, dot > 0 && !isDir(editing.p) ? dot : inp.value.length); }
+    let done = false;
+    const finish = async (ok) => {
+      if (done) return; done = true;
+      const ctx = editing; editing = null; const v = inp.value.trim().replace(/\\/g, '/');
+      if (!ok || !v) { renderTree(); tree.focus(); return; }
       try {
-        if (isDir) await nex.mkdir(P.root, v); else await nex.write(P.root, v, '');
-        await refreshFiles(); v.split('/').slice(0, -1).reduce((a, s) => { const k = a ? a + '/' + s : s; expanded.add(k); return k; }, '');
-        if (isDir) expanded.add(v); renderTree(); if (!isDir) openFile(v, true);
-      } catch (err) { toast(err.message, 'err'); renderTree(); }
-    });
-    inp.addEventListener('blur', () => { setTimeout(() => { if (newEntry) { newEntry = null; renderTree(); } }, 150); });
+        if (ctx.mode === 'new') {
+          const rel = (ctx.dir ? ctx.dir + '/' : '') + v;
+          if (ctx.isDir) await nex.mkdir(P.root, rel); else await nex.write(P.root, rel, '');
+          let acc = ''; for (const part of rel.split('/').slice(0, ctx.isDir ? undefined : -1)) { acc = acc ? acc + '/' + part : part; expanded.add(acc); }
+          await refreshFiles(); selectOnly(rel); if (!ctx.isDir) openPath(rel, true, null, true);
+        } else {
+          if (v === baseName(ctx.p)) { renderTree(); return; }
+          const nrel = await nex.rename(P.root, ctx.p, v);
+          remap(ctx.p, nrel); await refreshFiles(); selectOnly(nrel);
+        }
+      } catch (err) { toast(errMsg(err), 'err'); renderTree(); }
+      tree.focus();
+    };
+    inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); });
+    inp.addEventListener('blur', () => finish(true));
   }
 }
-function markTree() { $$('#tree .row[data-p]').forEach((b) => b.classList.toggle('on', 'f:' + b.dataset.p === activeId)); }
-async function refreshFiles() { if (!P) return; const r = await nex.readProject(P.root); P.files = r.files; P.venv = r.venv; renderTree(); }
-
-/* Um clique: pré-visualiza (substitui a aba de pré-visualização). Dois cliques: mantém aberta. */
-$('#tree').addEventListener('click', (e) => {
-  const a = e.target.closest('[data-a]'); if (a) { a.dataset.a === 'open' ? openFolder() : openDlg(); return; }
-  const d = e.target.closest('[data-d]');
-  if (d) { const k = d.dataset.d; expanded.has(k) ? expanded.delete(k) : expanded.add(k); renderTree(); return; }
-  const f = e.target.closest('[data-p]');
-  if (f) openFile(f.dataset.p, e.detail >= 2, null, e.detail >= 2);
-});
-$('#eNewFile').addEventListener('click', () => { if (!P) return toast('Abra um projeto primeiro.', 'info'); newEntry = { dir: false }; renderTree(); });
-$('#eNewDir').addEventListener('click', () => { if (!P) return toast('Abra um projeto primeiro.', 'info'); newEntry = { dir: true }; renderTree(); });
-$('#eRefresh').addEventListener('click', refreshFiles);
-$('#eCollapse').addEventListener('click', () => { expanded.clear(); renderTree(); });
-
-/* ---------- Abas e documentos ---------- */
-async function openFile(rel, pin = false, line = null, focus = false) {
+function markSel() {
+  $$('#tree .row[data-p]').forEach((r) => {
+    const p = r.dataset.p;
+    r.classList.toggle('sel', sel.has(p)); r.classList.toggle('focus', focusP === p);
+    r.classList.toggle('on', 'f:' + p === activeId || 'i:' + p === activeId);
+    r.classList.toggle('cut', clip?.mode === 'cut' && clip.paths.includes(p));
+  });
+  $('#tree .row.focus')?.scrollIntoView({ block: 'nearest' });
+}
+function selectOnly(p) { sel = new Set([p]); focusP = anchorP = p; renderTree(); }
+async function refreshFiles() {
   if (!P) return;
-  let doc = docs.get(rel);
-  if (!doc) {
+  const r = await nex.readProject(P.root); P.files = r.files; P.venv = r.venv;
+  for (const d of [...loadedSkip]) { loadedSkip.delete(d); if (expanded.has(d)) await loadSkip(d); }
+  renderTree();
+}
+async function loadSkip(dir) {
+  if (loadedSkip.has(dir)) return;
+  try { const list = await nex.listDir(P.root, dir); const have = new Set(P.files.map((f) => f.p)); for (const f of list) if (!have.has(f.p)) P.files.push(f); loadedSkip.add(dir); } catch (err) { toast(errMsg(err), 'err'); }
+}
+async function toggleDir(p, force) {
+  const open = force ?? !expanded.has(p);
+  if (open) { expanded.add(p); const f = P.files.find((x) => x.p === p); if (f?.skip) await loadSkip(p); } else expanded.delete(p);
+  renderTree(); saveProjectState();
+}
+/* Pasta onde um novo item ou colagem vai parar */
+function targetDir() { if (!focusP) return ''; return isDir(focusP) ? focusP : parentOf(focusP); }
+async function startNew(isDirNew) {
+  if (!P) { toast(t('ex.openProjectFirst'), 'info'); return; }
+  showSide('files'); document.body.classList.remove('noside');
+  const dir = targetDir(); if (dir) { expanded.add(dir); const f = P.files.find((x) => x.p === dir); if (f?.skip) await loadSkip(dir); }
+  editing = { mode: 'new', dir, isDir: isDirNew }; renderTree();
+}
+function startRename(p) { if (!p) return; editing = { mode: 'rename', p }; renderTree(); }
+async function deletePaths(paths) {
+  if (!paths.length) return;
+  const ok = await ask(paths.length === 1 ? t('ex.confirmDelete', { n: baseName(paths[0]) }) : t('ex.confirmDeleteMany', { n: paths.length }), t('ex.canRestore'), t('ex.moveToTrash'));
+  if (!ok) return;
+  for (const p of paths) { try { await nex.trash(P.root, p); closeTabsUnder(p); } catch (err) { toast(errMsg(err), 'err'); } }
+  sel.clear(); focusP = null; await refreshFiles();
+}
+function copyToClip(mode) { if (!sel.size) return; clip = { mode, paths: [...sel] }; navigator.clipboard?.writeText(clip.paths.map(absOf).join('\n')).catch(() => {}); markSel(); }
+async function paste(dir = targetDir()) {
+  if (!clip || !P) return;
+  const out = [];
+  for (const p of clip.paths) {
+    try {
+      if (clip.mode === 'cut') { const n = await nex.move(P.root, p, dir); remap(p, n); out.push(n); }
+      else out.push(await nex.copy(P.root, p, dir));
+    } catch (err) { toast(errMsg(err), 'err'); }
+  }
+  if (clip.mode === 'cut') clip = null;
+  if (dir) expanded.add(dir);
+  await refreshFiles(); sel = new Set(out); focusP = out[0] || focusP; markSel();
+}
+function copyPath(rel) { const paths = sel.size ? [...sel] : [focusP]; navigator.clipboard?.writeText(paths.map((p) => (rel ? p : absOf(p))).join('\n')).then(() => toast(t('ex.pathCopied'), 'info')).catch(() => {}); }
+/* Atualiza abas e documentos quando um arquivo muda de nome ou lugar */
+function remap(oldP, newP) {
+  const map = (p) => (p === oldP ? newP : p.startsWith(oldP + '/') ? newP + p.slice(oldP.length) : null);
+  for (const [k, d] of [...docs]) { const n = map(k); if (n) { docs.delete(k); d.rel = n; docs.set(n, d); if (extOf(k) !== extOf(n)) { const lang = monaco.languages.getLanguages().find((l) => l.extensions?.includes('.' + extOf(n)))?.id || 'plaintext'; monaco.editor.setModelLanguage(d.model, lang); } } }
+  for (const tb of tabs) if (tb.p) { const n = map(tb.p); if (n) { const old = tb.id; tb.p = n; tb.id = (tb.kind === 'image' ? 'i:' : 'f:') + n; if (activeId === old) activeId = tb.id; if (previewId === old) previewId = tb.id; } }
+  for (const e of [...expanded]) { const n = map(e); if (n) { expanded.delete(e); expanded.add(n); } }
+  sel = new Set([...sel].map((p) => map(p) || p)); if (focusP && map(focusP)) focusP = map(focusP);
+  renderTabs(); renderCrumbs(); saveProjectState();
+}
+function closeTabsUnder(p) {
+  for (const tb of [...tabs]) if (tb.p && (tb.p === p || tb.p.startsWith(p + '/'))) { const d = docs.get(tb.p); if (d) { d.dirty = false; } closeTab(tb.id, true); }
+}
+
+tree.addEventListener('click', async (e) => {
+  const a = e.target.closest('[data-a]'); if (a) { a.dataset.a === 'open' ? openFolder() : openDlg(); return; }
+  if (e.target.closest('#exIn')) return;
+  const row = e.target.closest('.row[data-p]');
+  if (!row) { sel.clear(); focusP = null; markSel(); return; }
+  const p = row.dataset.p;
+  if (e.ctrlKey || e.metaKey) { sel.has(p) ? sel.delete(p) : sel.add(p); focusP = anchorP = p; markSel(); return; }
+  if (e.shiftKey && anchorP) { const a1 = visible.indexOf(anchorP), b1 = visible.indexOf(p); if (a1 >= 0 && b1 >= 0) { sel = new Set(visible.slice(Math.min(a1, b1), Math.max(a1, b1) + 1)); focusP = p; markSel(); return; } }
+  sel = new Set([p]); focusP = anchorP = p;
+  if (row.dataset.dir) { if (e.detail <= 1) await toggleDir(p); else markSel(); }
+  else { markSel(); openPath(p, e.detail >= 2, null, e.detail >= 2); }
+});
+tree.addEventListener('keydown', async (e) => {
+  if (!P || e.target.id === 'exIn') return;
+  const k = e.key, c = e.ctrlKey || e.metaKey;
+  const i = visible.indexOf(focusP);
+  if (k === 'ArrowDown' || k === 'ArrowUp') { e.preventDefault(); const n = visible[Math.max(0, Math.min(visible.length - 1, (i < 0 ? -1 : i) + (k === 'ArrowDown' ? 1 : -1)))]; if (n) { focusP = n; if (e.shiftKey) sel.add(n); else { sel = new Set([n]); anchorP = n; } markSel(); } }
+  else if (k === 'ArrowRight' && focusP && isDir(focusP)) { e.preventDefault(); if (!expanded.has(focusP)) toggleDir(focusP, true); }
+  else if (k === 'ArrowLeft' && focusP) { e.preventDefault(); if (isDir(focusP) && expanded.has(focusP)) toggleDir(focusP, false); else if (parentOf(focusP)) { focusP = parentOf(focusP); sel = new Set([focusP]); markSel(); } }
+  else if (k === 'Enter' && focusP) { e.preventDefault(); if (isDir(focusP)) toggleDir(focusP); else openPath(focusP, true, null, true); }
+  else if (k === 'F2') { e.preventDefault(); startRename(focusP); }
+  else if (k === 'Delete') { e.preventDefault(); deletePaths([...sel]); }
+  else if (c && k.toLowerCase() === 'c') { e.preventDefault(); copyToClip('copy'); }
+  else if (c && k.toLowerCase() === 'x') { e.preventDefault(); copyToClip('cut'); }
+  else if (c && k.toLowerCase() === 'v') { e.preventDefault(); paste(); }
+  else if (c && k.toLowerCase() === 'a') { e.preventDefault(); sel = new Set(visible); markSel(); }
+});
+tree.addEventListener('contextmenu', (e) => {
+  e.preventDefault(); if (!P) return;
+  const row = e.target.closest('.row[data-p]');
+  const p = row?.dataset.p || null;
+  if (p && !sel.has(p)) sel = new Set([p]);
+  if (!p) sel.clear();
+  focusP = p; markSel();
+  const dir = p && isDir(p), img = p && IMG.has(extOf(p));
+  const it = (k, run, key, dis) => ({ t: t(k), run, k: key, dis });
+  const common = [it('cmd.cut', () => copyToClip('cut'), 'Ctrl+X'), it('cmd.copy', () => copyToClip('copy'), 'Ctrl+C'), it('cmd.paste', () => paste(), 'Ctrl+V', !clip), '-', it('ex.copyPath', () => copyPath(false), 'Shift+Alt+C'), it('ex.copyRel', () => copyPath(true)), '-', it('ex.rename', () => startRename(p), 'F2'), it('ex.delete', () => deletePaths([...sel]), 'Delete')];
+  let items;
+  if (!p) items = [it('cmd.newFile', () => startNew(false)), it('cmd.newFolder', () => startNew(true)), '-', it('cmd.paste', () => paste(''), 'Ctrl+V', !clip), '-', it('ex.reveal', () => nex.showInFolder(P.root, '')), it('ex.openTerm', () => newTerminal(SET.shell, P.root)), '-', it('ex.refresh', refreshFiles), it('ex.collapse', () => { expanded.clear(); renderTree(); })];
+  else if (dir) items = [it('cmd.newFile', () => startNew(false)), it('cmd.newFolder', () => startNew(true)), '-', it('ex.reveal', () => nex.showInFolder(P.root, p), 'Shift+Alt+R'), it('ex.openTerm', () => newTerminal(SET.shell, absOf(p))), it('ex.findIn', () => findIn(p)), '-', ...common];
+  else items = [it('ex.open', () => openPath(p, true, null, true)), ...(img ? [it('ex.openPreview', () => openPath(p, true))] : []), it('ex.openDefault', () => nex.openDefault(P.root, p)), it('ex.reveal', () => nex.showInFolder(P.root, p), 'Shift+Alt+R'), it('ex.openTerm', () => newTerminal(SET.shell, absOf(parentOf(p)))), '-', ...common];
+  showMenu(items, { x: e.clientX, y: e.clientY });
+});
+/* Arrastar e soltar (dentro do explorador e arquivos vindos do Windows) */
+let dragPaths = null, dragTimer = 0, dragOver = null;
+const dropDirFor = (row) => (row ? (row.dataset.dir ? row.dataset.p : parentOf(row.dataset.p)) : '');
+function markDrop(dir) {
+  $$('#tree .row.drop').forEach((r) => r.classList.remove('drop'));
+  tree.classList.toggle('droproot', dir === '');
+  if (dir) tree.querySelector(`.row[data-p="${CSS.escape(dir)}"]`)?.classList.add('drop');
+}
+tree.addEventListener('dragstart', (e) => {
+  const row = e.target.closest('.row[data-p]'); if (!row) return;
+  const p = row.dataset.p; if (!sel.has(p)) { sel = new Set([p]); focusP = p; markSel(); }
+  dragPaths = [...sel]; e.dataTransfer.setData('text/plain', dragPaths.map(absOf).join('\n')); e.dataTransfer.effectAllowed = 'copyMove';
+  const tip = $('#dragTip'); tip.textContent = dragPaths.length > 1 ? `${dragPaths.length} itens` : baseName(p);
+});
+tree.addEventListener('dragover', (e) => {
+  if (!P) return;
+  e.preventDefault();
+  const row = e.target.closest('.row[data-p]'); const dir = dropDirFor(row);
+  e.dataTransfer.dropEffect = !dragPaths || e.ctrlKey ? 'copy' : 'move';
+  if (dir !== dragOver) {
+    dragOver = dir; markDrop(dir); clearTimeout(dragTimer);
+    if (row?.dataset.dir && !expanded.has(row.dataset.p)) dragTimer = setTimeout(() => toggleDir(row.dataset.p, true).then(() => markDrop(dragOver)), 700);
+  }
+  const tip = $('#dragTip'); if (dragPaths) { tip.hidden = false; tip.style.left = e.clientX + 14 + 'px'; tip.style.top = e.clientY + 14 + 'px'; tip.title = t('ex.dragHint'); }
+});
+tree.addEventListener('dragleave', (e) => { if (!tree.contains(e.relatedTarget)) { dragOver = null; markDrop(null); tree.classList.remove('droproot'); clearTimeout(dragTimer); } });
+tree.addEventListener('drop', async (e) => {
+  e.preventDefault(); clearTimeout(dragTimer); $('#dragTip').hidden = true;
+  const dir = dragOver ?? ''; dragOver = null; markDrop(null); tree.classList.remove('droproot');
+  if (!P) return;
+  if (dragPaths) {
+    const copy = e.ctrlKey; const out = [];
+    for (const p of dragPaths) {
+      if (!copy && (parentOf(p) === dir || dir === p || dir.startsWith(p + '/'))) continue;
+      try { if (copy) out.push(await nex.copy(P.root, p, dir)); else { const n = await nex.move(P.root, p, dir); remap(p, n); out.push(n); } } catch (err) { toast(errMsg(err), 'err'); }
+    }
+    dragPaths = null;
+    if (out.length) { if (dir) expanded.add(dir); await refreshFiles(); sel = new Set(out); focusP = out[0]; markSel(); toast(t(copy ? 'ex.copied' : 'ex.moved', { n: out.length }), 'info'); }
+    return;
+  }
+  const paths = [...(e.dataTransfer.files || [])].map((f) => nex.pathForFile(f)).filter(Boolean);
+  if (paths.length) { try { const out = await nex.importPaths(P.root, paths, dir); if (dir) expanded.add(dir); await refreshFiles(); sel = new Set(out); markSel(); toast(t('ex.imported', { n: out.length }), 'info'); } catch (err) { toast(errMsg(err), 'err'); } }
+});
+tree.addEventListener('dragend', () => { dragPaths = null; dragOver = null; markDrop(null); tree.classList.remove('droproot'); $('#dragTip').hidden = true; });
+$('#eNewFile').addEventListener('click', (e) => { e.stopPropagation(); startNew(false); });
+$('#eNewDir').addEventListener('click', (e) => { e.stopPropagation(); startNew(true); });
+$('#eRefresh').addEventListener('click', (e) => { e.stopPropagation(); refreshFiles(); });
+$('#eCollapse').addEventListener('click', (e) => { e.stopPropagation(); expanded.clear(); renderTree(); saveProjectState(); });
+$('#pname').addEventListener('click', () => { sel.clear(); focusP = null; markSel(); tree.focus(); });
+
+/* ================= Abas, documentos e imagens ================= */
+async function openPath(rel, pin = false, line = null, focus = false) {
+  if (!P) return;
+  const image = IMG.has(extOf(rel));
+  const id = (image ? 'i:' : 'f:') + rel;
+  if (!image && !docs.get(rel)) {
     let text;
-    try { text = await nex.read(P.root, rel); } catch (err) { toast(err.message, 'err'); return; }
-    if (docs.get(rel)) doc = docs.get(rel);
-    else {
+    try { text = await nex.read(P.root, rel); } catch (err) { toast(errMsg(err), 'err'); return; }
+    if (!docs.get(rel)) {
       const uri = monaco.Uri.file((P.root + '/' + rel).replace(/\\/g, '/'));
       const model = monaco.editor.getModel(uri) || monaco.editor.createModel(text, undefined, uri);
-      model.updateOptions({ tabSize: SET.tabSize, insertSpaces: true });
-      doc = { model, saved: model.getAlternativeVersionId(), dirty: false };
-      model.onDidChangeContent(() => onEdit(rel));
+      model.updateOptions({ tabSize: model.getLanguageId() === 'python' ? 4 : SET.tabSize, insertSpaces: true });
+      const doc = { rel, model, saved: model.getAlternativeVersionId(), dirty: false };
+      model.onDidChangeContent(() => onEdit(doc));
       docs.set(rel, doc);
     }
   }
-  const id = 'f:' + rel;
-  if (!tabs.some((t) => t.id === id)) {
-    const tab = { id, kind: 'file', p: rel };
-    const pv = tabs.findIndex((t) => t.id === previewId);
+  if (!tabs.some((x) => x.id === id)) {
+    const tab = { id, kind: image ? 'image' : 'file', p: rel };
+    const pv = tabs.findIndex((x) => x.id === previewId);
     if (!pin && pv >= 0) { const old = tabs[pv]; tabs[pv] = tab; dropDoc(old); }
-    else { const ai = tabs.findIndex((t) => t.id === activeId); tabs.splice(ai >= 0 ? ai + 1 : tabs.length, 0, tab); }
+    else { const ai = tabs.findIndex((x) => x.id === activeId); tabs.splice(ai >= 0 ? ai + 1 : tabs.length, 0, tab); }
     if (!pin) previewId = id;
   } else if (pin && previewId === id) previewId = null;
-  activate(id, focus || pin);
+  activate(id, focus);
   if (line) { ed.setPosition({ lineNumber: line, column: 1 }); ed.revealLineInCenter(line); ed.focus(); }
 }
-function dropDoc(tab) {
-  if (!tab || tab.kind !== 'file') return;
-  const d = docs.get(tab.p);
-  if (d && !d.dirty) { d.model.dispose(); docs.delete(tab.p); }
-}
-function onEdit(rel) {
-  const d = docs.get(rel); if (!d) return;
-  const was = d.dirty;
-  d.dirty = d.model.getAlternativeVersionId() !== d.saved;
-  let redraw = was !== d.dirty;
-  if (previewId === 'f:' + rel) { previewId = null; redraw = true; }
+function dropDoc(tab) { if (tab?.kind !== 'file') return; const d = docs.get(tab.p); if (d && !d.dirty) { d.model.dispose(); docs.delete(tab.p); } }
+function onEdit(doc) {
+  const was = doc.dirty;
+  doc.dirty = doc.model.getAlternativeVersionId() !== doc.saved;
+  let redraw = was !== doc.dirty;
+  if (previewId === 'f:' + doc.rel) { previewId = null; redraw = true; saveProjectState(); }
   if (redraw) renderTabs();
-  if (SET.autosave && d.dirty) { clearTimeout(d.timer); d.timer = setTimeout(() => save(rel), SET.autosaveDelay); }
+  if (SET.autosave && doc.dirty) { clearTimeout(doc.timer); doc.timer = setTimeout(() => save(doc.rel), SET.autosaveDelay); }
 }
-async function save(rel) {
+async function save(rel, manual = false) {
   const d = docs.get(rel); if (!d || !P) return;
   clearTimeout(d.timer);
+  if (manual && SET.formatOnSave && ed.getModel() === d.model) { try { await ed.getAction('editor.action.formatDocument')?.run(); } catch {} }
   const v = d.model.getAlternativeVersionId();
-  try { await nex.write(P.root, rel, d.model.getValue()); d.saved = v; d.dirty = d.model.getAlternativeVersionId() !== v; renderTabs(); }
-  catch (err) { toast('Não consegui salvar: ' + err.message, 'err'); }
+  try { await nex.write(P.root, d.rel, d.model.getValue()); d.saved = v; d.dirty = d.model.getAlternativeVersionId() !== v; renderTabs(); }
+  catch (err) { toast(t('t.saveFail', { e: errMsg(err) }), 'err'); }
 }
-const saveActive = () => { const t = tabs.find((x) => x.id === activeId); if (t?.kind === 'file') save(t.p); };
+const activeTab = () => tabs.find((x) => x.id === activeId);
+const saveActive = () => { const tb = activeTab(); if (tb?.kind === 'file') save(tb.p, true); };
 const saveAll = async () => { for (const [rel, d] of docs) if (d.dirty) await save(rel); };
-
 function activate(id, focus = false) {
   activeId = id;
-  const t = tabs.find((x) => x.id === id);
-  const view = $('#view');
-  if (!t) {
-    ed.setModel(null); $('#mon').hidden = true; view.hidden = false; renderEmpty();
-  } else if (t.kind === 'file') {
-    $('#mon').hidden = false; view.hidden = true;
-    ed.setModel(docs.get(t.p).model);
-    if (focus) ed.focus();
-  } else {
-    $('#mon').hidden = true; view.hidden = false;
-    if (t.kind === 'welcome') renderWelcome(); else renderSettings(t.section);
-  }
-  renderTabs(); markTree(); renderStatus();
+  const tb = tabs.find((x) => x.id === id), view = $('#view');
+  if (!tb) { ed.setModel(null); $('#mon').hidden = true; view.hidden = false; renderEmpty(); }
+  else if (tb.kind === 'file') { $('#mon').hidden = false; view.hidden = true; ed.setModel(docs.get(tb.p).model); if (focus) ed.focus(); }
+  else { $('#mon').hidden = true; view.hidden = false; if (tb.kind === 'welcome') renderWelcome(); else if (tb.kind === 'settings') renderSettings(tb.section); else renderImage(tb.p); }
+  renderTabs(); markSel(); renderStatus(); renderCrumbs(); saveProjectState();
 }
-async function closeTab(id) {
-  const i = tabs.findIndex((t) => t.id === id); if (i < 0) return;
-  const t = tabs[i];
-  if (t.kind === 'file') { const d = docs.get(t.p); if (d?.dirty) await save(t.p); if (d) { d.model.dispose(); docs.delete(t.p); } }
+async function closeTab(id, noSave = false) {
+  const i = tabs.findIndex((x) => x.id === id); if (i < 0) return;
+  const tb = tabs[i];
+  if (tb.kind === 'file') { const d = docs.get(tb.p); if (d?.dirty && !noSave) await save(tb.p); if (d) { d.model.dispose(); docs.delete(tb.p); } }
   tabs.splice(i, 1); if (previewId === id) previewId = null;
-  if (activeId === id) activate((tabs[i] || tabs[i - 1])?.id || null); else renderTabs();
+  if (activeId === id) activate((tabs[i] || tabs[i - 1])?.id || null); else { renderTabs(); saveProjectState(); }
 }
-const TAB_ICON = { welcome: '<svg width="14" height="14" viewBox="0 0 64 64"><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" fill="#2563EB"/></svg>', settings: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#06B6D4" stroke-width="1.5"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg>' };
+const SPECIAL_ICON = { welcome: '<svg class="fi" width="16" height="16" viewBox="0 0 64 64"><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" fill="none" stroke="#06B6D4" stroke-width="5"/><path d="M23 42V22l18 20V22" fill="none" stroke="#2563EB" stroke-width="6" stroke-linecap="round"/></svg>', settings: '<svg class="fi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg>' };
 function renderTabs() {
-  $('#tabs').innerHTML = tabs.map((t) => {
-    const name = t.kind === 'file' ? t.p.split('/').pop() : t.kind === 'welcome' ? 'Bem-vindo' : 'Configurações';
-    const dirty = t.kind === 'file' && docs.get(t.p)?.dirty;
-    const ic = t.kind === 'file' ? icon(t.p) : TAB_ICON[t.kind];
-    return `<div class="tab${t.id === activeId ? ' on' : ''}${t.id === previewId ? ' pv' : ''}${dirty ? ' dirty' : ''}" role="tab" aria-selected="${t.id === activeId}" data-id="${esc(t.id)}" title="${esc(t.kind === 'file' ? t.p + (t.id === previewId ? ' (pré-visualização)' : '') : name)}">${ic}<span class="tn">${esc(name)}</span><button class="tx" data-x="${esc(t.id)}" aria-label="Fechar"><span>×</span></button></div>`;
+  $('#tabs').innerHTML = tabs.map((tb) => {
+    const name = tb.p ? baseName(tb.p) : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
+    const dirty = tb.kind === 'file' && docs.get(tb.p)?.dirty;
+    const ic = tb.p ? fileIcon(tb.p) : SPECIAL_ICON[tb.kind];
+    const title = tb.p ? tb.p + (tb.id === previewId ? ` (${t('tab.preview')})` : '') : name;
+    return `<div class="tab${tb.id === activeId ? ' on' : ''}${tb.id === previewId ? ' preview' : ''}${dirty ? ' dirty' : ''}" role="tab" aria-selected="${tb.id === activeId}" data-id="${esc(tb.id)}" title="${esc(title)}">${ic}<span class="tn">${esc(name)}</span><button class="tx" data-x="${esc(tb.id)}" aria-label="${esc(t('tab.close'))}"><span>×</span></button></div>`;
   }).join('');
   $('#tabs .tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 $('#tabs').addEventListener('click', (e) => {
   const x = e.target.closest('[data-x]'); if (x) { e.stopPropagation(); closeTab(x.dataset.x); return; }
-  const t = e.target.closest('[data-id]'); if (t && t.dataset.id !== activeId) activate(t.dataset.id, true);
+  const tb = e.target.closest('[data-id]'); if (tb && tb.dataset.id !== activeId) activate(tb.dataset.id, true);
 });
-$('#tabs').addEventListener('auxclick', (e) => { const t = e.target.closest('[data-id]'); if (t && e.button === 1) closeTab(t.dataset.id); });
-
+$('#tabs').addEventListener('auxclick', (e) => { const tb = e.target.closest('[data-id]'); if (tb && e.button === 1) closeTab(tb.dataset.id); });
 function openSpecial(kind, section) {
-  if (!tabs.some((t) => t.id === kind)) tabs.push({ id: kind, kind });
-  const t = tabs.find((x) => x.id === kind); t.section = section;
+  if (!tabs.some((x) => x.id === kind)) tabs.push({ id: kind, kind });
+  tabs.find((x) => x.id === kind).section = section;
   activate(kind);
 }
 function renderEmpty() {
-  $('#view').innerHTML = `<div style="height:100%;display:grid;place-items:center;text-align:center;color:var(--mute)"><div><svg width="120" height="120" viewBox="0 0 64 64" style="opacity:.14"><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" fill="none" stroke="#06B6D4" stroke-width="3"/><path d="M23 42V22l18 20V22" fill="none" stroke="#2563EB" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg><div class="keys" style="margin-top:18px;text-align:left"><kbd>Ctrl+P</kbd><span>Pesquisar arquivos</span><kbd>Ctrl+Shift+P</kbd><span>Comandos</span><kbd>Ctrl+Alt+N</kbd><span>Novo projeto</span><kbd>F5</kbd><span>Executar</span></div></div></div>`;
+  const k = (id) => esc(keyFor(id) || '');
+  $('#view').innerHTML = `<div style="height:100%;display:grid;place-items:center;text-align:center;color:var(--mute)"><div><svg width="120" height="120" viewBox="0 0 64 64" style="opacity:.14"><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" fill="none" stroke="var(--acc2)" stroke-width="3"/><path d="M23 42V22l18 20V22" fill="none" stroke="var(--acc)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg><div class="keys" style="margin-top:18px;text-align:left"><kbd>${k('go.file')}</kbd><span>${esc(t('cmd.goFile'))}</span><kbd>${k('view.palette')}</kbd><span>${esc(t('cmd.palette'))}</span><kbd>${k('project.new')}</kbd><span>${esc(t('cmd.newProject'))}</span><kbd>${k('run.run')}</kbd><span>${esc(t('cmd.run'))}</span></div></div></div>`;
 }
+async function renderImage(rel) {
+  const view = $('#view');
+  view.innerHTML = `<div class="imgv"><div class="stage fit" id="imgStage"></div><div class="bar2"><span>${esc(rel)}</span><span id="imgInfo"></span></div></div>`;
+  try {
+    const url = await nex.dataUrl(P.root, rel);
+    if (activeId !== 'i:' + rel) return;
+    const img = new Image(); img.src = url; img.alt = baseName(rel);
+    img.onload = () => { $('#imgInfo').textContent = `${img.naturalWidth} × ${img.naturalHeight} px · ${Math.round((url.length * 0.75) / 1024)} KB`; };
+    $('#imgStage').appendChild(img);
+    $('#imgStage').addEventListener('click', (e) => e.currentTarget.classList.toggle('fit'));
+  } catch (err) { $('#imgStage').textContent = errMsg(err); }
+}
+
+/* ---------- Caminho embaixo das abas (breadcrumbs) ---------- */
+const SYM_ICON = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M8 1.8l5.5 3.1v6.2L8 14.2 2.5 11.1V4.9z"/><path d="M2.5 4.9L8 8l5.5-3.1M8 8v6.2"/></svg>';
+const TAG_ICON = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M5.5 4L1.5 8l4 4M10.5 4l4 4-4 4"/></svg>';
+const SEP = '<svg class="sep" width="12" height="12" viewBox="0 0 16 16"><path d="M6 3.5l4.5 4.5L6 12.5" stroke="currentColor" stroke-width="1.4" fill="none"/></svg>';
+let symChain = [];
+function renderCrumbs() {
+  const tb = activeTab(), el = $('#crumbs');
+  if (!tb?.p) { el.innerHTML = ''; return; }
+  const parts = tb.p.split('/');
+  let h = '', acc = '';
+  parts.slice(0, -1).forEach((s) => { acc = acc ? acc + '/' + s : s; h += `<button data-cd="${esc(acc)}">${esc(s)}</button>${SEP}`; });
+  h += `<button data-cf="1">${fileIcon(tb.p)}${esc(parts.at(-1))}</button>`;
+  for (const s of symChain) h += `${SEP}<button class="sym" data-cl="${s.line}">${s.tag ? TAG_ICON : SYM_ICON}${esc(s.n)}</button>`;
+  el.innerHTML = h;
+}
+function computeSyms() {
+  const model = ed.getModel(), pos = ed.getPosition();
+  if (!model || !pos) return [];
+  const lang = model.getLanguageId();
+  if (lang === 'html' || lang === 'xml' || lang === 'php' || lang === 'vue') {
+    const text = model.getValueInRange(new monaco.Range(1, 1, pos.lineNumber, pos.column)).replace(/<!--[\s\S]*?-->/g, '');
+    const stack = []; const re = /<(\/?)([a-zA-Z][\w-]*)([^>]*?)(\/?)>/g; let m;
+    const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
+    while ((m = re.exec(text))) {
+      const tag = m[2].toLowerCase(); const line = model.getPositionAt(m.index).lineNumber;
+      if (m[1]) { const i = stack.map((s) => s.n.split(/[.#]/)[0]).lastIndexOf(tag); if (i >= 0) stack.length = i; }
+      else if (!m[4] && !VOID.has(tag)) { const id = (m[3].match(/\bid="([^"]+)"/) || [])[1], cls = (m[3].match(/\bclass="([^"\s]+)/) || [])[1]; stack.push({ n: tag + (id ? '#' + id : cls ? '.' + cls : ''), line, tag: true }); }
+    }
+    return stack.slice(-5);
+  }
+  if (lang === 'css' || lang === 'scss' || lang === 'less') {
+    const text = model.getValueInRange(new monaco.Range(1, 1, pos.lineNumber, pos.column));
+    let depth = 0; for (let i = text.length - 1; i >= 0; i--) { const ch = text[i]; if (ch === '}') depth++; else if (ch === '{') { if (depth) depth--; else { const before = text.slice(0, i); const selStart = Math.max(before.lastIndexOf('}'), before.lastIndexOf(';')) + 1; const s = before.slice(selStart).trim(); return s ? [{ n: s.replace(/\s+/g, ' ').slice(0, 60), line: model.getPositionAt(selStart).lineNumber + (before.slice(selStart).match(/^\s*\n/) ? 1 : 0) }] : []; } } }
+    return [];
+  }
+  const SYM = /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:(?:public|private|protected|static|override|final|abstract|internal|open|suspend|pub)\s+)*(?:function\*?\s+([\w$]+)|class\s+([\w$]+)|def\s+(\w+)|fun\s+(?:<[^>]*>\s*)?(?:\w+\.)?(\w+)|fn\s+(\w+)|func\s+(?:\([^)]*\)\s*)?(\w+)|interface\s+(\w+)|struct\s+(\w+)|enum\s+(\w+)|impl(?:<[^>]*>)?\s+(\w+)|(?:const|let|var)\s+([\w$]+)\s*=\s*(?:async\s*)?(?:function|\([^)]*\)\s*=>|[\w$]+\s*=>)|(?:[\w<>\[\],.?]+\s+)?([A-Za-z_$][\w$]*)\s*\([^;]*\)\s*(?:throws\s+[\w, ]+)?\{\s*$)/;
+  const KW = new Set(['if', 'for', 'while', 'switch', 'catch', 'return', 'else', 'elif', 'with', 'try', 'do', 'new', 'foreach', 'using', 'lock', 'when']);
+  const out = []; let limit = Infinity;
+  const curLine = model.getLineContent(pos.lineNumber);
+  if (curLine.trim()) limit = curLine.match(/^\s*/)[0].length + 1;
+  for (let ln = pos.lineNumber; ln >= 1 && out.length < 5; ln--) {
+    const l = model.getLineContent(ln); if (!l.trim()) continue;
+    const ind = l.match(/^\s*/)[0].length;
+    if (ind >= limit) continue;
+    const m = l.match(SYM);
+    if (m) { const n = m.slice(1).find(Boolean); if (n && !KW.has(n)) { out.unshift({ n, line: ln }); limit = ind; if (ind === 0) break; continue; } }
+    if (ind < limit && ln !== pos.lineNumber) limit = Math.min(limit, ind + (lang === 'python' ? 0 : 1));
+    if (ind === 0) break;
+  }
+  return out;
+}
+const crumbSyms = debounce(() => { const next = computeSyms(); if (JSON.stringify(next) !== JSON.stringify(symChain)) { symChain = next; renderCrumbs(); } }, 120);
+$('#crumbs').addEventListener('click', (e) => {
+  const d = e.target.closest('[data-cd]'); if (d) { showSide('files'); let acc = ''; for (const s of d.dataset.cd.split('/')) { acc = acc ? acc + '/' + s : s; expanded.add(acc); } selectOnly(d.dataset.cd); return; }
+  const f = e.target.closest('[data-cf]'); if (f) { const p = activeTab()?.p; if (p) { showSide('files'); let acc = ''; for (const s of p.split('/').slice(0, -1)) { acc = acc ? acc + '/' + s : s; expanded.add(acc); } selectOnly(p); } return; }
+  const l = e.target.closest('[data-cl]'); if (l) { const ln = +l.dataset.cl; ed.setPosition({ lineNumber: ln, column: 1 }); ed.revealLineInCenter(ln); ed.focus(); }
+});
 
 /* ---------- Barra de status ---------- */
 function renderStatus() {
   document.body.classList.toggle('noproj', !P);
-  $('#stProj').textContent = P ? P.name : 'Nenhuma pasta';
-  const t = tabs.find((x) => x.id === activeId);
-  const model = t?.kind === 'file' ? docs.get(t.p)?.model : null;
+  $('#stProj').textContent = P ? P.name : t('st.noFolder');
+  const tb = activeTab(); const model = tb?.kind === 'file' ? docs.get(tb.p)?.model : null;
   const lang = model?.getLanguageId();
   $('#stLang').textContent = lang ? (monaco.languages.getLanguages().find((l) => l.id === lang)?.aliases?.[0] || lang) : '';
-  $('#stIndent').textContent = model ? `Espaços: ${model.getOptions().tabSize}` : '';
+  $('#stIndent').textContent = model ? t('st.spaces', { n: model.getOptions().tabSize }) : '';
   $('#stPos').hidden = !model;
   $('#stPy').textContent = lang === 'python' ? (pyVersion || 'Python') + (P?.venv ? " ('.venv': venv)" : '') : '';
-  $('#stTheme').textContent = 'Tema ' + T[SET.theme].n;
+  $('#stTheme').textContent = (T[SET.theme] || T.nexcode).n;
   $('#stAi').hidden = !SET.inlineSuggest;
 }
-$('#stTheme').addEventListener('click', () => openPal('>Tema'));
+$('#stTheme').addEventListener('click', () => openPal('>' + t('cmd.themeOf', { n: '' }).replace(/\s*$/, '')));
 $('#stPos').addEventListener('click', () => openPal(':'));
 
-/* ---------- Projeto ---------- */
-async function openProject(root, { quiet = false, openMain = false } = {}) {
+/* ================= Projeto ================= */
+async function openProject(root, { openMain = false } = {}) {
   let r;
-  try { r = await nex.readProject(root); } catch (err) { if (!quiet) toast(err.message, 'err'); recent = recent.filter((x) => x !== root); nex.store.set({ recent }); return false; }
-  for (const t of tabs.filter((x) => x.kind === 'file')) { const d = docs.get(t.p); if (d?.dirty) await save(t.p); }
-  for (const d of docs.values()) d.model.dispose();
-  docs.clear(); tabs = tabs.filter((t) => t.kind !== 'file'); previewId = null;
-  P = r; expanded.clear();
-  for (const f of P.files) if (f.dir && !f.skip && !f.p.includes('/')) expanded.add(f.p);
+  try { r = await nex.readProject(root); } catch (err) { toast(errMsg(err), 'err'); recent = recent.filter((x) => x !== root); nex.store.set({ recent }); return false; }
+  await closeProjectQuiet();
+  P = r; expanded.clear(); loadedSkip.clear(); sel.clear(); focusP = null;
+  const ps = pstate[root];
+  if (ps?.expanded) ps.expanded.forEach((e) => expanded.add(e)); else for (const f of P.files) if (f.dir && !f.skip && !f.p.includes('/')) expanded.add(f.p);
+  for (const e of [...expanded]) { const f = P.files.find((x) => x.p === e); if (!f) expanded.delete(e); else if (f.skip) await loadSkip(e); }
   recent = [root, ...recent.filter((x) => x !== root)].slice(0, 10);
   nex.store.set({ recent, lastProject: root });
   if (P.config?.tema && T[P.config.tema]) applyTheme(P.config.tema);
   document.title = P.name + ' — NEXCODE';
-  renderTree(); renderExtList();
-  killAllTerms(); await newTerminal();
+  renderTree(); renderExtList(); renderStatus(); buildMenus();
   if (P.files.some((f) => /\.py$/.test(f.p))) nex.checkRuntime('python --version', 'Python 3').then((v) => { pyVersion = v.ok ? v.version.replace('Python ', '') : ''; renderStatus(); });
-  if (openMain) { const m = mainFile(P.files.map((f) => f.p)); if (m) await openFile(m, true); }
-  else activate(tabs.find((t) => t.id === activeId) ? activeId : tabs[0]?.id || null);
+  // Volta como estava: abas, terminal aberto ou fechado
+  restoring = true;
+  if (ps?.tabs?.length) { for (const tb of ps.tabs) if (P.files.some((f) => f.p === tb.p)) await openPath(tb.p, !tb.pv); if (ps.active && tabs.some((x) => x.p === ps.active)) activate(tabs.find((x) => x.p === ps.active).id); }
+  else if (openMain) { const m = mainFile(P.files.filter((f) => !f.dir).map((f) => f.p)); if (m) await openPath(m, true, null, true); }
+  else activate(tabs[0]?.id || null);
+  if (ps?.panel) { document.body.classList.remove('nopanel'); for (let i = 0; i < Math.max(1, Math.min(ps.terms || 1, 4)); i++) await newTerminal(); }
+  else hidePanelSilent();
+  if (ps?.side) showSide(ps.side);
+  restoring = false; saveProjectState();
   return true;
 }
+let restoring = false;
+function hidePanelSilent() { document.body.classList.add('nopanel'); }
+async function closeProjectQuiet() {
+  for (const [rel, d] of docs) if (d.dirty) await save(rel);
+  for (const d of docs.values()) d.model.dispose();
+  docs.clear(); tabs = tabs.filter((x) => !x.p); previewId = null; activeId = tabs[0]?.id || null;
+  killAllTerms();
+}
+async function closeFolder() {
+  saveProjectState(true);
+  await closeProjectQuiet(); P = null; document.title = 'NEXCODE';
+  hidePanelSilent(); renderTree(); renderStatus(); activate(activeId); buildMenus();
+}
 function mainFile(list) {
-  const order = ['index.html', 'src/index.js', 'src/app.ts', 'src/main.py', 'main.py', 'lib/main.dart', 'src/Main.kt', 'src/Main.java', 'Program.cs', 'src/main.cpp', 'src/main.rs', 'main.go', 'index.php'];
-  return order.find((p) => list.includes(p)) || list.find((p) => !p.startsWith('.') && !/\.(json|md|toml|yaml|txt|csproj)$/.test(p));
+  const order = ['index.html', 'templates/index.html', 'src/index.js', 'src/app.ts', 'src/main.py', 'main.py', 'manage.py', 'lib/main.dart', 'src/Main.kt', 'src/Main.java', 'Program.cs', 'src/main.cpp', 'src/main.rs', 'main.go', 'index.php'];
+  return order.find((p) => list.includes(p)) || list.find((p) => !p.startsWith('.') && !/\.(json|md|toml|yaml|txt|csproj|lock)$/.test(p));
 }
-async function openFolder() {
-  const dir = await nex.pickFolder({ title: 'Abrir pasta', defaultPath: SET.base });
-  if (dir) openProject(dir, { openMain: false });
+async function openFolder() { const dir = await nex.pickFolder({ title: t('cmd.openFolder'), defaultPath: SET.base }); if (dir) openProject(dir); }
+function saveProjectState(now) {
+  if (!P || restoring) return;
+  pstate[P.root] = { tabs: tabs.filter((x) => x.p).map((x) => ({ p: x.p, pv: x.id === previewId })), active: activeTab()?.p || null, panel: panelOpen() && terms.size > 0, terms: terms.size, expanded: [...expanded], side: sideView };
+  const keys = Object.keys(pstate); if (keys.length > 30) delete pstate[keys[0]];
+  now ? nex.store.set({ projects: pstate }) : persistState();
 }
-$('#bOpen').addEventListener('click', openFolder);
+const persistState = debounce(() => nex.store.set({ projects: pstate }), 500);
 
-/* ---------- Terminais ---------- */
-const terms = new Map(); let activeTerm = null;
-const XT_THEME = { background: '#0B1120', foreground: '#E2E8F0', cursor: '#06B6D4', cursorAccent: '#0B1120', selectionBackground: '#1E3A5F', black: '#1e293b', red: '#EF4444', green: '#22C55E', yellow: '#F59E0B', blue: '#3b82f6', magenta: '#A78BFA', cyan: '#06B6D4', white: '#E2E8F0', brightBlack: '#64748b', brightRed: '#f87171', brightGreen: '#4ade80', brightYellow: '#fbbf24', brightBlue: '#60a5fa', brightMagenta: '#c4b5fd', brightCyan: '#22d3ee', brightWhite: '#f8fafc' };
+/* ================= Terminais ================= */
 const SHELL_NAME = { powershell: 'PowerShell', cmd: 'Prompt de Comando', bash: 'Git Bash' };
-async function newTerminal(kind = SET.shell) {
-  showPanel();
+async function newTerminal(kind = SET.shell, cwd) {
+  document.body.classList.remove('nopanel');
   const el = document.createElement('div'); el.className = 'xt'; $('#terms').appendChild(el);
-  const xt = new Terminal({ fontFamily: FONTS[SET.fontFamily], fontSize: SET.termFontSize, cursorBlink: SET.termCursorBlink, theme: XT_THEME, scrollback: 5000, allowTransparency: true });
+  const xt = new Terminal({ fontFamily: FONTS[SET.fontFamily], fontSize: SET.termFontSize, cursorBlink: SET.termCursorBlink, theme: termTheme(T[SET.theme] || T.nexcode), scrollback: 5000, allowTransparency: true });
   const fit = new FitAddon.FitAddon(); xt.loadAddon(fit); xt.open(el); try { fit.fit(); } catch {}
-  const r = await nex.term.create({ cwd: P?.root, shell: kind, cols: xt.cols, rows: xt.rows, venv: SET.venv && !!P?.venv });
-  const n = [...terms.values()].filter((t) => t.name === r.name).length;
-  const t = { id: r.id, xt, fit, el, name: r.name, label: r.name + (n ? ' ' + (n + 1) : ''), mode: r.mode, buf: '' };
-  terms.set(r.id, t);
-  xt.onData((d) => (t.mode === 'pty' ? nex.term.write(t.id, d) : pipeInput(t, d)));
-  xt.onResize(({ cols, rows }) => nex.term.resize(t.id, cols, rows));
-  if (t.mode === 'pipe') xt.write(`\x1b[90mNEXCODE · ${r.name} em ${r.cwd}\x1b[0m\r\n`);
-  selectTerm(r.id);
-  return t;
+  const r = await nex.term.create({ cwd: cwd || P?.root, shell: kind, cols: xt.cols, rows: xt.rows, venv: SET.venv && !!P?.venv });
+  const n = [...terms.values()].filter((x) => x.name === r.name).length;
+  const tm = { id: r.id, xt, fit, el, name: r.name, label: r.name + (n ? ' ' + (n + 1) : ''), mode: r.mode, buf: '' };
+  terms.set(r.id, tm);
+  xt.onData((d) => (tm.mode === 'pty' ? nex.term.write(tm.id, d) : pipeInput(tm, d)));
+  xt.onResize(({ cols, rows }) => nex.term.resize(tm.id, cols, rows));
+  if (tm.mode === 'pipe') xt.write(`\x1b[90mNEXCODE · ${r.name} — ${r.cwd}\x1b[0m\r\n`);
+  selectTerm(r.id); saveProjectState();
+  return tm;
 }
-function pipeInput(t, d) {
+function pipeInput(tm, d) {
   for (const ch of d) {
-    if (ch === '\r') { t.xt.write('\r\n'); nex.term.write(t.id, t.buf + '\r'); t.buf = ''; }
-    else if (ch === '\x7f') { if (t.buf) { t.buf = t.buf.slice(0, -1); t.xt.write('\b \b'); } }
-    else if (ch === '\x03') { nex.term.write(t.id, '\x03'); t.buf = ''; }
-    else if (ch >= ' ') { t.buf += ch; t.xt.write(ch); }
+    if (ch === '\r') { tm.xt.write('\r\n'); nex.term.write(tm.id, tm.buf + '\r'); tm.buf = ''; }
+    else if (ch === '\x7f') { if (tm.buf) { tm.buf = tm.buf.slice(0, -1); tm.xt.write('\b \b'); } }
+    else if (ch === '\x03') { nex.term.write(tm.id, '\x03'); tm.buf = ''; }
+    else if (ch >= ' ') { tm.buf += ch; tm.xt.write(ch); }
   }
 }
 nex.term.onData((id, d) => terms.get(id)?.xt.write(d));
 nex.term.onExit((id) => removeTerm(id));
-function selectTerm(id) {
-  activeTerm = id;
-  for (const t of terms.values()) t.el.hidden = t.id !== id;
-  renderTermList(); fitTerm();
-  terms.get(id)?.xt.focus();
-}
+function selectTerm(id) { activeTerm = id; for (const tm of terms.values()) tm.el.hidden = tm.id !== id; renderTermList(); fitTerm(); terms.get(id)?.xt.focus(); }
 function removeTerm(id) {
-  const t = terms.get(id); if (!t) return;
-  t.xt.dispose(); t.el.remove(); terms.delete(id);
-  if (activeTerm === id) { const next = [...terms.keys()].pop(); if (next) selectTerm(next); else { activeTerm = null; renderTermList(); } }
-  else renderTermList();
+  const tm = terms.get(id); if (!tm) return;
+  tm.xt.dispose(); tm.el.remove(); terms.delete(id);
+  if (activeTerm === id) { const next = [...terms.keys()].pop(); if (next) selectTerm(next); else { activeTerm = null; renderTermList(); hidePanelSilent(); } } else renderTermList();
+  saveProjectState();
 }
 function killTerm(id) { if (id == null) return; nex.term.kill(id); removeTerm(id); }
-function killAllTerms() { for (const id of [...terms.keys()]) killTerm(id); }
+function killAllTerms() { for (const id of [...terms.keys()]) { nex.term.kill(id); const tm = terms.get(id); tm.xt.dispose(); tm.el.remove(); terms.delete(id); } activeTerm = null; renderTermList(); }
 const TICON = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 4l4 4-4 4M8 12h5"/></svg>';
 function renderTermList() {
-  const l = $('#tlist');
-  l.hidden = terms.size < 2;
-  l.innerHTML = [...terms.values()].map((t) => `<button class="${t.id === activeTerm ? 'on' : ''}" data-t="${t.id}" title="${esc(SHELL_NAME[t.name] || t.name)}">${TICON}<span>${esc(t.label)}</span><i data-k="${t.id}" title="Fechar terminal">×</i></button>`).join('');
+  const l = $('#tlist'); l.hidden = terms.size < 2;
+  l.innerHTML = [...terms.values()].map((tm) => `<button class="${tm.id === activeTerm ? 'on' : ''}" data-t="${tm.id}" title="${esc(SHELL_NAME[tm.name] || tm.name)}">${TICON}<span>${esc(tm.label)}</span><i data-k="${tm.id}" title="${esc(t('cmd.killTerm'))}">×</i></button>`).join('');
 }
 $('#tlist').addEventListener('click', (e) => { const k = e.target.closest('[data-k]'); if (k) { killTerm(+k.dataset.k); return; } const b = e.target.closest('[data-t]'); if (b) selectTerm(+b.dataset.t); });
-const fitTerm = debounce(() => { const t = terms.get(activeTerm); if (t && !t.el.hidden && t.el.offsetHeight) { try { t.fit.fit(); } catch {} } }, 40);
+const fitTerm = debounce(() => { const tm = terms.get(activeTerm); if (tm && !tm.el.hidden && tm.el.offsetHeight) { try { tm.fit.fit(); } catch {} } }, 40);
 new ResizeObserver(fitTerm).observe($('#terms'));
 $('#tNew').addEventListener('click', () => newTerminal());
 $('#tKill').addEventListener('click', () => killTerm(activeTerm));
-$('#tNewMenu').addEventListener('click', (e) => showMenu(Object.entries(SHELL_NAME).filter(([k]) => WIN || k === 'bash').map(([k, n]) => ({ t: n, run: () => newTerminal(k) })), e.currentTarget, 'down'));
-const ensureTerm = async () => terms.get(activeTerm) || newTerminal();
+$('#tNewMenu').addEventListener('click', (e) => showMenu(shellItems(), e.currentTarget));
+const shellItems = () => Object.entries(SHELL_NAME).filter(([k]) => WIN || k === 'bash').map(([k, n]) => ({ t: n, run: () => newTerminal(k) }));
+const ensureTerm = async () => { showPanel(); return terms.get(activeTerm) || newTerminal(); };
 
-/* ---------- Executar ---------- */
+/* ================= Executar ================= */
+const isDjango = () => P && (P.config?.linguagens?.includes('django') || P.files.some((f) => f.p === 'manage.py'));
+const venvPy = () => (P?.venv ? (WIN ? '.venv\\Scripts\\python.exe' : '.venv/bin/python') : 'python');
+async function openSite(page) {
+  try {
+    const port = await nex.startServer(P.root, SET.port);
+    const url = `http://127.0.0.1:${port}/${page.split('/').map(encodeURIComponent).join('/')}`;
+    await nex.openUrl(url, SET.browser);
+    const tm = await ensureTerm();
+    tm.xt.write(`\r\n\x1b[36m● ${t('term.site', { u: url })}\x1b[0m \x1b[90m${t('term.reload')}\x1b[0m\r\n`);
+    toast(t('t.opening', { u: url }), 'info');
+  } catch (err) { toast(t('t.siteFail', { e: errMsg(err) }), 'err'); }
+}
 async function run() {
-  if (!P) { toast('Abra ou crie um projeto primeiro.', 'info'); return; }
-  const t = tabs.find((x) => x.id === activeId);
-  const rel = t?.kind === 'file' ? t.p : null;
-  const ext = rel ? extOf(rel) : '';
+  if (!P) { toast(t('t.noProject'), 'info'); return; }
+  const tb = activeTab(); const rel = tb?.kind === 'file' ? tb.p : null; const ext = rel ? extOf(rel) : '';
   if (SET.saveBeforeRun) await saveAll();
-  const hasIndex = P.files.some((f) => f.p === 'index.html');
-  const web = !rel || ['html', 'htm', 'css'].includes(ext) || (ext === 'js' && hasIndex && !rel.startsWith('src/'));
-  if (web) {
-    const page = rel && /\.html?$/.test(rel) ? rel : hasIndex ? 'index.html' : null;
-    if (!page) { toast(rel ? `Ainda não sei executar arquivos .${ext}` : 'Abra um arquivo para executar.', 'info'); return; }
-    try {
-      const port = await nex.startServer(P.root, SET.port);
-      const url = `http://127.0.0.1:${port}/${page.split('/').map(encodeURIComponent).join('/')}`;
-      await nex.openUrl(url, SET.browser);
-      const tt = await ensureTerm(); showPanel();
-      tt.xt.write(`\r\n\x1b[36m● Site rodando em ${url}\x1b[0m \x1b[90m(o navegador recarrega quando você salva)\x1b[0m\r\n`);
-      toast('Abrindo no navegador: ' + url, 'info');
-    } catch (err) { toast('Não consegui abrir o site: ' + err.message, 'err'); }
+  if (isDjango() && (!rel || ['py', 'html', 'css', 'js'].includes(ext))) {
+    const tm = await ensureTerm();
+    const cmd = `${WIN && tm.name === 'powershell' ? '& ' : ''}${venvPy()} manage.py runserver`;
+    if (tm.mode === 'pipe') tm.xt.write(cmd + '\r\n');
+    nex.term.write(tm.id, cmd + '\r');
+    setTimeout(() => nex.openUrl('http://127.0.0.1:8000/', SET.browser).catch(() => {}), 3000);
+    toast(t('t.opening', { u: 'http://127.0.0.1:8000/' }), 'info');
     return;
   }
-  const fn = RUN[ext];
-  if (!fn) { toast(`Ainda não sei executar arquivos .${ext}`, 'info'); return; }
-  const tt = await ensureTerm(); showPanel();
+  const hasIndex = P.files.some((f) => f.p === 'index.html');
+  if (!rel || ['html', 'htm', 'css'].includes(ext) || (ext === 'js' && hasIndex && !rel.startsWith('src/'))) {
+    const page = rel && /\.html?$/.test(rel) ? rel : hasIndex ? 'index.html' : null;
+    if (!page) { toast(rel ? t('t.cantRun', { e: ext }) : t('t.openFile'), 'info'); return; }
+    return openSite(page);
+  }
+  const fn = RUN[ext]; if (!fn) { toast(t('t.cantRun', { e: ext }), 'info'); return; }
+  const tm = await ensureTerm();
   const f = WIN ? rel.replace(/\//g, '\\') : rel;
-  const cmd = fn(f, tt.name === 'powershell' ? ';' : '&&', tt.name);
-  if (SET.clearOnRun) tt.xt.clear();
-  if (tt.mode === 'pipe') tt.xt.write(cmd + '\r\n');
-  nex.term.write(tt.id, cmd + '\r');
-  tt.xt.focus();
+  const cmd = fn(f, tm.name === 'powershell' ? ';' : '&&', tm.name);
+  if (SET.clearOnRun) tm.xt.clear();
+  if (tm.mode === 'pipe') tm.xt.write(cmd + '\r\n');
+  nex.term.write(tm.id, cmd + '\r'); tm.xt.focus();
 }
 const stop = () => { if (activeTerm != null) nex.term.write(activeTerm, '\x03'); };
 $('#bRun').addEventListener('click', run); $('#bRun2').addEventListener('click', run); $('#bStop').addEventListener('click', stop);
-
-/* ---------- Barra lateral: explorador, pesquisa, extensões ---------- */
-function showSide(v) {
-  document.body.classList.remove('noside');
-  $$('.act [data-v]').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-  $('#vFiles').hidden = $('#tree').hidden = v !== 'files';
-  $('#vSearch').hidden = $('#sRes').hidden = v !== 'search';
-  $('#extList').hidden = v !== 'ext';
-  if (v === 'search') setTimeout(() => $('#sIn').focus(), 20);
+async function runCustom(c) {
+  if (!c.cmd) return;
+  const tb = activeTab();
+  const vars = { file: tb?.p && P ? absOf(tb.p) : '', fileName: tb?.p ? baseName(tb.p) : '', fileDir: tb?.p && P ? absOf(parentOf(tb.p)) : P?.root || '', project: P?.root || '' };
+  const cmd = c.cmd.replace(/\$\{(\w+)\}/g, (m, k) => vars[k] ?? m);
+  const tm = await ensureTerm(); if (tm.mode === 'pipe') tm.xt.write(cmd + '\r\n'); nex.term.write(tm.id, cmd + '\r'); tm.xt.focus();
 }
+
+/* ================= Barra lateral ================= */
+let searchScope = '';
+function showSide(v) {
+  sideView = v; document.body.classList.remove('noside');
+  $$('.act [data-v]').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+  $('#vFiles').hidden = v !== 'files'; $('#vSearch').hidden = v !== 'search'; $('#vExt').hidden = v !== 'ext';
+  if (v === 'search') setTimeout(() => $('#sIn').focus(), 20);
+  saveProjectState();
+}
+function findIn(dir) { searchScope = dir; showSide('search'); $('#sIn').placeholder = t('srch.ph') + (dir ? ` — ${dir}/` : ''); doSearch(); }
 $$('.act [data-v]').forEach((b) => b.addEventListener('click', () => { if (b.classList.contains('on') && !document.body.classList.contains('noside')) toggleSide(); else showSide(b.dataset.v); }));
-$('#sIn').addEventListener('input', debounce(async () => {
-  const q = $('#sIn').value.trim(); const box = $('#sRes');
-  if (!P) { box.innerHTML = '<div class="empty-side">Abra um projeto para pesquisar.</div>'; return; }
+const doSearch = debounce(async () => {
+  const q = $('#sIn').value.trim(), box = $('#sRes');
+  if (!P) { box.innerHTML = `<div class="empty-side">${esc(t('ex.openProjectFirst'))}</div>`; return; }
   if (q.length < 2) { box.innerHTML = ''; return; }
-  const res = await nex.searchText(P.root, q);
-  box.innerHTML = res.length ? res.map((r) => `<button class="row" style="height:auto;padding:4px 12px;display:block" data-sp="${esc(r.p)}" data-sl="${r.line}"><span style="display:block;color:var(--acc2);font-size:12px">${esc(r.p)}:${r.line}</span><span style="display:block;color:var(--mute);font-family:var(--code);font-size:12px;white-space:pre;overflow:hidden;text-overflow:ellipsis">${esc(r.text)}</span></button>`).join('') : '<div class="empty-side">Nada encontrado.</div>';
-}, 250));
-$('#sRes').addEventListener('click', (e) => { const b = e.target.closest('[data-sp]'); if (b) openFile(b.dataset.sp, true, +b.dataset.sl); });
+  const res = (await nex.searchText(P.root, q)).filter((r) => !searchScope || r.p.startsWith(searchScope + '/'));
+  box.innerHTML = res.length ? res.map((r) => `<button class="row" style="height:auto;padding:4px 12px;display:block" data-sp="${esc(r.p)}" data-sl="${r.line}"><span style="display:flex;gap:6px;align-items:center;color:var(--acc2);font-size:12px">${fileIcon(r.p)}${esc(r.p)}:${r.line}</span><span style="display:block;color:var(--mute);font-family:var(--code);font-size:12px;white-space:pre;overflow:hidden;text-overflow:ellipsis">${esc(r.text)}</span></button>`).join('') : `<div class="empty-side">${esc(t('srch.none'))}</div>`;
+}, 250);
+$('#sIn').addEventListener('input', doSearch);
+$('#sRes').addEventListener('click', (e) => { const b = e.target.closest('[data-sp]'); if (b) openPath(b.dataset.sp, true, +b.dataset.sl); });
 function renderExtList() {
   const inst = new Set(P?.config?.extensoes || []);
-  $('#extList').innerHTML = `<div class="sh"><span>EXTENSÕES</span><span style="padding-right:10px">${P ? inst.size + ' neste projeto' : ''}</span></div>` + EXTS.map((e) => `<div class="xrow"><div class="xic" style="background:${e.c}">${esc(e.n[0])}</div><div><b>${esc(e.n)}</b><small>${esc(e.d)}</small></div><button class="xb${inst.has(e.id) ? ' in' : ''}" data-x="${e.id}">${inst.has(e.id) ? 'Remover' : 'Instalar'}</button></div>`).join('');
+  $('#extList').innerHTML = `<div class="sh"><span>${esc(t('ext.title'))}</span><span style="padding-right:10px">${P ? esc(t('ext.inProject', { n: inst.size })) : ''}</span></div>` + EXTS.map((e) => `<div class="xrow"><div class="xic" style="background:${e.c}">${esc(e.n[0])}</div><div><b>${esc(e.n)}</b><small>${esc(e.d)}</small></div><button class="xb${inst.has(e.id) ? ' in' : ''}" data-x="${e.id}">${esc(t(inst.has(e.id) ? 'ext.remove' : 'ext.install'))}</button></div>`).join('');
 }
 $('#extList').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-x]'); if (!b) return;
-  if (!P) { toast('Abra um projeto para instalar extensões nele.', 'info'); return; }
+  if (!P) { toast(t('ex.openProjectFirst'), 'info'); return; }
   P.config = P.config || { nome: P.name, linguagens: [], extensoes: [] };
-  const set = new Set(P.config.extensoes || []); const id = b.dataset.x;
-  set.has(id) ? set.delete(id) : set.add(id);
-  P.config.extensoes = [...set];
+  const s = new Set(P.config.extensoes || []); const id = b.dataset.x;
+  s.has(id) ? s.delete(id) : s.add(id); P.config.extensoes = [...s];
   await nex.write(P.root, '.nexcode/projeto.json', JSON.stringify(P.config, null, 2) + '\n');
-  toast(`${X[id].n} ${set.has(id) ? 'instalada' : 'removida'} neste projeto`, 'ok');
-  renderExtList();
+  toast(t(s.has(id) ? 'ext.installed' : 'ext.removed', { n: X[id].n }), 'ok'); renderExtList();
 });
 
-/* ---------- Menus ---------- */
-const menu = $('#menu');
-function showMenu(items, anchor, dir = 'up') {
-  menu.innerHTML = items.map((it, i) => (it === '-' ? '<hr>' : `<button data-i="${i}" role="menuitem">${esc(it.t)}${it.k ? `<kbd>${esc(it.k)}</kbd>` : ''}</button>`)).join('');
+/* ================= Menus ================= */
+const menu = $('#menu'); let menuOwner = null;
+function showMenu(items, at, owner = null) {
+  menuOwner = owner;
+  menu.innerHTML = items.map((it, i) => (it === '-' ? '<hr>' : it.head ? `<div class="sub">${esc(it.head)}</div>` : `<button data-i="${i}" role="menuitem" class="${it.dis ? 'dis' : ''}"><span class="lbl">${it.check !== undefined ? `<span class="chk">${it.check ? '✓' : ''}</span>` : ''}${esc(it.t)}</span>${it.k ? `<kbd>${esc(it.k)}</kbd>` : ''}</button>`)).join('');
   menu.hidden = false;
-  const r = anchor.getBoundingClientRect();
-  if (dir === 'up') { menu.style.left = r.right + 6 + 'px'; menu.style.top = ''; menu.style.bottom = innerHeight - r.bottom + 'px'; }
-  else { menu.style.bottom = ''; menu.style.top = r.bottom + 4 + 'px'; menu.style.left = Math.min(r.left, innerWidth - 260) + 'px'; }
-  menu.onclick = (e) => { const b = e.target.closest('[data-i]'); if (!b) return; menu.hidden = true; items[+b.dataset.i].run(); };
-  menu.querySelector('button')?.focus();
+  const r = at.getBoundingClientRect ? at.getBoundingClientRect() : { left: at.x, right: at.x, top: at.y, bottom: at.y };
+  const mw = menu.offsetWidth, mh = menu.offsetHeight;
+  let x = r.left, y = r.bottom + 2;
+  if (at.id === 'aGear') { x = r.right + 6; y = r.bottom - mh; }
+  menu.style.left = Math.max(4, Math.min(x, innerWidth - mw - 4)) + 'px';
+  menu.style.top = Math.max(4, Math.min(y, innerHeight - mh - 4)) + 'px';
+  menu.onclick = (e) => { const b = e.target.closest('[data-i]'); if (!b) return; closeMenu(); items[+b.dataset.i].run(); };
+  if (!owner) menu.querySelector('button')?.focus();
 }
-document.addEventListener('mousedown', (e) => { if (!menu.hidden && !menu.contains(e.target)) menu.hidden = true; });
-menu.addEventListener('keydown', (e) => { const items = $$('#menu button'); const i = items.indexOf(document.activeElement); if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length].focus(); } if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); } });
-$('#aGear').addEventListener('click', (e) => showMenu([
-  { t: 'Paleta de comandos…', k: 'Ctrl+Shift+P', run: () => openPal('>') },
-  '-',
-  { t: 'Configurações', k: 'Ctrl+,', run: () => openSpecial('settings') },
-  { t: 'Sugestões e correção', run: () => openSpecial('settings', 'smart') },
-  { t: 'Tema de cores', run: () => openPal('>Tema') },
-  { t: 'Terminal', run: () => openSpecial('settings', 'terminal') },
-  { t: 'Atalhos de teclado', run: () => openSpecial('settings', 'keys') },
-  { t: 'Extensões', k: 'Ctrl+Shift+X', run: () => showSide('ext') },
-  '-',
-  { t: 'Bem-vindo e novidades', run: () => openSpecial('welcome') },
-  { t: 'Sobre o NEXCODE', run: () => openSpecial('settings', 'about') }
-], e.currentTarget, 'up'));
+function closeMenu() { menu.hidden = true; $$('.mbar>button').forEach((b) => b.classList.remove('open')); menuOwner = null; }
+document.addEventListener('mousedown', (e) => { if (!menu.hidden && !menu.contains(e.target) && !e.target.closest('.mbar')) closeMenu(); });
+menu.addEventListener('keydown', (e) => {
+  const items = $$('#menu button:not(.dis)'); const i = items.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length]?.focus(); }
+  if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
+  if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && menuOwner != null) { e.preventDefault(); openTopMenu((menuOwner + (e.key === 'ArrowRight' ? 1 : -1) + MENUS.length) % MENUS.length, true); }
+});
+$('#aGear').addEventListener('click', (e) => showMenu([cmdItem('view.palette'), '-', cmdItem('pref.settings'), cmdItem('pref.theme'), cmdItem('pref.language'), cmdItem('pref.keys'), cmdItem('pref.custom'), cmdItem('view.extensions'), '-', cmdItem('help.welcome'), cmdItem('help.about')], e.currentTarget));
 
-/* ---------- Pesquisa do topo (como no VS Code) ---------- */
+/* ================= Comandos e atalhos ================= */
+const ed_ = (action) => () => { ed.focus(); ed.trigger('nexcode', action, {}); };
+const role = (r, action) => () => { if (edFocused || (!document.activeElement || document.activeElement === document.body)) { ed.focus(); if (action) ed.trigger('nexcode', action, {}); else nex.editRole(r); } else nex.editRole(r); };
+const CMDS = [
+  { id: 'file.newFile', t: 'cmd.newFile', k: 'Ctrl+N', run: () => startNew(false) },
+  { id: 'file.newFolder', t: 'cmd.newFolder', run: () => startNew(true) },
+  { id: 'project.new', t: 'cmd.newProject', k: 'Ctrl+Alt+N', run: () => openDlg() },
+  { id: 'file.openFolder', t: 'cmd.openFolder', k: 'Ctrl+O', run: () => openFolder() },
+  { id: 'file.save', t: 'cmd.save', k: 'Ctrl+S', run: () => saveActive() },
+  { id: 'file.saveAll', t: 'cmd.saveAll', k: 'Ctrl+Alt+S', run: () => saveAll() },
+  { id: 'file.autoSave', t: 'cmd.autoSave', check: () => SET.autosave, run: () => setSetting('autosave', !SET.autosave) },
+  { id: 'file.closeTab', t: 'cmd.closeTab', k: 'Ctrl+W', run: () => closeTab(activeId) },
+  { id: 'file.closeAll', t: 'cmd.closeAll', run: async () => { for (const x of [...tabs]) await closeTab(x.id); } },
+  { id: 'file.closeFolder', t: 'cmd.closeFolder', run: () => closeFolder() },
+  { id: 'app.quit', t: 'cmd.quit', run: () => nex.win.quit() },
+  { id: 'edit.undo', t: 'cmd.undo', nk: 'Ctrl+Z', run: role('undo', 'undo') },
+  { id: 'edit.redo', t: 'cmd.redo', nk: 'Ctrl+Y', run: role('redo', 'redo') },
+  { id: 'edit.cut', t: 'cmd.cut', nk: 'Ctrl+X', run: role('cut') },
+  { id: 'edit.copy', t: 'cmd.copy', nk: 'Ctrl+C', run: role('copy') },
+  { id: 'edit.paste', t: 'cmd.paste', nk: 'Ctrl+V', run: role('paste') },
+  { id: 'edit.find', t: 'cmd.find', nk: 'Ctrl+F', run: ed_('actions.find') },
+  { id: 'edit.replace', t: 'cmd.replace', nk: 'Ctrl+H', run: ed_('editor.action.startFindReplaceAction') },
+  { id: 'edit.findInFiles', t: 'cmd.findInFiles', k: 'Ctrl+Shift+F', run: () => findIn('') },
+  { id: 'edit.lineComment', t: 'cmd.lineComment', nk: 'Ctrl+/', run: ed_('editor.action.commentLine') },
+  { id: 'edit.blockComment', t: 'cmd.blockComment', nk: 'Shift+Alt+A', run: ed_('editor.action.blockComment') },
+  { id: 'edit.format', t: 'cmd.format', nk: 'Shift+Alt+F', run: ed_('editor.action.formatDocument') },
+  { id: 'sel.all', t: 'cmd.selectAll', nk: 'Ctrl+A', run: role('selectAll', 'editor.action.selectAll') },
+  { id: 'sel.expand', t: 'cmd.expandSel', nk: 'Shift+Alt+Right', run: ed_('editor.action.smartSelect.expand') },
+  { id: 'sel.shrink', t: 'cmd.shrinkSel', nk: 'Shift+Alt+Left', run: ed_('editor.action.smartSelect.shrink') },
+  { id: 'sel.copyLineUp', t: 'cmd.copyLineUp', nk: 'Shift+Alt+Up', run: ed_('editor.action.copyLinesUpAction') },
+  { id: 'sel.copyLineDown', t: 'cmd.copyLineDown', nk: 'Shift+Alt+Down', run: ed_('editor.action.copyLinesDownAction') },
+  { id: 'sel.moveLineUp', t: 'cmd.moveLineUp', nk: 'Alt+Up', run: ed_('editor.action.moveLinesUpAction') },
+  { id: 'sel.moveLineDown', t: 'cmd.moveLineDown', nk: 'Alt+Down', run: ed_('editor.action.moveLinesDownAction') },
+  { id: 'sel.cursorAbove', t: 'cmd.cursorAbove', nk: 'Ctrl+Alt+Up', run: ed_('editor.action.insertCursorAbove') },
+  { id: 'sel.cursorBelow', t: 'cmd.cursorBelow', nk: 'Ctrl+Alt+Down', run: ed_('editor.action.insertCursorBelow') },
+  { id: 'sel.nextMatch', t: 'cmd.nextMatch', nk: 'Ctrl+D', run: ed_('editor.action.addSelectionToNextFindMatch') },
+  { id: 'sel.allMatches', t: 'cmd.allMatches', nk: 'Ctrl+Shift+L', run: ed_('editor.action.selectHighlights') },
+  { id: 'view.palette', t: 'cmd.palette', k: 'Ctrl+Shift+P', run: () => openPal('>') },
+  { id: 'view.explorer', t: 'cmd.explorer', k: 'Ctrl+Shift+E', run: () => showSide('files') },
+  { id: 'view.search', t: 'cmd.search', run: () => findIn('') },
+  { id: 'view.extensions', t: 'cmd.extensions', k: 'Ctrl+Shift+X', run: () => showSide('ext') },
+  { id: 'view.toggleSide', t: 'cmd.toggleSide', k: 'Ctrl+B', run: toggleSide },
+  { id: 'view.togglePanel', t: 'cmd.togglePanel', k: 'Ctrl+J', run: togglePanel },
+  { id: 'view.minimap', t: 'cmd.minimap', check: () => SET.minimap, run: () => setSetting('minimap', !SET.minimap) },
+  { id: 'view.wrap', t: 'cmd.wrap', k: 'Alt+Z', check: () => SET.wrap, run: () => setSetting('wrap', !SET.wrap) },
+  { id: 'view.zoomIn', t: 'cmd.zoomIn', k: 'Ctrl+=', run: () => nex.win.zoom(0.5) },
+  { id: 'view.zoomOut', t: 'cmd.zoomOut', k: 'Ctrl+-', run: () => nex.win.zoom(-0.5) },
+  { id: 'view.zoomReset', t: 'cmd.zoomReset', k: 'Ctrl+0', run: () => nex.win.zoom(0) },
+  { id: 'view.fullscreen', t: 'cmd.fullscreen', k: 'F11', run: () => nex.win.fullscreen() },
+  { id: 'go.file', t: 'cmd.goFile', k: 'Ctrl+P', run: () => openPal('') },
+  { id: 'go.line', t: 'cmd.goLine', k: 'Ctrl+G', run: () => openPal(':') },
+  { id: 'go.symbol', t: 'cmd.goSymbol', k: 'Ctrl+Shift+O', run: () => openPal('@') },
+  { id: 'go.def', t: 'cmd.goDef', nk: 'F12', run: ed_('editor.action.revealDefinition') },
+  { id: 'go.nextTab', t: 'cmd.nextTab', k: 'Ctrl+Tab', run: () => cycleTab(1) },
+  { id: 'go.prevTab', t: 'cmd.prevTab', k: 'Ctrl+Shift+Tab', run: () => cycleTab(-1) },
+  { id: 'run.run', t: 'cmd.run', k: 'F5', run: () => run() },
+  { id: 'run.stop', t: 'cmd.stop', k: 'Shift+F5', run: stop },
+  { id: 'run.browser', t: 'cmd.openBrowser', run: () => { if (!P) return toast(t('t.noProject'), 'info'); const tb = activeTab(); const page = tb?.p && /\.html?$/.test(tb.p) ? tb.p : 'index.html'; openSite(page); } },
+  { id: 'term.new', t: 'cmd.newTerm', k: "Ctrl+Shift+'", run: () => newTerminal() },
+  { id: 'term.runFile', t: 'cmd.runFileTerm', run: () => run() },
+  { id: 'term.clear', t: 'cmd.clearTerm', run: () => terms.get(activeTerm)?.xt.clear() },
+  { id: 'term.kill', t: 'cmd.killTerm', run: () => killTerm(activeTerm) },
+  { id: 'term.toggle', t: 'cmd.togglePanel', k: "Ctrl+'", run: togglePanel },
+  { id: 'pref.settings', t: 'cmd.settings', k: 'Ctrl+,', run: () => openSpecial('settings') },
+  { id: 'pref.theme', t: 'cmd.theme', run: () => openPal('>' + t('cmd.themeOf', { n: '' }).trim()) },
+  { id: 'pref.language', t: 'cmd.language', run: () => openPal('>' + t('cmd.languageOf', { n: '' }).trim()) },
+  { id: 'pref.keys', t: 'cmd.keys', run: () => openSpecial('settings', 'keys') },
+  { id: 'pref.custom', t: 'cmd.customCmds', run: () => openSpecial('settings', 'custom') },
+  { id: 'help.welcome', t: 'cmd.welcome', run: () => openSpecial('welcome') },
+  { id: 'help.about', t: 'cmd.about', run: () => openSpecial('settings', 'about') },
+  { id: 'help.repo', t: 'cmd.repo', run: () => nex.openWeb('https://github.com/RaySousa99/NEXCODE') },
+  { id: 'help.devtools', t: 'cmd.devtools', k: 'Ctrl+Shift+I', run: () => nex.win.devtools() },
+  { id: 'help.reload', t: 'cmd.reload', k: 'Ctrl+R', run: () => location.reload() },
+  { id: 'help.reveal', t: 'cmd.revealProject', run: () => P && nex.showInFolder(P.root, '') }
+];
+const CMD = Object.fromEntries(CMDS.map((c) => [c.id, c]));
+const customCmds = () => (SET.custom || []).filter((c) => c.name && c.cmd).map((c) => ({ id: 'custom.' + c.id, label: t('cmd.custom') + ': ' + c.name, k: c.key || '', run: () => runCustom(c), custom: c }));
+const keyFor = (id) => { const c = CMD[id]; if (!c) return customCmds().find((x) => x.id === id)?.k || ''; return SET.keys[id] !== undefined ? SET.keys[id] : c.k || c.nk || ''; };
+let KEYMAP = new Map();
+function buildKeymap() {
+  KEYMAP = new Map();
+  for (const c of CMDS) { const k = SET.keys[c.id] !== undefined ? SET.keys[c.id] : c.k; if (k) KEYMAP.set(k, c.id); }
+  for (const c of customCmds()) if (c.k) KEYMAP.set(c.k, c.id);
+}
+const cmdLabel = (c) => (c.label ? c.label : t(c.t));
+const cmdItem = (id) => { const c = CMD[id]; return { t: cmdLabel(c), k: keyFor(id), run: c.run, check: c.check ? c.check() : undefined }; };
+function runCmd(id) { const c = CMD[id] || customCmds().find((x) => x.id === id); c?.run(); }
+const CODE_KEY = { Backquote: "'", Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: '~', Comma: ',', Period: '.', Slash: '/', IntlBackslash: '\\', IntlRo: '/', Space: 'Space', Enter: 'Enter', Escape: 'Escape', Tab: 'Tab', Backspace: 'Backspace', Delete: 'Delete', Insert: 'Insert', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', NumpadAdd: '=', NumpadSubtract: '-', NumpadDivide: '/', NumpadMultiply: '*', NumpadEnter: 'Enter' };
+function keyOf(e) {
+  const c = e.code;
+  if (/^(Control|Shift|Alt|Meta)(Left|Right)$/.test(c)) return '';
+  let k = /^Key[A-Z]$/.test(c) ? c.slice(3) : /^Digit\d$/.test(c) ? c.slice(5) : /^Numpad\d$/.test(c) ? c.slice(6) : /^F\d+$/.test(c) ? c : CODE_KEY[c] || (e.key.length === 1 ? e.key.toUpperCase() : e.key);
+  return [(e.ctrlKey || e.metaKey) && 'Ctrl', e.shiftKey && 'Shift', e.altKey && 'Alt', k].filter(Boolean).join('+');
+}
+function cycleTab(d) { if (!tabs.length) return; const i = tabs.findIndex((x) => x.id === activeId); activate(tabs[(i + d + tabs.length) % tabs.length].id, true); }
+let recording = null;
+document.addEventListener('keydown', (e) => {
+  if (recording) return;
+  if (e.key === 'Escape') {
+    if (!menu.hidden) { e.preventDefault(); closeMenu(); return; }
+    if (!pal.hidden) { e.preventDefault(); closePal(); return; }
+    if (!$('#dlg').hidden) { e.preventDefault(); closeDlg(); return; }
+    return;
+  }
+  if (!$('#ask').hidden || !$('#dlg').hidden && !/^(F5)$/.test(e.key)) return;
+  const combo = keyOf(e); if (!combo) return;
+  const id = KEYMAP.get(combo); if (!id) return;
+  if (e.target.closest?.('#exIn')) return;
+  e.preventDefault(); e.stopPropagation(); runCmd(id);
+}, true);
+window.addEventListener('beforeunload', () => { for (const [, d] of docs) if (d.dirty) nex.write(P.root, d.rel, d.model.getValue()); saveProjectState(true); });
+
+/* ---------- Barra de menus (Arquivo, Editar…) ---------- */
+const MENUS = [
+  ['menu.file', () => [cmdItem('file.newFile'), cmdItem('file.newFolder'), cmdItem('project.new'), '-', cmdItem('file.openFolder'), ...(recent.length ? [{ head: t('cmd.openRecent') }, ...recent.slice(0, 6).map((r) => ({ t: r.split(/[\\/]/).pop() + '  —  ' + r, run: () => openProject(r) }))] : []), '-', cmdItem('file.save'), cmdItem('file.saveAll'), cmdItem('file.autoSave'), '-', cmdItem('pref.settings'), cmdItem('pref.theme'), cmdItem('pref.language'), cmdItem('pref.keys'), '-', cmdItem('file.closeTab'), cmdItem('file.closeAll'), { ...cmdItem('file.closeFolder'), dis: !P }, '-', cmdItem('app.quit')]],
+  ['menu.edit', () => ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', '-', 'edit.find', 'edit.replace', '-', 'edit.findInFiles', '-', 'edit.lineComment', 'edit.blockComment', 'edit.format'].map((x) => (x === '-' ? x : cmdItem(x)))],
+  ['menu.selection', () => ['sel.all', 'sel.expand', 'sel.shrink', '-', 'sel.copyLineUp', 'sel.copyLineDown', 'sel.moveLineUp', 'sel.moveLineDown', '-', 'sel.cursorAbove', 'sel.cursorBelow', 'sel.nextMatch', 'sel.allMatches'].map((x) => (x === '-' ? x : cmdItem(x)))],
+  ['menu.view', () => ['view.palette', '-', 'view.explorer', 'view.search', 'view.extensions', '-', 'view.toggleSide', 'view.togglePanel', 'view.minimap', 'view.wrap', '-', 'view.zoomIn', 'view.zoomOut', 'view.zoomReset', 'view.fullscreen'].map((x) => (x === '-' ? x : cmdItem(x)))],
+  ['menu.go', () => ['go.file', 'go.line', 'go.symbol', 'go.def', '-', 'go.nextTab', 'go.prevTab'].map((x) => (x === '-' ? x : cmdItem(x)))],
+  ['menu.run', () => ['run.run', 'run.stop', '-', 'run.browser'].map((x) => (x === '-' ? x : cmdItem(x)))],
+  ['menu.terminal', () => [cmdItem('term.new'), ...shellItems().map((s) => ({ ...s, t: t('cmd.newTermOf', { n: s.t }) })), '-', cmdItem('term.runFile'), cmdItem('term.clear'), cmdItem('term.kill'), '-', { head: t('cmd.customCmds') }, ...customCmds().map((c) => ({ t: c.custom.name, k: c.k, run: c.run })), cmdItem('pref.custom')]],
+  ['menu.help', () => ['help.welcome', 'pref.keys', '-', 'help.repo', 'help.reveal', '-', 'help.devtools', 'help.reload', '-', 'help.about'].map((x) => (x === '-' ? x : cmdItem(x)))]
+];
+function buildMenus() { $('#mbar').innerHTML = MENUS.map(([k], i) => `<button data-m="${i}" role="menuitem" aria-haspopup="true">${esc(t(k))}</button>`).join(''); }
+function openTopMenu(i, focus) {
+  const btn = $(`.mbar>button[data-m="${i}"]`); if (!btn) return;
+  $$('.mbar>button').forEach((b) => b.classList.toggle('open', b === btn));
+  showMenu(MENUS[i][1](), btn, i);
+  if (focus) menu.querySelector('button')?.focus();
+}
+$('#mbar').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (!b) return; if (menuOwner === +b.dataset.m) closeMenu(); else openTopMenu(+b.dataset.m, true); });
+$('#mbar').addEventListener('mouseover', (e) => { const b = e.target.closest('[data-m]'); if (b && menuOwner != null && menuOwner !== +b.dataset.m) openTopMenu(+b.dataset.m); });
+
+/* ================= Pesquisa do topo ================= */
 const ccIn = $('#ccIn'), pal = $('#pal');
 let palItems = [], palSel = 0, palTimer = 0;
-const COMMANDS = () => [
-  { t: 'Novo projeto', k: 'Ctrl+Alt+N', run: openDlg }, { t: 'Abrir pasta', k: 'Ctrl+O', run: openFolder },
-  { t: 'Salvar', k: 'Ctrl+S', run: saveActive }, { t: 'Salvar tudo', k: 'Ctrl+Shift+S', run: saveAll },
-  { t: 'Executar', k: 'F5', run }, { t: 'Parar execução', k: 'Shift+F5', run: stop },
-  { t: 'Terminal: novo terminal', k: "Ctrl+Shift+'", run: () => newTerminal() }, { t: 'Terminal: mostrar/ocultar', k: 'Ctrl+J', run: togglePanel },
-  ...Object.entries(SHELL_NAME).map(([k, n]) => ({ t: 'Terminal: novo ' + n, run: () => newTerminal(k) })),
-  { t: 'Mostrar/ocultar barra lateral', k: 'Ctrl+B', run: toggleSide }, { t: 'Pesquisar no projeto', k: 'Ctrl+Shift+F', run: () => showSide('search') },
-  { t: 'Extensões', k: 'Ctrl+Shift+X', run: () => showSide('ext') }, { t: 'Configurações', k: 'Ctrl+,', run: () => openSpecial('settings') },
-  { t: 'Bem-vindo e novidades', run: () => openSpecial('welcome') }, { t: 'Atalhos de teclado', run: () => openSpecial('settings', 'keys') },
-  { t: 'Ir para linha', k: 'Ctrl+G', run: () => openPal(':') }, { t: 'Ir para símbolo no arquivo', k: 'Ctrl+Shift+O', run: () => openPal('@') },
-  { t: 'Formatar documento', k: 'Shift+Alt+F', run: () => ed.getAction('editor.action.formatDocument')?.run() },
-  { t: 'Fechar aba', k: 'Ctrl+W', run: () => closeTab(activeId) }, { t: 'Fechar todas as abas', run: async () => { for (const t of [...tabs]) await closeTab(t.id); } },
-  { t: 'Abrir a pasta do projeto no Windows', run: () => P && nex.reveal(P.root) },
-  { t: 'Recarregar a janela', run: () => location.reload() },
-  ...THEMES.map((t) => ({ t: 'Tema de cores: ' + t.n, run: () => { applyTheme(t.id); saveSettings(); } }))
+const allCommands = () => [
+  ...CMDS.map((c) => ({ t: t(c.t), k: keyFor(c.id), run: c.run })),
+  ...customCmds().map((c) => ({ t: c.label, k: c.k, run: c.run })),
+  ...Object.entries(SHELL_NAME).filter(([k]) => WIN || k === 'bash').map(([k, n]) => ({ t: t('cmd.newTermOf', { n }), run: () => newTerminal(k) })),
+  ...THEMES.map((th) => ({ t: t('cmd.themeOf', { n: th.n }), run: () => setSetting('theme', th.id) })),
+  ...Object.entries(I18N.LANGS).map(([k, n]) => ({ t: t('cmd.languageOf', { n }), run: () => setSetting('lang', k) }))
 ];
 function fuzzy(q, s) {
   const a = norm(q), b = norm(s); let i = 0, score = 0, last = -2; const hits = [];
-  for (let j = 0; j < b.length && i < a.length; j++) if (b[j] === a[i]) { score += j === last + 1 ? 3 : 1; if (j === 0 || /[\/._ -]/.test(b[j - 1])) score += 2; hits.push(j); last = j; i++; }
+  for (let j = 0; j < b.length && i < a.length; j++) if (b[j] === a[i]) { score += j === last + 1 ? 3 : 1; if (j === 0 || /[\/._ :-]/.test(b[j - 1])) score += 2; hits.push(j); last = j; i++; }
   return i === a.length ? { score: score - b.length * 0.02, hits } : null;
 }
 const markHits = (s, hits) => [...s].map((c, i) => (hits.includes(i) ? `<mark>${esc(c)}</mark>` : esc(c))).join('');
@@ -498,142 +902,134 @@ function closePal() { pal.hidden = true; ccIn.value = ''; ccIn.blur(); }
 async function updatePal() {
   const v = ccIn.value; let mode = 'files', q = v;
   if (v.startsWith('>')) { mode = 'cmd'; q = v.slice(1).trim(); } else if (v.startsWith(':')) { mode = 'line'; q = v.slice(1).trim(); } else if (v.startsWith('@')) { mode = 'sym'; q = v.slice(1).trim(); } else if (v.startsWith('%')) { mode = 'text'; q = v.slice(1).trim(); } else if (v.startsWith('?')) mode = 'help';
-  $('#palH').innerHTML = { files: 'Arquivos do projeto · <b>&gt;</b> comandos · <b>:</b> linha · <b>@</b> símbolos · <b>%</b> texto · <b>?</b> ajuda', cmd: 'Comandos', line: 'Ir para a linha (ex: :25 ou :25:4)', sym: 'Símbolos do arquivo aberto (funções, classes, variáveis)', text: 'Texto em todos os arquivos do projeto', help: 'O que dá pra fazer aqui' }[mode];
+  $('#palH').innerHTML = t({ files: 'pal.files', cmd: 'pal.cmd', line: 'pal.line', sym: 'pal.sym', text: 'pal.text', help: 'pal.help' }[mode]);
   let items = [];
   if (mode === 'files') {
-    if (!P) items = [{ html: '<span class="d">Nenhuma pasta aberta.</span> Abrir pasta…', run: openFolder }];
+    if (!P) items = [{ html: `<span class="d">${esc(t('ex.noFolder'))}</span> ${esc(t('cmd.openFolder'))}`, run: openFolder }];
     else {
       const files = P.files.filter((f) => !f.dir);
-      const list = q ? files.map((f) => { const name = f.p.split('/').pop(); const m = fuzzy(q, name) || fuzzy(q, f.p); return m ? { f, name, m: fuzzy(q, name), s: m.score } : null; }).filter(Boolean).sort((a, b) => b.s - a.s).slice(0, 60)
-        : files.slice(0, 60).map((f) => ({ f, name: f.p.split('/').pop() }));
-      items = list.map(({ f, name, m }) => ({ html: `${icon(f.p)}<span>${m ? markHits(name, m.hits) : esc(name)}</span><span class="d">${esc(f.p.includes('/') ? f.p.slice(0, f.p.lastIndexOf('/')) : '')}</span>`, run: () => openFile(f.p, true, null, true) }));
+      const list = q ? files.map((f) => { const name = baseName(f.p); const m = fuzzy(q, name) || fuzzy(q, f.p); return m ? { f, name, m: fuzzy(q, name), s: m.score } : null; }).filter(Boolean).sort((a, b) => b.s - a.s).slice(0, 60) : files.slice(0, 60).map((f) => ({ f, name: baseName(f.p) }));
+      items = list.map(({ f, name, m }) => ({ html: `${fileIcon(f.p)}<span>${m ? markHits(name, m.hits) : esc(name)}</span><span class="d">${esc(parentOf(f.p))}</span>`, run: () => openPath(f.p, true, null, true) }));
     }
   } else if (mode === 'cmd') {
-    items = COMMANDS().map((c) => ({ c, m: q ? fuzzy(q, c.t) : { score: 0, hits: [] } })).filter((x) => x.m).sort((a, b) => b.m.score - a.m.score).map(({ c, m }) => ({ html: `<span>${markHits(c.t, m.hits)}</span>${c.k ? `<kbd>${esc(c.k)}</kbd>` : ''}`, run: c.run }));
+    items = allCommands().map((c) => ({ c, m: q ? fuzzy(q, c.t) : { score: 0, hits: [] } })).filter((x) => x.m).sort((a, b) => b.m.score - a.m.score).map(({ c, m }) => ({ html: `<span>${markHits(c.t, m.hits)}</span>${c.k ? `<kbd>${esc(c.k)}</kbd>` : ''}`, run: c.run }));
   } else if (mode === 'line') {
     const [ln, col] = q.split(':').map(Number); const model = ed.getModel();
-    items = !model ? [{ html: '<span class="d">Abra um arquivo primeiro.</span>', run: () => {} }] : ln ? [{ html: `Ir para a linha ${ln}${col ? ', coluna ' + col : ''} <span class="d">de ${model.getLineCount()}</span>`, run: () => { ed.setPosition({ lineNumber: ln, column: col || 1 }); ed.revealLineInCenter(ln); ed.focus(); } }] : [{ html: `<span class="d">Digite o número da linha (1 a ${model.getLineCount()})</span>`, run: () => {} }];
+    items = !model ? [{ html: `<span class="d">${esc(t('pal.noFile'))}</span>`, run: () => {} }] : ln ? [{ html: `${esc(t('pal.goLine', { l: ln }))}${col ? ':' + col : ''} <span class="d">${esc(t('pal.of', { n: model.getLineCount() }))}</span>`, run: () => { ed.setPosition({ lineNumber: ln, column: col || 1 }); ed.revealLineInCenter(ln); ed.focus(); } }] : [{ html: `<span class="d">${esc(t('pal.typeLine', { n: model.getLineCount() }))}</span>`, run: () => {} }];
   } else if (mode === 'sym') {
     const model = ed.getModel(); const syms = [];
-    if (model) model.getLinesContent().forEach((l, i) => { const m = l.match(/(?:function|def|class|fun|fn|func|interface|struct|const|let|var|val)\s+([A-Za-z_$][\w$]*)/) || l.match(/^\s*([.#]?[\w-][\w\s.#:>,-]*?)\s*\{\s*$/) || l.match(/\bid="([^"]+)"/); if (m) syms.push({ n: m[1].trim(), line: i + 1, k: (l.match(/function|def|class|fun|fn|func|interface|struct|const|let|var|val/) || ['seletor'])[0] }); });
-    items = syms.map((s) => ({ s, m: q ? fuzzy(q, s.n) : { hits: [] } })).filter((x) => x.m).map(({ s, m }) => ({ html: `<span>${markHits(s.n, m.hits)}</span><span class="d">${esc(s.k)}</span><kbd>${s.line}</kbd>`, run: () => { ed.setPosition({ lineNumber: s.line, column: 1 }); ed.revealLineInCenter(s.line); ed.focus(); } }));
-    if (!model) items = [{ html: '<span class="d">Abra um arquivo primeiro.</span>', run: () => {} }];
+    if (model) model.getLinesContent().forEach((l, i) => { const m = l.match(/(?:function|def|class|fun|fn|func|interface|struct|const|let|var|val)\s+([A-Za-z_$][\w$]*)/) || l.match(/^\s*([.#]?[\w-][\w\s.#:>,-]*?)\s*\{\s*$/) || l.match(/\bid="([^"]+)"/); if (m) syms.push({ n: m[1].trim(), line: i + 1, k: (l.match(/function|def|class|fun|fn|func|interface|struct|const|let|var|val/) || ['css'])[0] }); });
+    items = model ? syms.map((s) => ({ s, m: q ? fuzzy(q, s.n) : { hits: [] } })).filter((x) => x.m).map(({ s, m }) => ({ html: `${SYM_ICON}<span>${markHits(s.n, m.hits)}</span><span class="d">${esc(s.k)}</span><kbd>${s.line}</kbd>`, run: () => { ed.setPosition({ lineNumber: s.line, column: 1 }); ed.revealLineInCenter(s.line); ed.focus(); } })) : [{ html: `<span class="d">${esc(t('pal.noFile'))}</span>`, run: () => {} }];
   } else if (mode === 'text') {
     clearTimeout(palTimer);
-    if (!P || q.length < 2) items = [{ html: `<span class="d">${P ? 'Digite pelo menos 2 letras.' : 'Abra um projeto primeiro.'}</span>`, run: () => {} }];
-    else { palTimer = setTimeout(async () => { const res = await nex.searchText(P.root, q); if (ccIn.value.slice(1).trim() !== q) return; drawPal(res.map((r) => ({ html: `${icon(r.p)}<span>${esc(r.text)}</span><span class="d">${esc(r.p)}:${r.line}</span>`, run: () => openFile(r.p, true, r.line) }))); }, 200); items = [{ html: '<span class="d">Procurando…</span>', run: () => {} }]; }
+    if (!P || q.length < 2) items = [{ html: `<span class="d">${esc(P ? t('pal.min2') : t('ex.openProjectFirst'))}</span>`, run: () => {} }];
+    else { palTimer = setTimeout(async () => { const res = await nex.searchText(P.root, q); if (ccIn.value.slice(1).trim() !== q) return; drawPal(res.map((r) => ({ html: `${fileIcon(r.p)}<span>${esc(r.text)}</span><span class="d">${esc(r.p)}:${r.line}</span>`, run: () => openPath(r.p, true, r.line) }))); }, 200); items = [{ html: `<span class="d">${esc(t('pal.searching'))}</span>`, run: () => {} }]; }
   } else {
-    items = [['', 'Pesquisar arquivos pelo nome'], ['>', 'Rodar um comando'], [':', 'Ir para uma linha'], ['@', 'Ir para uma função ou classe'], ['%', 'Procurar um texto em todo o projeto']].map(([p, d]) => ({ html: `<b style="color:var(--acc2);width:20px">${esc(p || '…')}</b><span>${esc(d)}</span>`, run: () => openPal(p), keep: true }));
+    items = [['', 'pal.h.files'], ['>', 'pal.h.cmd'], [':', 'pal.h.line'], ['@', 'pal.h.sym'], ['%', 'pal.h.text']].map(([p, d]) => ({ html: `<b style="color:var(--acc2);width:20px">${esc(p || '…')}</b><span>${esc(t(d))}</span>`, run: () => openPal(p), keep: true }));
   }
   drawPal(items);
 }
-function drawPal(items) {
-  palItems = items; palSel = 0;
-  $('#palL').innerHTML = items.length ? items.map((it, i) => `<li data-i="${i}" class="${i === 0 ? 'on' : ''}" role="option">${it.html}</li>`).join('') : '<li class="empty">Nada encontrado</li>';
-}
+function drawPal(items) { palItems = items; palSel = 0; $('#palL').innerHTML = items.length ? items.map((it, i) => `<li data-i="${i}" class="${i === 0 ? 'on' : ''}" role="option">${it.html}</li>`).join('') : `<li class="empty">${esc(t('pal.none'))}</li>`; }
 function palMove(d) { if (!palItems.length) return; palSel = (palSel + d + palItems.length) % palItems.length; $$('#palL li').forEach((li, i) => li.classList.toggle('on', i === palSel)); $('#palL li.on')?.scrollIntoView({ block: 'nearest' }); }
 function palRun(i) { const it = palItems[i]; if (!it) return; if (!it.keep) closePal(); it.run(); }
 ccIn.addEventListener('focus', () => { if (pal.hidden) openPal(); });
 ccIn.addEventListener('input', updatePal);
-ccIn.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); palMove(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); palMove(-1); } else if (e.key === 'Enter') { e.preventDefault(); palRun(palSel); } else if (e.key === 'Escape') { closePal(); } });
+ccIn.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); palMove(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); palMove(-1); } else if (e.key === 'Enter') { e.preventDefault(); palRun(palSel); } });
 ccIn.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== ccIn) { pal.hidden = true; ccIn.value = ''; } }, 120));
 $('#palL').addEventListener('mousedown', (e) => { e.preventDefault(); const li = e.target.closest('[data-i]'); if (li) palRun(+li.dataset.i); });
 
-/* ---------- Boas-vindas ---------- */
+/* ================= Boas-vindas ================= */
 function renderWelcome() {
   const [cur, ...old] = CHANGELOG;
   $('#view').innerHTML = `<div class="wel">
-  <div class="whero"><svg width="96" height="96" viewBox="0 0 64 64"><defs><linearGradient id="wg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2563EB"/><stop offset="1" stop-color="#06B6D4"/></linearGradient></defs><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" fill="#0B1120" stroke="url(#wg)" stroke-width="3" stroke-linejoin="round"/><path d="M23 42V22l18 20V22" fill="none" stroke="url(#wg)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="48" cy="13" r="3" fill="#06B6D4"/></svg>
-  <div><h1>Bem-vindo ao NEX<b>CODE</b></h1><p>Crie, escreva e rode projetos em várias linguagens, com ajuda pra digitar e corrigir.</p><span class="ver">versão ${VERSION}</span></div></div>
+  <div class="whero"><svg width="96" height="96" viewBox="0 0 64 64"><defs><linearGradient id="wg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2563EB"/><stop offset="1" stop-color="#06B6D4"/></linearGradient></defs><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" fill="var(--bg)" stroke="url(#wg)" stroke-width="3" stroke-linejoin="round"/><path d="M23 42V22l18 20V22" fill="none" stroke="url(#wg)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="48" cy="13" r="3" fill="#06B6D4"/></svg>
+  <div><h1>${esc(t('w.title'))} NEX<b>CODE</b></h1><p>${esc(t('w.sub'))}</p><span class="ver">${esc(t('w.version', { v: VERSION }))}</span></div></div>
   <div class="wgrid"><div>
-    <h2>Começar</h2><div class="wacts">
-      <button data-w="new">+ Novo projeto<kbd>Ctrl+Alt+N</kbd></button><button data-w="open">Abrir pasta…<kbd>Ctrl+O</kbd></button>
-      <button data-w="pal">Pesquisar arquivos e comandos<kbd>Ctrl+P</kbd></button><button data-w="settings">Configurações<kbd>Ctrl+,</kbd></button></div>
-    <h2>Recentes</h2><div class="wrec">${recent.length ? recent.map((r) => `<button data-r="${esc(r)}"><span>${esc(r.split(/[\\/]/).pop())}</span><small>${esc(r)}</small></button>`).join('') : '<p class="none">Nenhum projeto aberto ainda.</p>'}</div>
+    <h2>${esc(t('w.start'))}</h2><div class="wacts">
+      <button data-w="project.new">+ ${esc(t('cmd.newProject'))}<kbd>${esc(keyFor('project.new'))}</kbd></button><button data-w="file.openFolder">${esc(t('cmd.openFolder'))}<kbd>${esc(keyFor('file.openFolder'))}</kbd></button>
+      <button data-w="go.file">${esc(t('w.search'))}<kbd>${esc(keyFor('go.file'))}</kbd></button><button data-w="pref.settings">${esc(t('cmd.settings'))}<kbd>${esc(keyFor('pref.settings'))}</kbd></button></div>
+    <h2>${esc(t('w.recent'))}</h2><div class="wrec">${recent.length ? recent.map((r) => `<button data-r="${esc(r)}"><span>${esc(r.split(/[\\/]/).pop())}</span><small>${esc(r)}</small></button>`).join('') : `<p class="none">${esc(t('w.noRecent'))}</p>`}</div>
   </div><div>
-    <div class="news"><div class="nh"><b>Novidades da versão ${cur.v}</b><span>${esc(cur.title)} · ${esc(cur.date)}</span></div><ul>${cur.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>
-    <div class="hist"><h2 style="margin-top:22px">Versões anteriores</h2>${old.map((c) => `<details><summary>${c.v}<span>${esc(c.title)} · ${esc(c.date)}</span></summary><ul>${c.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></details>`).join('')}</div>
+    <div class="news"><div class="nh"><b>${esc(t('w.news', { v: cur.v }))}</b><span>${esc(cur.title)} · ${esc(cur.date)}</span></div><ul>${cur.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>
+    ${t('w.newsLang') ? `<p style="color:var(--mute);font-size:12.5px">${esc(t('w.newsLang'))}</p>` : ''}
+    <div class="hist"><h2 style="margin-top:22px">${esc(t('w.older'))}</h2>${old.map((c) => `<details><summary>${c.v}<span>${esc(c.title)} · ${esc(c.date)}</span></summary><ul>${c.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></details>`).join('')}</div>
   </div></div>
-  <label class="wshow"><input type="checkbox" id="wShow"${SET.showWelcome ? ' checked' : ''}> Mostrar esta página ao abrir o NEXCODE</label></div>`;
+  <label class="wshow"><input type="checkbox" id="wShow"${SET.showWelcome ? ' checked' : ''}> ${esc(t('w.show'))}</label></div>`;
   $('#wShow').addEventListener('change', (e) => { SET.showWelcome = e.target.checked; saveSettings(); });
 }
 $('#view').addEventListener('click', (e) => {
-  const w = e.target.closest('[data-w]'); if (w) ({ new: openDlg, open: openFolder, pal: () => openPal(''), settings: () => openSpecial('settings') })[w.dataset.w]();
+  const w = e.target.closest('[data-w]'); if (w) { runCmd(w.dataset.w); return; }
   const r = e.target.closest('[data-r]'); if (r) openProject(r.dataset.r, { openMain: true });
 });
 
-/* ---------- Configurações ---------- */
-const SECTIONS = [
-  { id: 'editor', t: 'Editor', d: 'Como o código aparece e se comporta enquanto você digita.', items: [
-    { k: 'fontSize', t: 'Tamanho da fonte', d: 'Tamanho das letras do código.', type: 'range', min: 10, max: 26, unit: 'px' },
-    { k: 'fontFamily', t: 'Fonte do código', type: 'select', opts: { cascadia: 'Cascadia Code', consolas: 'Consolas', jetbrains: 'JetBrains Mono', fira: 'Fira Code' } },
-    { k: 'tabSize', t: 'Tamanho do recuo', d: 'Quantos espaços cada Tab vale.', type: 'select', opts: { 2: '2 espaços', 4: '4 espaços' } },
-    { k: 'wrap', t: 'Quebra de linha automática', d: 'Linhas longas continuam na linha de baixo.', type: 'toggle' },
-    { k: 'minimap', t: 'Minimapa', d: 'Miniatura do arquivo na lateral direita do editor.', type: 'toggle' },
-    { k: 'lineNumbers', t: 'Números das linhas', type: 'toggle' },
-    { k: 'cursorStyle', t: 'Formato do cursor', type: 'select', opts: { line: 'Linha', block: 'Bloco', underline: 'Sublinhado' } },
-    { k: 'smoothCaret', t: 'Cursor com animação suave', type: 'toggle' }] },
-  { id: 'smart', t: 'Sugestões e correção', d: 'O NEX ajuda a escrever e corrige erros pequenos sozinho, em todas as linguagens. Ctrl+Z desfaz qualquer correção.', items: [
-    { k: 'inlineSuggest', t: 'Sugerir o resto da linha', d: 'Mostra em cinza como a linha pode terminar. Tab aceita; se continuar digitando, a sugestão some.', type: 'toggle' },
-    { k: 'suggestions', t: 'Lista de sugestões ao digitar', d: 'Caixinha com nomes e palavras do arquivo e da linguagem.', type: 'toggle' },
-    { k: 'autoCloseBrackets', t: 'Fechar parênteses, colchetes e aspas', d: 'Ao abrir ( [ { " o fechamento já aparece.', type: 'toggle' },
-    { k: 'autoHtmlClose', t: 'Fechar tags HTML', d: 'Ao digitar <div> o </div> aparece sozinho.', type: 'toggle' },
-    { k: 'autoHtmlTags', t: 'Completar < e > esquecidos no HTML', d: 'Escreveu input type="text" e apertou Enter? Vira <input type="text">.', type: 'toggle' },
-    { k: 'autoFixTypos', t: 'Corrigir palavras digitadas errado', d: 'boddy → body, fucntion → function, pritn → print. Não mexe nos nomes que você mesmo criou.', type: 'toggle' },
-    { k: 'autoSemicolon', t: 'Colocar ; no fim da linha', d: 'Em JS, TS, Java, C#, C++, PHP, Dart, Rust e CSS, ao apertar Enter.', type: 'toggle' },
-    { k: 'autoCloseLine', t: 'Fechar o que ficou aberto na linha', d: 'console.log("oi" + Enter vira console.log("oi");', type: 'toggle' },
-    { k: 'pythonColon', t: 'Dois-pontos no Python', d: 'if, for, def, class e outros ganham o : e o recuo certo.', type: 'toggle' }] },
-  { id: 'look', t: 'Aparência', d: 'Cores do código.', items: [{ k: 'theme', t: 'Tema de cores do código', type: 'theme' }] },
-  { id: 'terminal', t: 'Terminal', d: 'O terminal integrado embaixo do editor.', items: [
-    { k: 'shell', t: 'Terminal padrão', d: 'Qual terminal abre quando você clica no +.', type: 'select', opts: { powershell: 'PowerShell', cmd: 'Prompt de Comando', bash: 'Git Bash' } },
-    { k: 'venv', t: 'Ativar a .venv sozinho', d: 'Em projetos Python, o terminal já abre com o ambiente ativado, como no VS Code.', type: 'toggle' },
-    { k: 'termFontSize', t: 'Tamanho da fonte do terminal', type: 'range', min: 10, max: 22, unit: 'px' },
-    { k: 'termCursorBlink', t: 'Cursor piscando no terminal', type: 'toggle' }] },
-  { id: 'files', t: 'Arquivos e projetos', d: 'Onde os projetos ficam e como são salvos.', items: [
-    { k: 'autosave', t: 'Salvar automaticamente', d: 'Salva enquanto você digita.', type: 'toggle' },
-    { k: 'autosaveDelay', t: 'Tempo para salvar sozinho', d: 'Quanto esperar depois da última tecla.', type: 'range', min: 300, max: 3000, step: 100, unit: 'ms' },
-    { k: 'base', t: 'Pasta padrão dos novos projetos', d: 'Onde a janela de Novo projeto começa.', type: 'folder' },
-    { k: 'spaceMode', t: 'Espaços no nome da pasta', d: 'Como o nome do projeto vira nome de pasta.', type: 'select', opts: { hifen: 'com hífen', under: 'com underline', pascal: 'JuntoMaiúsculo', manter: 'manter espaços' } },
-    { k: 'reopenLast', t: 'Reabrir o último projeto', d: 'Ao abrir o NEXCODE, volta para onde você parou.', type: 'toggle' },
-    { k: 'showWelcome', t: 'Mostrar boas-vindas ao abrir', type: 'toggle' }] },
-  { id: 'run', t: 'Executar', d: 'O que acontece quando você aperta o play.', items: [
-    { k: 'browser', t: 'Abrir sites no', type: 'select', opts: { padrao: 'Navegador padrão', chrome: 'Google Chrome', edge: 'Microsoft Edge', firefox: 'Firefox' } },
-    { k: 'port', t: 'Porta do servidor local', d: 'Se estiver ocupada, o NEXCODE usa a próxima livre.', type: 'number', min: 1024, max: 65000 },
-    { k: 'saveBeforeRun', t: 'Salvar antes de executar', type: 'toggle' },
-    { k: 'clearOnRun', t: 'Limpar o terminal antes de executar', type: 'toggle' }] },
-  { id: 'keys', t: 'Atalhos de teclado', d: 'Os principais atalhos do NEXCODE.', items: [{ k: '_keys', t: 'Lista de atalhos', type: 'keys' }] },
-  { id: 'about', t: 'Sobre', d: '', items: [{ k: '_about', t: 'NEXCODE', type: 'about' }] }
+/* ================= Configurações ================= */
+const SECTIONS = () => [
+  { id: 'editor', items: [
+    { k: 'fontSize', type: 'range', min: 10, max: 26, unit: 'px' }, { k: 'fontFamily', type: 'select', opts: { cascadia: 'Cascadia Code', consolas: 'Consolas', jetbrains: 'JetBrains Mono', fira: 'Fira Code' } },
+    { k: 'tabSize', type: 'select', opts: { 2: t('opt.spaces2'), 4: t('opt.spaces4') } }, { k: 'wrap', type: 'toggle' }, { k: 'minimap', type: 'toggle' }, { k: 'lineNumbers', type: 'toggle' },
+    { k: 'cursorStyle', type: 'select', opts: { line: t('opt.line'), block: t('opt.block'), underline: t('opt.underline') } }, { k: 'smoothCaret', type: 'toggle' }] },
+  { id: 'smart', items: ['inlineSuggest', 'suggestions', 'autoCloseBrackets', 'autoHtmlClose', 'autoHtmlTags', 'autoFixTypos', 'autoSemicolon', 'autoCloseLine', 'pythonColon'].map((k) => ({ k, type: 'toggle' })) },
+  { id: 'format', items: ['formatOnPaste', 'formatOnType', 'formatOnSave'].map((k) => ({ k, type: 'toggle' })) },
+  { id: 'look', items: [{ k: 'theme', type: 'theme' }, { k: 'lang', type: 'select', opts: I18N.LANGS }] },
+  { id: 'terminal', items: [{ k: 'shell', type: 'select', opts: { powershell: 'PowerShell', cmd: 'Prompt de Comando', bash: 'Git Bash' } }, { k: 'venv', type: 'toggle' }, { k: 'termFontSize', type: 'range', min: 10, max: 22, unit: 'px' }, { k: 'termCursorBlink', type: 'toggle' }] },
+  { id: 'files', items: [{ k: 'autosave', type: 'toggle' }, { k: 'autosaveDelay', type: 'range', min: 300, max: 3000, step: 100, unit: 'ms' }, { k: 'base', type: 'folder' }, { k: 'spaceMode', type: 'select', opts: { hifen: t('sp.hifen'), under: t('sp.under'), pascal: t('sp.pascal'), manter: t('sp.manter') } }, { k: 'reopenLast', type: 'toggle' }, { k: 'showWelcome', type: 'toggle' }] },
+  { id: 'run', items: [{ k: 'browser', type: 'select', opts: { padrao: t('opt.defaultBrowser'), chrome: 'Google Chrome', edge: 'Microsoft Edge', firefox: 'Firefox' } }, { k: 'port', type: 'number', min: 1024, max: 65000 }, { k: 'saveBeforeRun', type: 'toggle' }, { k: 'clearOnRun', type: 'toggle' }] },
+  { id: 'keys', items: [{ k: '_keys', type: 'keys' }] },
+  { id: 'custom', items: [{ k: '_custom', type: 'custom' }] },
+  { id: 'about', items: [{ k: '_about', type: 'about' }] }
 ];
-const KEYS = [['Ctrl+P', 'Pesquisar arquivos'], ['Ctrl+Shift+P', 'Paleta de comandos'], ['Ctrl+G', 'Ir para linha'], ['Ctrl+Shift+O', 'Ir para símbolo'], ['Ctrl+Shift+F', 'Pesquisar no projeto'], ['Ctrl+S', 'Salvar'], ['Ctrl+W', 'Fechar aba'], ['Ctrl+Tab', 'Próxima aba'], ['F5', 'Executar'], ['Shift+F5', 'Parar'], ['Ctrl+J', 'Mostrar/ocultar terminal'], ["Ctrl+Shift+'", 'Novo terminal'], ['Ctrl+B', 'Mostrar/ocultar barra lateral'], ['Ctrl+Alt+N', 'Novo projeto'], ['Ctrl+O', 'Abrir pasta'], ['Ctrl+,', 'Configurações'], ['Tab', 'Aceitar a sugestão em cinza'], ['Ctrl+Z', 'Desfazer (inclusive correções automáticas)'], ['1 clique no explorador', 'Pré-visualizar arquivo'], ['2 cliques no explorador', 'Abrir e manter a aba']];
-let setQuery = '';
+const itTitle = (it) => (it.k.startsWith('_') ? '' : t('set.' + it.k));
+const itDesc = (it) => { const d = t('set.' + it.k + '.d'); return d === 'set.' + it.k + '.d' ? '' : d; };
+let setQuery = '', kbFilter = '';
+function themeCard(th) {
+  const s = th.syn;
+  return `<button type="button" class="thc" data-k="theme" data-v="${th.id}" aria-pressed="${th.id === SET.theme}"><div class="pv2" style="background:${s.bg}"><i style="background:${th.ui.p1};border-right:2px solid ${th.ui.acc2}"></i><pre style="color:${s.fg}"><span style="color:${s.kw}">function</span> <span style="color:${s.fn}">ola</span>() {
+  <span style="color:${s.com}">// ${esc(th.n)}</span>
+  <span style="color:${s.ctl}">return</span> <span style="color:${s.str}">"oi"</span> + <span style="color:${s.num}">42</span>;
+}</pre></div><b>${esc(th.n)}</b></button>`;
+}
+function keysTable() {
+  const q = norm(kbFilter || setQuery);
+  const rows = [...CMDS.map((c) => ({ id: c.id, label: t(c.t), key: keyFor(c.id), custom: SET.keys[c.id] !== undefined })), ...customCmds().map((c) => ({ id: c.id, label: c.label, key: c.k, isCustom: true }))]
+    .filter((r) => !q || norm(r.label + ' ' + r.key + ' ' + r.id).includes(q));
+  return `<div class="kbtools"><input class="t" id="kbF" placeholder="${esc(t('kb.filter'))}" value="${esc(kbFilter)}"><button class="btn sm" data-kbreset="*">${esc(t('kb.resetAll'))}</button></div>
+  <div class="kbwrap"><table class="kbt"><thead><tr><th>${esc(t('kb.cmd'))}</th><th>${esc(t('kb.key'))}</th><th></th></tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(r.label)}<div class="grp">${esc(r.id)}</div></td><td><button class="kbtn${r.key ? '' : ' empty'}${r.custom ? ' custom' : ''}" data-kb="${esc(r.id)}">${esc(r.key || t('kb.none'))}</button></td><td>${r.custom ? `<button class="btn sm" data-kbreset="${esc(r.id)}">${esc(t('kb.reset'))}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function customEditor() {
+  const list = SET.custom || [];
+  return `<p style="color:var(--mute);font-size:13px;margin:4px 0">${esc(t('cu.vars'))}</p><div class="cust">${list.length ? list.map((c) => `<div class="crow" data-cu="${esc(c.id)}"><input class="t" data-cf="name" value="${esc(c.name)}" placeholder="${esc(t('cu.exName'))}" aria-label="${esc(t('cu.name'))}"><input class="t mono" data-cf="cmd" value="${esc(c.cmd)}" placeholder="${esc(t('cu.exCmd'))}" aria-label="${esc(t('cu.cmd'))}"><button class="kbtn${c.key ? '' : ' empty'}" data-kb="custom.${esc(c.id)}">${esc(c.key || t('kb.none'))}</button><button class="btn sm" data-curm="${esc(c.id)}">${esc(t('cu.remove'))}</button></div>`).join('') : `<p style="color:var(--mute)">${esc(t('cu.empty'))}</p>`}</div><button class="btn pri sm" id="cuAdd" style="margin-top:10px">+ ${esc(t('cu.add'))}</button>`;
+}
 function settingControl(it) {
   const v = SET[it.k];
-  if (it.type === 'toggle') return `<input type="checkbox" class="sw" data-k="${it.k}"${v ? ' checked' : ''} aria-label="${esc(it.t)}">`;
-  if (it.type === 'range') return `<div class="rng"><input type="range" data-k="${it.k}" min="${it.min}" max="${it.max}" step="${it.step || 1}" value="${v}" aria-label="${esc(it.t)}"><output>${v}${it.unit || ''}</output></div>`;
-  if (it.type === 'number') return `<input class="t mono" type="number" data-k="${it.k}" min="${it.min}" max="${it.max}" value="${v}" style="width:110px" aria-label="${esc(it.t)}">`;
+  if (it.type === 'toggle') return `<input type="checkbox" class="sw" data-k="${it.k}"${v ? ' checked' : ''} aria-label="${esc(itTitle(it))}">`;
+  if (it.type === 'range') return `<div class="rng"><input type="range" data-k="${it.k}" min="${it.min}" max="${it.max}" step="${it.step || 1}" value="${v}" aria-label="${esc(itTitle(it))}"><output>${v}${it.unit || ''}</output></div>`;
+  if (it.type === 'number') return `<input class="t mono" type="number" data-k="${it.k}" min="${it.min}" max="${it.max}" value="${v}" style="width:110px">`;
   if (it.type === 'select') return `<div class="seg">${Object.entries(it.opts).map(([o, n]) => `<button type="button" data-k="${it.k}" data-v="${o}" aria-pressed="${String(v) === o}">${esc(n)}</button>`).join('')}</div>`;
-  if (it.type === 'folder') return `<div class="pathrow" style="min-width:min(420px,50vw)"><input class="t mono" data-k="${it.k}" value="${esc(v)}" aria-label="${esc(it.t)}"><button class="btn" data-pick="${it.k}">Procurar…</button></div>`;
-  if (it.type === 'theme') return `<div class="seg">${THEMES.map((t) => `<button type="button" data-k="theme" data-v="${t.id}" aria-pressed="${t.id === SET.theme}"><i class="dot" style="background:${t.bg};box-shadow:inset 0 0 0 3px ${t.kw}"></i>${esc(t.n)}</button>`).join('')}</div>`;
-  if (it.type === 'keys') return `<div class="keys">${KEYS.map(([k, d]) => `<kbd>${esc(k)}</kbd><span>${esc(d)}</span>`).join('')}</div>`;
-  if (it.type === 'about') return `<p>Versão <b style="display:inline;color:var(--acc2)">${VERSION}</b> · Electron + Monaco (o editor do VS Code) + xterm.js.</p><p>Criado por Ray Sousa. Gratuito.</p><p>Terminal: ${info.ptyMode === 'pty' ? 'completo (node-pty)' : 'modo simples'} · Dados em ${esc(info.home)}</p>`;
+  if (it.type === 'folder') return `<div class="pathrow" style="min-width:min(420px,50vw)"><input class="t mono" data-k="${it.k}" value="${esc(v)}"><button class="btn" data-pick="${it.k}">${esc(t('s.browse'))}</button></div>`;
+  if (it.type === 'theme') return `<div class="thgrid">${THEMES.map(themeCard).join('')}</div>`;
+  if (it.type === 'keys') return keysTable();
+  if (it.type === 'custom') return customEditor();
+  if (it.type === 'about') return `<p>${esc(t('ab.version', { v: VERSION }))} · Electron + Monaco + xterm.js</p><p>${esc(t('ab.made'))}</p><p style="color:var(--mute)">${esc(t('ab.term', { m: t(info.ptyMode === 'pty' ? 'ab.full' : 'ab.simple') }))}</p><p><button class="btn sm" data-w="help.repo">${esc(t('cmd.repo'))}</button></p>`;
   return '';
 }
 const hl = (s) => { if (!setQuery) return esc(s); const i = norm(s).indexOf(norm(setQuery)); return i < 0 ? esc(s) : esc(s.slice(0, i)) + '<mark>' + esc(s.slice(i, i + setQuery.length)) + '</mark>' + esc(s.slice(i + setQuery.length)); };
 function renderSettings(section) {
   const view = $('#view');
   if (!view.querySelector('.set')) {
-    view.innerHTML = `<div class="set"><nav class="snav" id="snav"></nav><div class="smain"><div class="shead"><h1>Configurações</h1><div class="ssearch"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5L14 14"/></svg><input id="setQ" placeholder="Pesquisar configurações pelo nome" autocomplete="off" value="${esc(setQuery)}"></div></div><div class="sscroll" id="sscroll"></div></div></div>`;
+    view.innerHTML = `<div class="set"><nav class="snav" id="snav"></nav><div class="smain"><div class="shead"><h1>${esc(t('s.title'))}</h1><div class="ssearch"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5L14 14"/></svg><input id="setQ" placeholder="${esc(t('s.search'))}" autocomplete="off" value="${esc(setQuery)}"></div></div><div class="sscroll" id="sscroll"></div></div></div>`;
     $('#setQ').addEventListener('input', (e) => { setQuery = e.target.value.trim(); drawSettings(); });
     $('#sscroll').addEventListener('scroll', spy);
   }
   drawSettings();
-  if (section) setTimeout(() => $('#sec-' + section)?.scrollIntoView({ block: 'start' }), 30);
+  if (section) setTimeout(() => { $('#sec-' + section)?.scrollIntoView({ block: 'start' }); }, 30);
 }
 function drawSettings() {
   const q = norm(setQuery);
-  const secs = SECTIONS.map((s) => ({ ...s, list: s.items.filter((it) => !q || norm(s.t + ' ' + it.t + ' ' + (it.d || '') + ' ' + Object.values(it.opts || {}).join(' ')).includes(q)) })).filter((s) => s.list.length);
-  $('#snav').innerHTML = SECTIONS.map((s) => { const c = secs.find((x) => x.id === s.id)?.list.length || 0; return `<button data-sec="${s.id}"${q && !c ? ' style="opacity:.4"' : ''}>${esc(s.t)}${q ? `<small>${c}</small>` : ''}</button>`; }).join('');
-  $('#sscroll').innerHTML = secs.length ? secs.map((s) => `<section class="ssec" id="sec-${s.id}"><h2>${esc(s.t)}</h2>${s.d ? `<p>${esc(s.d)}</p>` : ''}${s.list.map((it) => `<div class="sitem${['keys', 'about', 'theme'].includes(it.type) ? ' full' : ''}"><div><b>${hl(it.t)}</b>${it.d ? `<p>${hl(it.d)}</p>` : ''}</div>${settingControl(it)}</div>`).join('')}</section>`).join('') : `<div class="snone">Nenhuma configuração com “${esc(setQuery)}”.</div>`;
+  const secs = SECTIONS().map((s) => ({ ...s, title: t('sec.' + s.id), desc: (() => { const d = t('sec.' + s.id + '.d'); return d.startsWith('sec.') ? '' : d; })(), list: s.items.filter((it) => !q || it.type === 'keys' || norm(t('sec.' + s.id) + ' ' + itTitle(it) + ' ' + itDesc(it) + ' ' + Object.values(it.opts || {}).join(' ')).includes(q)) }))
+    .filter((s) => s.list.length && (!q || s.list.some((it) => it.type !== 'keys') || norm(keysTable()).includes(q)));
+  $('#snav').innerHTML = SECTIONS().map((s) => { const c = secs.find((x) => x.id === s.id)?.list.length || 0; return `<button data-sec="${s.id}"${q && !c ? ' style="opacity:.4"' : ''}>${esc(t('sec.' + s.id))}${q ? `<small>${c}</small>` : ''}</button>`; }).join('');
+  $('#sscroll').innerHTML = secs.length ? secs.map((s) => `<section class="ssec" id="sec-${s.id}"><h2>${esc(s.title)}</h2>${s.desc ? `<p>${esc(s.desc)}</p>` : ''}${s.list.map((it) => `<div class="sitem${['keys', 'about', 'theme', 'custom'].includes(it.type) ? ' full' : ''}"><div>${itTitle(it) ? `<b>${hl(itTitle(it))}</b>` : ''}${itDesc(it) ? `<p>${hl(itDesc(it))}</p>` : ''}</div>${settingControl(it)}</div>`).join('')}</section>`).join('') : `<div class="snone">${esc(t('s.none', { q: setQuery }))}</div>`;
+  const kf = $('#kbF'); if (kf) kf.addEventListener('input', (e) => { kbFilter = e.target.value; const pos = e.target.selectionStart; drawSettings(); const k2 = $('#kbF'); k2.focus(); k2.setSelectionRange(pos, pos); });
   spy();
 }
 function spy() {
@@ -644,24 +1040,51 @@ function spy() {
 }
 function setSetting(k, v) {
   if (typeof DEF[k] === 'number') v = Number(v);
+  if (k === 'lang') { SET.lang = v; nex.store.set({ settings: SET }).then(() => { toast(t('t.langReload'), 'info'); setTimeout(() => location.reload(), 500); }); return; }
   SET[k] = v; saveSettings();
   ed.updateOptions(editorOpts());
-  if (k === 'tabSize') for (const d of docs.values()) d.model.updateOptions({ tabSize: v });
-  if (k === 'theme') applyTheme(v);
-  for (const t of terms.values()) { t.xt.options.fontSize = SET.termFontSize; t.xt.options.cursorBlink = SET.termCursorBlink; t.xt.options.fontFamily = FONTS[SET.fontFamily]; }
+  if (k === 'tabSize') for (const d of docs.values()) if (d.model.getLanguageId() !== 'python') d.model.updateOptions({ tabSize: v });
+  if (k === 'theme') { applyTheme(v); if (P?.config) { P.config.tema = v; nex.write(P.root, '.nexcode/projeto.json', JSON.stringify(P.config, null, 2) + '\n'); } if (activeTab()?.kind === 'settings') $$('.thc').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === v)); }
+  for (const tm of terms.values()) { tm.xt.options.fontSize = SET.termFontSize; tm.xt.options.cursorBlink = SET.termCursorBlink; tm.xt.options.fontFamily = FONTS[SET.fontFamily]; }
   fitTerm(); renderStatus();
+}
+/* Gravar um atalho novo */
+function recordKey(btn) {
+  if (recording) return;
+  const id = btn.dataset.kb; btn.classList.add('rec'); btn.textContent = t('kb.press');
+  recording = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const combo = keyOf(e); if (!combo) return;
+    document.removeEventListener('keydown', recording, true); recording = null;
+    if (combo === 'Escape') { drawSettings(); return; }
+    const val = combo === 'Backspace' ? '' : combo;
+    if (val) { // tira o atalho de quem já usava
+      for (const c of CMDS) if (c.id !== id && keyFor(c.id) === val) { SET.keys[c.id] = ''; toast(t('kb.conflict', { c: t(c.t) }), 'info'); }
+      for (const c of SET.custom || []) if ('custom.' + c.id !== id && c.key === val) { c.key = ''; toast(t('kb.conflict', { c: c.name }), 'info'); }
+    }
+    if (id.startsWith('custom.')) { const c = (SET.custom || []).find((x) => 'custom.' + x.id === id); if (c) c.key = val; }
+    else { const def = CMD[id].k || CMD[id].nk || ''; if (val === def) delete SET.keys[id]; else SET.keys[id] = val; }
+    saveSettings(); buildKeymap(); drawSettings();
+  };
+  document.addEventListener('keydown', recording, true);
 }
 $('#view').addEventListener('click', async (e) => {
   const nav = e.target.closest('[data-sec]'); if (nav) { $('#sec-' + nav.dataset.sec)?.scrollIntoView({ block: 'start' }); return; }
+  const kb = e.target.closest('[data-kb]'); if (kb) { recordKey(kb); return; }
+  const kr = e.target.closest('[data-kbreset]'); if (kr) { if (kr.dataset.kbreset === '*') SET.keys = {}; else delete SET.keys[kr.dataset.kbreset]; saveSettings(); buildKeymap(); drawSettings(); return; }
+  if (e.target.closest('#cuAdd')) { (SET.custom ||= []).push({ id: Date.now().toString(36), name: '', cmd: '', key: '' }); saveSettings(); drawSettings(); setTimeout(() => $$('.crow input[data-cf="name"]').pop()?.focus(), 20); return; }
+  const rm = e.target.closest('[data-curm]'); if (rm) { SET.custom = SET.custom.filter((c) => c.id !== rm.dataset.curm); saveSettings(); buildKeymap(); buildMenus(); drawSettings(); return; }
   const b = e.target.closest('button[data-k]');
-  if (b) { setSetting(b.dataset.k, b.dataset.v); b.parentElement.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); return; }
+  if (b) { setSetting(b.dataset.k, b.dataset.v); if (b.dataset.k !== 'theme') b.parentElement.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); return; }
   const pick = e.target.closest('[data-pick]');
-  if (pick) { const dir = await nex.pickFolder({ title: 'Pasta padrão dos projetos', defaultPath: SET[pick.dataset.pick] }); if (dir) { setSetting(pick.dataset.pick, dir); drawSettings(); } }
+  if (pick) { const dir = await nex.pickFolder({ title: t('set.base'), defaultPath: SET[pick.dataset.pick] }); if (dir) { setSetting(pick.dataset.pick, dir); drawSettings(); } }
 });
 $('#view').addEventListener('input', (e) => {
+  const cf = e.target.closest('[data-cf]');
+  if (cf) { const c = SET.custom.find((x) => x.id === cf.closest('[data-cu]').dataset.cu); c[cf.dataset.cf] = cf.value; saveSettings(); buildKeymap(); return; }
   const el = e.target.closest('input[data-k]'); if (!el || el.type === 'checkbox') return;
   setSetting(el.dataset.k, el.value);
-  if (el.type === 'range') el.nextElementSibling.textContent = el.value + (SECTIONS.flatMap((s) => s.items).find((i) => i.k === el.dataset.k)?.unit || '');
+  if (el.type === 'range') el.nextElementSibling.textContent = el.value + (SECTIONS().flatMap((s) => s.items).find((i) => i.k === el.dataset.k)?.unit || '');
 });
 $('#view').addEventListener('change', (e) => { const el = e.target.closest('input[type=checkbox][data-k]'); if (el) setSetting(el.dataset.k, el.checked); });
 
@@ -675,70 +1098,72 @@ function slug(name, mode) {
   if (mode === 'pascal') return w.map((x) => x[0].toUpperCase() + x.slice(1)).join('');
   return w.join(mode === 'under' ? '_' : '-').toLowerCase();
 }
-const sep = WIN ? '\\' : '/';
-function fullPath() { const b = $('#pBase').value.trim().replace(/[\\/]+$/, ''); const f = $('#pFolder').value.trim(); const p = b + sep + f; return /\s/.test(p) ? `"${p}"` : p; }
+const SEPCH = WIN ? '\\' : '/';
+function fullPath() { const b = $('#pBase').value.trim().replace(/[\\/]+$/, ''); const f = $('#pFolder').value.trim(); const p = b + SEPCH + f; return /\s/.test(p) ? `"${p}"` : p; }
 function syncFolder() { if (!S.folderTouched) $('#pFolder').value = slug($('#pName').value, S.space); $('#pFull').textContent = fullPath(); validate(); }
 const pressSeg = (box, v) => $$(box + ' [data-v]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === v));
 function blockReason(id) {
   if (S.langs.has(id)) return '';
-  if (S.plat === 'mobile' && !MOBILE_OK.includes(id)) return 'não serve para app mobile';
-  for (const s of S.langs) if (!COMP[id]?.has(s)) return `não combina com ${L[s].name}`;
+  if (S.plat === 'mobile' && !MOBILE_OK.includes(id)) return t('br.mobile');
+  for (const s of S.langs) if (!COMP[id]?.has(s)) return t('br.comb', { l: L[s].name });
   return '';
 }
 function renderLangs() {
-  $('#pStacks').innerHTML = STACKS.map((s, i) => `<button type="button" data-s="${i}" title="${esc(s.l.map((x) => L[x].name).join(' + '))}">${esc(s.n)}</button>`).join('');
-  $('#pLangs').innerHTML = LANGS.map((l) => { const r = blockReason(l.id); return `<button type="button" data-l="${l.id}" aria-pressed="${S.langs.has(l.id)}"${r ? ` disabled title="${esc(l.name)} ${esc(r)}"` : ''}><i class="dot" style="background:${l.c}"></i>${l.name}</button>`; }).join('');
-  const sel = [...S.langs].map((i) => L[i].name), can = LANGS.filter((l) => !S.langs.has(l.id) && !blockReason(l.id)).map((l) => l.name);
-  $('#pLangHint').innerHTML = !sel.length ? 'Escolha uma linguagem ou um dos atalhos acima.' : `Você marcou <b>${esc(sel.join(' + '))}</b>. ` + (can.length ? `Ainda combina com: ${esc(can.join(', '))}.` : 'Nenhuma outra linguagem combina com essa escolha.');
+  $('#pStacks').innerHTML = STACKS.map((s, i) => `<button type="button" data-s="${i}" title="${esc(s.l.map((x) => L[x].name).join(' + '))}">${esc(t('stk.' + s.n))}</button>`).join('');
+  $('#pLangs').innerHTML = LANGS.map((l) => { const r = blockReason(l.id); return `<button type="button" data-l="${l.id}" aria-pressed="${S.langs.has(l.id)}"${r ? ` disabled title="${esc(l.name)} ${esc(r)}"` : ''}>${fileIcon(l.id === 'django' ? 'manage.py' : 'x.' + ({ html: 'html', js: 'js', ts: 'ts', py: 'py', php: 'php', go: 'go', cs: 'cs', java: 'java', kotlin: 'kt', dart: 'dart', cpp: 'cpp', rs: 'rs' }[l.id]))}${l.name}</button>`; }).join('');
+  const selN = [...S.langs].map((i) => L[i].name), can = LANGS.filter((l) => !S.langs.has(l.id) && !blockReason(l.id)).map((l) => l.name);
+  $('#pLangHint').innerHTML = !selN.length ? esc(t('lh.pick')) : t('lh.sel', { s: esc(selN.join(' + ')) }) + ' ' + esc(can.length ? t('lh.can', { c: can.join(', ') }) : t('lh.noMore'));
 }
 function renderExts() {
   for (const e of EXTS) { if (recOk(e, S.langs, S.plat)) { if (!S.off.has(e.id)) S.ext.add(e.id); } else if (e.f !== '*' && e.f.length) S.ext.delete(e.id); }
   const rec = EXTS.filter((e) => recOk(e, S.langs, S.plat)), oth = EXTS.filter((e) => !recOk(e, S.langs, S.plat));
-  const row = (e, r) => `<label class="ext"><input type="checkbox" data-e="${e.id}"${S.ext.has(e.id) ? ' checked' : ''}><span><b>${esc(e.n)}</b>${e.ia ? '<em class="ia">IA</em>' : ''}${r ? '<em>recomendada</em>' : ''}<small>${esc(e.d)}</small></span></label>`;
-  $('#pExts').innerHTML = '<div class="exh">Recomendadas para este projeto</div>' + rec.map((e) => row(e, 1)).join('') + '<div class="exh">Outras</div>' + oth.map((e) => row(e, 0)).join('');
+  const row = (e, r) => `<label class="ext"><input type="checkbox" data-e="${e.id}"${S.ext.has(e.id) ? ' checked' : ''}><span><b>${esc(e.n)}</b>${e.ia ? '<em class="ia">IA</em>' : ''}${r ? `<em>${esc(t('np.recommended'))}</em>` : ''}<small>${esc(e.d)}</small></span></label>`;
+  $('#pExts').innerHTML = `<div class="exh">${esc(t('np.recHead'))}</div>` + rec.map((e) => row(e, 1)).join('') + `<div class="exh">${esc(t('np.others'))}</div>` + oth.map((e) => row(e, 0)).join('');
 }
-const themeChips = (sel) => THEMES.map((t) => `<button type="button" data-v="${t.id}" aria-pressed="${t.id === sel}"><i class="dot" style="background:${t.bg};box-shadow:inset 0 0 0 3px ${t.kw}"></i>${esc(t.n)}</button>`).join('');
-function hlCode(code, t) {
+const themeChips = (selId) => THEMES.map((th) => `<button type="button" data-v="${th.id}" aria-pressed="${th.id === selId}"><i class="dot" style="background:${th.syn.bg};box-shadow:inset 0 0 0 3px ${th.syn.kw}"></i>${esc(th.n)}</button>`).join('');
+function hlCode(code, th) {
+  const s = th.syn;
   const re = /(\/\/[^\n]*|#[^\n]*)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`)|(\b\d+(?:\.\d+)?\b)|(\b(?:def|return|if|else|for|in|import|from|const|let|function|class|fun|val|fn|func|package|public|static|void|type|new|using|int|extends|final|override|echo)\b)|(\b[A-Za-z_]\w*(?=\s*\())/g;
   let h = '', i = 0, m;
-  while ((m = re.exec(code))) { h += esc(code.slice(i, m.index)); const col = m[1] ? t.com : m[2] ? t.str : m[3] ? t.num : m[4] ? t.kw : t.fn; h += `<span style="color:${col}${m[1] ? ';font-style:italic' : ''}">${esc(m[0])}</span>`; i = re.lastIndex; }
+  while ((m = re.exec(code))) { h += esc(code.slice(i, m.index)); const col = m[1] ? s.com : m[2] ? s.str : m[3] ? s.num : m[4] ? s.kw : s.fn; h += `<span style="color:${col}${m[1] ? ';font-style:italic' : ''}">${esc(m[0])}</span>`; i = re.lastIndex; }
   h += esc(code.slice(i));
-  return h.split('\n').map((ln, k) => `<span class="n" style="color:${t.ln}">${k + 1}</span>${ln}`).join('\n');
+  return h.split('\n').map((ln, k) => `<span class="n" style="color:${s.ln}">${k + 1}</span>${ln}`).join('\n');
 }
 function renderPrev() {
-  const t = T[S.theme]; const first = LANGS.find((l) => S.langs.has(l.id) && l.id !== 'html') || L.js;
+  const th = T[S.theme] || T.nexcode; const first = LANGS.find((l) => S.langs.has(l.id) && !['html', 'django'].includes(l.id)) || L.js;
   const files = first.files($('#pName').value || 'Meu projeto', 'meu-projeto'); const p = mainFile(Object.keys(files));
-  const pv = $('#pPrev'); pv.style.background = t.bg; pv.style.color = t.fg; pv.innerHTML = hlCode(files[p].trimEnd(), t);
+  const pv = $('#pPrev'); pv.style.background = th.syn.bg; pv.style.color = th.syn.fg; pv.innerHTML = hlCode(files[p].trimEnd(), th);
 }
 function validate() {
   const okN = $('#pName').value.trim().length > 0, okF = $('#pFolder').value.trim().length > 0, okB = $('#pBase').value.trim().length > 0, okL = S.langs.size > 0;
   $('#pCreate').disabled = !(okN && okF && okB && okL);
   const h = $('#pHint'); h.classList.remove('err');
-  h.textContent = !okN ? 'Dê um nome ao projeto.' : !okB ? 'Escolha onde salvar.' : !okF ? 'Defina o nome da pasta.' : !okL ? 'Marque pelo menos uma linguagem.' : `${S.langs.size} linguagem(ns) · ${S.ext.size} extensões`;
+  h.textContent = !okN ? t('v.name') : !okB ? t('v.base') : !okF ? t('v.folder') : !okL ? t('v.lang') : t('v.ok', { l: S.langs.size, e: S.ext.size });
 }
 const refreshForm = () => { renderLangs(); renderExts(); renderPrev(); validate(); };
 let creating = false;
 function openDlg() {
-  menu.hidden = true; closePal();
-  $('#form').hidden = false; $('#prog').hidden = true; $('#pCreate').hidden = false; $('#pCancel').textContent = 'Cancelar'; $('#pCancel').disabled = false;
+  closeMenu(); closePal();
+  $('#form').hidden = false; $('#prog').hidden = true; $('#pCreate').hidden = false; $('#pCancel').textContent = t('cancel'); $('#pCancel').disabled = false; $('#pCancel').onclick = null;
   if (!$('#pBase').value) $('#pBase').value = SET.base;
+  if (!$('#pName').value) $('#pName').value = t('np.defaultName');
   S.theme = SET.theme; pressSeg('#pPlat', S.plat); pressSeg('#pSpace', S.space); $('#pTheme').innerHTML = themeChips(S.theme);
   refreshForm(); syncFolder();
   $('#dlg').hidden = false; setTimeout(() => { $('#pName').focus(); $('#pName').select(); }, 30);
 }
 const closeDlg = () => { if (!creating) $('#dlg').hidden = true; };
-$('#bNew').addEventListener('click', openDlg);
 $('#pName').addEventListener('input', () => { syncFolder(); renderPrev(); });
 $('#pBase').addEventListener('input', syncFolder);
 $('#pFolder').addEventListener('input', (e) => { S.folderTouched = e.target.value.trim() !== ''; syncFolder(); });
-$('#pBrowse').addEventListener('click', async () => { const dir = await nex.pickFolder({ title: 'Onde criar o projeto', defaultPath: $('#pBase').value.trim() || SET.base }); if (dir) { $('#pBase').value = dir; syncFolder(); } });
+$('#pBrowse').addEventListener('click', async () => { const dir = await nex.pickFolder({ title: t('np.base'), defaultPath: $('#pBase').value.trim() || SET.base }); if (dir) { $('#pBase').value = dir; syncFolder(); } });
 $('#pSpace').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; S.space = b.dataset.v; S.folderTouched = false; pressSeg('#pSpace', S.space); syncFolder(); });
-$('#pPlat').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; S.plat = b.dataset.v; pressSeg('#pPlat', S.plat); const removed = S.plat === 'mobile' ? [...S.langs].filter((id) => !MOBILE_OK.includes(id)) : []; removed.forEach((id) => S.langs.delete(id)); refreshForm(); if (removed.length) $('#pHint').textContent = `Removido para mobile: ${removed.map((i) => L[i].name).join(', ')}`; });
-$('#pLangs').addEventListener('click', (e) => { const b = e.target.closest('[data-l]'); if (!b || b.disabled) return; const id = b.dataset.l; S.langs.has(id) ? S.langs.delete(id) : S.langs.add(id); refreshForm(); });
+$('#pPlat').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; S.plat = b.dataset.v; pressSeg('#pPlat', S.plat); const removed = S.plat === 'mobile' ? [...S.langs].filter((id) => !MOBILE_OK.includes(id)) : []; removed.forEach((id) => S.langs.delete(id)); refreshForm(); if (removed.length) $('#pHint').textContent = t('np.removedMobile', { l: removed.map((i) => L[i].name).join(', ') }); });
+$('#pLangs').addEventListener('click', (e) => { const b = e.target.closest('[data-l]'); if (!b || b.disabled) return; const id = b.dataset.l; if (S.langs.has(id)) S.langs.delete(id); else { S.langs.add(id); if (id === 'django') S.langs.add('py'); } refreshForm(); });
 $('#pStacks').addEventListener('click', (e) => { const b = e.target.closest('[data-s]'); if (!b) return; const s = STACKS[+b.dataset.s]; S.langs = new Set(s.l); S.plat = s.plat; pressSeg('#pPlat', S.plat); refreshForm(); });
 $('#pExts').addEventListener('change', (e) => { const id = e.target.dataset.e; if (!id) return; if (e.target.checked) { S.ext.add(id); S.off.delete(id); } else { S.ext.delete(id); S.off.add(id); } validate(); });
 $('#pTheme').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; S.theme = b.dataset.v; pressSeg('#pTheme', S.theme); renderPrev(); });
-$('#pCancel').addEventListener('click', closeDlg); $('#dlgX').addEventListener('click', closeDlg);
+$('#pCancel').addEventListener('click', () => { if (!$('#pCancel').onclick) closeDlg(); });
+$('#dlgX').addEventListener('click', closeDlg);
 $('#dlg').addEventListener('mousedown', (e) => { if (e.target.id === 'dlg') closeDlg(); });
 
 $('#pCreate').addEventListener('click', async () => {
@@ -747,82 +1172,77 @@ $('#pCreate').addEventListener('click', async () => {
   const name = $('#pName').value.trim(), folder = $('#pFolder').value.trim(), base = $('#pBase').value.trim();
   const langs = LANGS.filter((l) => S.langs.has(l.id)).map((l) => l.id), exts = EXTS.filter((e) => S.ext.has(e.id)).map((e) => e.id), plat = S.plat, theme = S.theme;
   const key = slug(name, 'hifen') || 'projeto';
-  const files = {};
-  for (const id of langs) Object.assign(files, L[id].files(name, key));
-  files['README.md'] = `# ${name}\n\nPlataforma: ${{ desktop: 'Desktop', mobile: 'Mobile', both: 'Desktop e mobile' }[plat]}\nLinguagens: ${langs.map((i) => L[i].name).join(', ')}\n\nCriado com o NEXCODE ${VERSION}.\n`;
-  files['.gitignore'] = 'node_modules/\n.venv/\n__pycache__/\ndist/\nbuild/\ntarget/\nbin/\nobj/\n*.exe\n*.jar\n.dart_tool/\n';
+  const django = langs.includes('django');
+  let files = {};
+  for (const id of langs) if (!(django && ['html', 'js'].includes(id))) Object.assign(files, L[id].files(name, key));
+  if (django) {
+    delete files['src/main.py'];
+    if (langs.includes('js')) { files['static/script.js'] = L.html.files(name)['script.js'].replace('document.getElementById("botao").addEventListener', 'document.getElementById("botao")?.addEventListener'); files['templates/index.html'] = files['templates/index.html'].replace('</main>', '</main>\n  <script src="{% static \'script.js\' %}"></script>'); }
+  }
+  files['README.md'] = `# ${name}\n\n${t('np.platform')}: ${t({ desktop: 'pl.desktop', mobile: 'pl.mobile', both: 'pl.both' }[plat])}\n${t('np.langs')}: ${langs.map((i) => L[i].name).join(', ')}\n\nNEXCODE ${VERSION}.\n`;
+  files['.gitignore'] = 'node_modules/\n.venv/\n__pycache__/\ndist/\nbuild/\ntarget/\nbin/\nobj/\n*.exe\n*.jar\n.dart_tool/\ndb.sqlite3\n';
   files['.nexcode/projeto.json'] = JSON.stringify({ nome: name, pasta: folder, plataforma: plat, linguagens: langs, extensoes: exts, tema: theme, criadoCom: VERSION }, null, 2) + '\n';
 
-  $('#form').hidden = true; $('#prog').hidden = false; $('#pCreate').hidden = true; $('#pCancel').disabled = true; $('#pCancel').textContent = 'Aguarde…'; $('#pgMiss').innerHTML = '';
-  $('#pgT').textContent = `Criando ${name}…`; $('#pgBar').style.width = '0'; $('#pgPct').textContent = '0%';
-  const list = $('#pgList'); list.innerHTML = '';
-  const steps = []; let root = null; const missing = []; const found = {};
-  const add = (t, fn) => steps.push({ t, fn });
-  add('Criando a pasta e os arquivos', async () => { root = await nex.createProject({ base, folder, files }); return { ok: true, note: root }; });
-  for (const id of langs) if (L[id].check) add(`Verificando ${L[id].rt}`, async () => { const r = await nex.checkRuntime(L[id].check[0], L[id].check[1]); found[id] = r.ok; if (r.ok) return { ok: true, note: r.version }; missing.push(id); return { warn: true, note: 'não encontrado neste computador' }; });
-  if (langs.includes('py') && SET.venv) add('Criando o ambiente Python (.venv)', async () => { if (!found.py) return { warn: true, note: 'precisa do Python instalado' }; const r = await nex.exec('python -m venv .venv', root, 180000); return r.ok ? { ok: true, note: '.venv pronta' } : { warn: true, note: r.out.trim().split('\n').pop() }; });
-  if (langs.includes('ts')) add('Instalando TypeScript no projeto', async () => { if (!found.ts) return { warn: true, note: 'precisa do Node.js instalado' }; const r = await nex.exec('npm i -D typescript tsx', root, 300000); return r.ok ? { ok: true, note: 'typescript e tsx instalados' } : { warn: true, note: r.out.trim().split('\n').pop() }; });
-  if (exts.length) add('Ativando extensões', async () => ({ ok: true, note: exts.map((e) => X[e].n).join(', ') }));
-  add(`Aplicando o tema ${T[theme].n}`, async () => ({ ok: true }));
-  list.innerHTML = steps.map((s) => `<li><i class="st"></i><span>${esc(s.t)}<small></small></span></li>`).join('');
+  $('#form').hidden = true; $('#prog').hidden = false; $('#pCreate').hidden = true; $('#pCancel').disabled = true; $('#pCancel').textContent = t('np.wait'); $('#pgMiss').innerHTML = '';
+  $('#pgT').textContent = t('np.creating', { n: name }); $('#pgBar').style.width = '0'; $('#pgPct').textContent = '0%';
+  const steps = []; let root = null; const missing = []; const found = {}; let warned = false;
+  const add = (title, fn) => steps.push({ t: title, fn });
+  const vpy = WIN ? '.venv\\Scripts\\python.exe' : '.venv/bin/python';
+  add(t('step.mkdir'), async () => { root = await nex.createProject({ base, folder, files }); return { ok: true, note: root }; });
+  for (const id of langs) if (L[id].check && !(id === 'py' && django)) add(t('step.check', { r: L[id].rt }), async () => { const r = await nex.checkRuntime(L[id].check[0], L[id].check[1]); found[id] = r.ok; if (id === 'django') found.py = r.ok; if (r.ok) return { ok: true, note: r.version }; missing.push(id); return { warn: true, note: t('n.notFound') }; });
+  if ((langs.includes('py') && SET.venv) || django) add(t('step.venv'), async () => { if (!found.py && !found.django) return { warn: true, note: t('n.needPy') }; const r = await nex.exec('python -m venv .venv', root, 180000); found.venv = r.ok; return r.ok ? { ok: true, note: '.venv' } : { warn: true, note: r.out.trim().split('\n').pop() }; });
+  if (django) {
+    add(t('step.django'), async () => { if (!found.venv) return { warn: true, note: t('n.needVenv') }; let r = await nex.exec(`"${vpy}" -m pip install django`, root, 600000); if (!r.ok && /No module named pip/.test(r.out)) { await nex.exec(`"${vpy}" -m ensurepip --upgrade`, root, 180000); r = await nex.exec(`"${vpy}" -m pip install django`, root, 600000); } found.dj = r.ok; return r.ok ? { ok: true, note: (r.out.match(/Successfully installed[^\n]*/) || ['django'])[0].slice(0, 80) } : { warn: true, note: r.out.trim().split('\n').pop() }; });
+    add(t('step.djproj'), async () => {
+      if (!found.dj) return { warn: true, note: t('n.needVenv') };
+      const r = await nex.exec(`"${vpy}" -m django startproject config .`, root, 120000);
+      if (!r.ok) return { warn: true, note: r.out.trim().split('\n').pop() };
+      try {
+        let st = await nex.read(root, 'config/settings.py');
+        st = st.replace(/(["'])DIRS\1:\s*\[\]/, "$1DIRS$1: [BASE_DIR / 'templates']").replace(/LANGUAGE_CODE = (["'])en-us\1/, "LANGUAGE_CODE = 'pt-br'").replace(/TIME_ZONE = (["'])UTC\1/, "TIME_ZONE = 'America/Sao_Paulo'") + "\nSTATICFILES_DIRS = [BASE_DIR / 'static']\n";
+        await nex.write(root, 'config/settings.py', st);
+        await nex.write(root, 'config/urls.py', "from django.contrib import admin\nfrom django.urls import path\nfrom django.views.generic import TemplateView\n\nurlpatterns = [\n    path('admin/', admin.site.urls),\n    path('', TemplateView.as_view(template_name='index.html'), name='inicio'),\n]\n");
+      } catch (err) { return { warn: true, note: errMsg(err) }; }
+      return { ok: true, note: 'manage.py · config/' };
+    });
+  }
+  if (langs.includes('ts')) add(t('step.ts'), async () => { if (!found.ts) return { warn: true, note: t('n.needNode') }; const r = await nex.exec('npm i -D typescript tsx', root, 300000); return r.ok ? { ok: true, note: 'typescript · tsx' } : { warn: true, note: r.out.trim().split('\n').pop() }; });
+  if (exts.length) add(t('step.exts'), async () => ({ ok: true, note: exts.map((e) => X[e].n).join(', ') }));
+  add(t('step.theme', { t: (T[theme] || T.nexcode).n }), async () => ({ ok: true }));
+  $('#pgList').innerHTML = steps.map((s) => `<li><i class="st"></i><span>${esc(s.t)}<small></small></span></li>`).join('');
   const lis = $$('#pgList li');
   for (let i = 0; i < steps.length; i++) {
     lis[i].className = 'do'; lis[i].scrollIntoView({ block: 'nearest' });
     let r;
     try { r = await steps[i].fn(); } catch (err) {
-      lis[i].className = 'warn'; lis[i].querySelector('small').textContent = err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
-      if (i === 0) { creating = false; $('#pCancel').disabled = false; $('#pCancel').textContent = 'Voltar'; $('#pCancel').onclick = () => { $('#pCancel').onclick = null; $('#form').hidden = false; $('#prog').hidden = true; $('#pCreate').hidden = false; $('#pCancel').textContent = 'Cancelar'; }; return; }
+      lis[i].className = 'warn'; lis[i].querySelector('small').textContent = errMsg(err);
+      if (i === 0) { creating = false; $('#pCancel').disabled = false; $('#pCancel').textContent = t('np.back'); $('#pCancel').onclick = () => { $('#pCancel').onclick = null; $('#form').hidden = false; $('#prog').hidden = true; $('#pCreate').hidden = false; $('#pCancel').textContent = t('cancel'); }; return; }
       continue;
     }
-    lis[i].className = r.warn ? 'warn' : 'ok'; if (r.note) lis[i].querySelector('small').textContent = r.note;
+    lis[i].className = r.warn ? 'warn' : 'ok'; if (r.note) lis[i].querySelector('small').textContent = r.note; if (r.warn) warned = true;
     const pct = Math.round(((i + 1) / steps.length) * 100); $('#pgBar').style.width = pct + '%'; $('#pgPct').textContent = pct + '%';
   }
   SET.theme = theme; applyTheme(theme); saveSettings();
   creating = false; $('#pCancel').disabled = false;
-  if (!missing.length) { $('#pgT').textContent = `${name} está pronto`; await wait(500); $('#dlg').hidden = true; await openProject(root, { openMain: true }); toast('Projeto criado em ' + root, 'ok'); return; }
-  $('#pgT').textContent = `${name} foi criado, mas falta instalar algumas coisas`;
-  $('#pgMiss').innerHTML = `<div class="missing"><b>Não encontrei no seu computador:</b>${missing.map((id) => `<div class="mrow"><span>${esc(L[id].rt)} <span style="color:var(--mute)">para ${esc(L[id].name)}</span></span>${L[id].install?.winget ? `<button class="btn" data-inst="${id}">Instalar no terminal</button>` : `<button class="btn" data-site="${id}">Abrir página de download</button>`}</div>`).join('')}<p style="color:var(--mute);margin:10px 0 0;font-size:12.5px">Depois de instalar, feche e abra um terminal novo (botão +) para o Windows encontrar o programa.</p></div>`;
-  $('#pCancel').textContent = 'Abrir projeto';
+  if (!missing.length && warned) { $('#pgT').textContent = t('np.ready', { n: name }); $('#pCancel').textContent = t('np.openProject'); $('#pCancel').onclick = async () => { $('#pCancel').onclick = null; $('#dlg').hidden = true; await openProject(root, { openMain: true }); }; return; }
+  if (!missing.length) { $('#pgT').textContent = t('np.ready', { n: name }); await wait(500); $('#dlg').hidden = true; await openProject(root, { openMain: true }); toast(t('t.created', { p: root }), 'ok'); return; }
+  $('#pgT').textContent = t('np.missingT', { n: name });
+  $('#pgMiss').innerHTML = `<div class="missing"><b>${esc(t('np.missing'))}</b>${missing.map((id) => `<div class="mrow"><span>${esc(L[id].rt)} <span style="color:var(--mute)">${esc(t('np.for', { l: L[id].name }))}</span></span>${L[id].install?.winget ? `<button class="btn" data-inst="${id}">${esc(t('np.installTerm'))}</button>` : `<button class="btn" data-site="${id}">${esc(t('np.download'))}</button>`}</div>`).join('')}<p style="color:var(--mute);margin:10px 0 0;font-size:12.5px">${esc(t('np.afterInstall'))}</p></div>`;
+  $('#pCancel').textContent = t('np.openProject');
   $('#pCancel').onclick = async () => { $('#pCancel').onclick = null; $('#dlg').hidden = true; await openProject(root, { openMain: true }); };
   $('#pgMiss').onclick = async (e) => {
     const b = e.target.closest('[data-inst]');
-    if (b) { const id = b.dataset.inst; $('#dlg').hidden = true; $('#pCancel').onclick = null; await openProject(root, { openMain: true }); const t = await ensureTerm(); nex.term.write(t.id, `winget install -e --id ${L[id].install.winget} --accept-package-agreements --accept-source-agreements\r`); return; }
+    if (b) { const id = b.dataset.inst; $('#dlg').hidden = true; $('#pCancel').onclick = null; await openProject(root, { openMain: true }); const tm = await ensureTerm(); nex.term.write(tm.id, `winget install -e --id ${L[id].install.winget} --accept-package-agreements --accept-source-agreements\r`); return; }
     const s = e.target.closest('[data-site]'); if (s) nex.openWeb(L[s.dataset.site].install.url);
   };
 });
 
-/* ---------- Atalhos ---------- */
-document.addEventListener('keydown', (e) => {
-  const k = e.key.toLowerCase(), c = e.ctrlKey || e.metaKey;
-  let h = null;
-  if (e.key === 'Escape') { if (!menu.hidden) h = () => { menu.hidden = true; }; else if (!pal.hidden) h = closePal; else if (!$('#dlg').hidden) h = closeDlg; }
-  else if (c && !e.shiftKey && !e.altKey && k === 'p') h = () => openPal('');
-  else if (c && e.shiftKey && k === 'p') h = () => openPal('>');
-  else if (c && !e.shiftKey && k === 'g') h = () => openPal(':');
-  else if (c && e.shiftKey && k === 'o') h = () => openPal('@');
-  else if (c && e.shiftKey && k === 'f') h = () => showSide('search');
-  else if (c && e.shiftKey && k === 'e') h = () => showSide('files');
-  else if (c && e.shiftKey && k === 'x') h = () => showSide('ext');
-  else if (c && k === 's') h = e.shiftKey ? saveAll : saveActive;
-  else if (c && k === 'w') h = () => closeTab(activeId);
-  else if (c && !e.shiftKey && k === 'o') h = openFolder;
-  else if (c && e.altKey && k === 'n') h = openDlg;
-  else if (c && e.key === ',') h = () => openSpecial('settings');
-  else if (c && k === 'b') h = toggleSide;
-  else if (c && k === 'j') h = togglePanel;
-  else if (c && e.shiftKey && (e.code === 'Backquote' || e.code === 'Quote' || e.key === '"')) h = () => newTerminal();
-  else if (c && (e.code === 'Backquote' || e.code === 'Quote')) h = togglePanel;
-  else if (e.key === 'F5') h = e.shiftKey ? stop : run;
-  else if (c && e.key === 'Tab') h = () => { if (!tabs.length) return; const i = tabs.findIndex((t) => t.id === activeId); activate(tabs[(i + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length].id, true); };
-  if (h) { e.preventDefault(); e.stopPropagation(); h(); }
-}, true);
-window.addEventListener('beforeunload', () => { for (const [rel, d] of docs) if (d.dirty) nex.write(P.root, rel, d.model.getValue()); });
-
-/* ---------- Início ---------- */
-applyLayout(); applyTheme(SET.theme); renderTree(); renderExtList(); renderStatus();
+/* ================= Início ================= */
+applyLayout(); applyTheme(SET.theme); buildKeymap(); buildMenus();
+document.body.classList.add('nopanel');
+renderTree(); renderExtList(); renderStatus();
 let opened = false;
-if (SET.reopenLast && store.lastProject && (await nex.exists(store.lastProject))) opened = await openProject(store.lastProject, { quiet: true });
-if (!opened) await newTerminal();
-if (SET.showWelcome) openSpecial('welcome'); else activate(tabs[0]?.id || null);
-window.__nex = { openFile, openProject, run, tabs: () => tabs, activeId: () => activeId, previewId: () => previewId, ed, terms, openPal, openSpecial, newTerminal };
-})().catch((err) => { document.body.innerHTML = `<pre style="color:#EF4444;padding:20px;white-space:pre-wrap">Erro ao iniciar o NEXCODE:\n${String(err && err.stack || err)}</pre>`; });
+if (SET.reopenLast && store.lastProject && (await nex.exists(store.lastProject))) opened = await openProject(store.lastProject);
+if (SET.showWelcome && !opened) openSpecial('welcome'); else if (!tabs.length) activate(null);
+window.__nex = { openPath, openProject, run, tabs: () => tabs, activeId: () => activeId, previewId: () => previewId, ed, terms, openPal, openSpecial, newTerminal, sel: () => sel, setSetting, P: () => P };
+})().catch((err) => { document.body.innerHTML = `<pre style="color:#EF4444;padding:20px;white-space:pre-wrap">NEXCODE:\n${String((err && err.stack) || err)}</pre>`; });
