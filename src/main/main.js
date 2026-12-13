@@ -4,7 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
 const os = require('os');
-const { exec } = require('child_process');
+const { exec, execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const terminals = require('./terminals');
 const server = require('./server');
@@ -58,7 +58,7 @@ function createWindow() {
     backgroundColor: '#0B1120', title: 'NEXCODE', show: false,
     icon: path.join(APP_ROOT, 'assets', 'icon.png'),
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#111827', symbolColor: '#E2E8F0', height: 46 },
+    titleBarOverlay: { color: '#111827', symbolColor: '#E2E8F0', height: 40 },
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false }
   });
   Menu.setApplicationMenu(null);
@@ -200,6 +200,11 @@ ipcMain.handle('fs:openDefault', (_e, root, rel) => shell.openPath(inside(root, 
 /* ---------- Janela: zoom, tela cheia, editar, sair ---------- */
 ipcMain.handle('win:zoom', (_e, d) => { const wc = win.webContents; wc.setZoomLevel(d === 0 ? 0 : wc.getZoomLevel() + d); return wc.getZoomLevel(); });
 ipcMain.handle('win:fullscreen', () => { win.setFullScreen(!win.isFullScreen()); return win.isFullScreen(); });
+ipcMain.handle('win:theme', (_e, { color, symbolColor } = {}) => {
+  if (!/^#[\da-f]{6}$/i.test(color || '') || !/^#[\da-f]{6}$/i.test(symbolColor || '')) throw new Error('Cores da barra de título inválidas.');
+  if (process.platform === 'win32') win.setTitleBarOverlay({ color, symbolColor, height: 40 });
+  return true;
+});
 ipcMain.handle('win:devtools', () => win.webContents.toggleDevTools());
 ipcMain.handle('win:quit', () => app.quit());
 ipcMain.handle('edit:role', (_e, role) => { const wc = win.webContents; if (['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll', 'delete'].includes(role)) wc[role](); return true; });
@@ -236,6 +241,91 @@ ipcMain.handle('runtime:check', async (_e, cmd, pattern) => {
   return { ok, version: ok ? (text.split(/\r?\n/).find(l => l.trim()) || '').trim().slice(0, 80) : '' };
 });
 ipcMain.handle('runtime:exec', async (_e, cmd, cwd, timeout) => run(cmd, { cwd, timeout: timeout || 180000 }));
+
+/* ---------- Git e autenticação GitHub para Controle do Código-Fonte ---------- */
+function execFileResult(file, args, opts = {}) {
+  return new Promise((resolve) => {
+    execFile(file, args, { cwd: opts.cwd, timeout: opts.timeout || 15000, windowsHide: true, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8' }, (err, stdout, stderr) => {
+      resolve({ ok: !err, code: err?.code ?? 0, missing: err?.code === 'ENOENT', stdout: String(stdout || ''), stderr: String(stderr || '') });
+    });
+  });
+}
+function scmRoot(root) {
+  if (typeof root !== 'string' || !path.isAbsolute(root) || !fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new Error('Pasta de projeto inválida.');
+  return path.resolve(root);
+}
+function isGitHubRemote(value) {
+  const remote = String(value || '').trim();
+  if (/^git@github\.com:/i.test(remote)) return true;
+  try { const url = new URL(remote); return ['https:', 'http:', 'ssh:', 'git:'].includes(url.protocol) && url.hostname.toLowerCase() === 'github.com'; } catch { return false; }
+}
+async function scmStatus(root) {
+  const cwd = scmRoot(root);
+  const [repo, auth] = await Promise.all([
+    execFileResult('git', ['-C', cwd, 'rev-parse', '--show-toplevel']),
+    execFileResult('gh', ['auth', 'status', '--hostname', 'github.com'])
+  ]);
+  const base = { gitAvailable: !repo.missing, ghInstalled: !auth.missing, authenticated: auth.ok, remoteGithub: false, connected: false, repo: false, branch: '', files: [] };
+  if (!repo.ok) return base;
+  const [remotes, branch, status] = await Promise.all([
+    execFileResult('git', ['-C', cwd, 'remote', '-v']),
+    execFileResult('git', ['-C', cwd, 'branch', '--show-current']),
+    execFileResult('git', ['-C', cwd, 'status', '--porcelain=v1', '-z', '--untracked-files=all'])
+  ]);
+  if (!remotes.ok || !branch.ok || !status.ok) throw new Error((remotes.stderr || branch.stderr || status.stderr || 'Falha ao consultar o repositório Git.').trim());
+  const remoteUrls = remotes.stdout.split(/\r?\n/).map((line) => line.match(/^\S+\s+(.+?)\s+\((?:fetch|push)\)$/)?.[1]).filter(Boolean);
+  const files = [];
+  const items = status.stdout.split('\0');
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (!item) continue;
+    const code = item.slice(0, 2), file = item.slice(3);
+    if (/[RC]/.test(code)) i++;
+    files.push({ path: file, code, staged: code[0] !== ' ' && code[0] !== '?', unstaged: code[1] !== ' ' || code === '??' });
+  }
+  const remoteGithub = remoteUrls.some(isGitHubRemote);
+  return { ...base, repo: true, branch: branch.stdout.trim() || 'HEAD', files, remoteGithub, connected: auth.ok && remoteGithub };
+}
+function scmFile(root, rel) {
+  if (typeof rel !== 'string' || !rel || rel.includes('\0')) throw new Error('Caminho de arquivo inválido.');
+  inside(root, rel);
+  return rel;
+}
+function assertGitResult(result, fallback) {
+  if (!result.ok) throw new Error((result.stderr || result.stdout || fallback).trim());
+}
+ipcMain.handle('scm:status', (_e, root) => scmStatus(root));
+ipcMain.handle('scm:stage', async (_e, root, rel, staged) => {
+  const cwd = scmRoot(root), file = scmFile(cwd, rel);
+  let args;
+  if (staged) args = ['-C', cwd, 'add', '--', file];
+  else {
+    const repo = await execFileResult('git', ['-C', cwd, 'rev-parse', '--show-toplevel']);
+    assertGitResult(repo, 'A pasta aberta não é um repositório Git.');
+    const head = await execFileResult('git', ['-C', cwd, 'rev-parse', '--verify', 'HEAD']);
+    args = head.ok ? ['-C', cwd, 'restore', '--staged', '--', file] : ['-C', cwd, 'rm', '--cached', '-f', '--', file];
+  }
+  const result = await execFileResult('git', args);
+  assertGitResult(result, 'Não foi possível alterar o estado do arquivo.');
+  return true;
+});
+ipcMain.handle('scm:stageAll', async (_e, root) => {
+  const cwd = scmRoot(root), result = await execFileResult('git', ['-C', cwd, 'add', '-A']);
+  assertGitResult(result, 'Não foi possível preparar as alterações.');
+  return true;
+});
+ipcMain.handle('scm:commit', async (_e, root, message) => {
+  const cwd = scmRoot(root), text = typeof message === 'string' ? message.trim() : '';
+  if (!text) throw new Error('A mensagem do commit não pode ficar vazia.');
+  const state = await scmStatus(cwd);
+  if (!state.repo) throw new Error('A pasta aberta não é um repositório Git.');
+  if (!state.authenticated) throw new Error('Autentique-se no GitHub com gh auth login antes de criar commits.');
+  if (!state.remoteGithub) throw new Error('Adicione um remoto do GitHub antes de criar commits.');
+  if (!state.files.some((file) => file.staged)) throw new Error('Prepare pelo menos uma alteração antes do commit.');
+  const result = await execFileResult('git', ['-C', cwd, 'commit', '-m', text], { timeout: 120000 });
+  assertGitResult(result, 'O Git não conseguiu criar o commit.');
+  return true;
+});
 
 /* ---------- Terminais ---------- */
 ipcMain.handle('term:create', (_e, opts) => terminals.create(opts, send));
