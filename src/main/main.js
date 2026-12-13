@@ -28,9 +28,10 @@ function writeStore(data) {
 
 /* Garante que um caminho relativo fica dentro da pasta do projeto */
 function inside(root, rel) {
+  if (typeof rel !== 'string') throw new Error('Caminho inválido');
   const full = path.resolve(root, rel || '.');
-  const r = path.resolve(root);
-  if (full !== r && !full.startsWith(r + path.sep)) throw new Error('Caminho fora do projeto');
+  const relative = path.relative(path.resolve(root), full);
+  if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) throw new Error('Caminho fora do projeto');
   return full;
 }
 
@@ -70,8 +71,12 @@ function createWindow() {
 app.whenReady().then(() => {
   protocol.handle('nex', (req) => {
     const u = new URL(req.url);
-    const file = path.normalize(path.join(APP_ROOT, decodeURIComponent(u.pathname)));
-    if (!file.startsWith(APP_ROOT)) return new Response('Proibido', { status: 403 });
+    let file;
+    try { file = inside(APP_ROOT, decodeURIComponent(u.pathname).replace(/^[/\\]+/, '')); }
+    catch (err) {
+      if (err instanceof URIError) return new Response('URL inválida', { status: 400 });
+      return new Response('Proibido', { status: 403 });
+    }
     return net.fetch(pathToFileURL(file).toString());
   });
   createWindow();
@@ -96,7 +101,9 @@ ipcMain.handle('dialog:pickFolder', async (_e, { title, defaultPath } = {}) => {
 
 ipcMain.handle('project:create', async (_e, { base, folder, files }) => {
   if (!base || !folder) throw new Error('Informe o local e o nome da pasta.');
-  const root = path.join(base, folder);
+  if (path.isAbsolute(folder)) throw new Error('O nome da pasta precisa ser relativo ao local escolhido.');
+  const root = inside(base, folder);
+  if (root === path.resolve(base)) throw new Error('Informe um nome de pasta válido.');
   if (fs.existsSync(root) && (await fsp.readdir(root)).length) throw new Error('Essa pasta já existe e não está vazia.');
   await fsp.mkdir(root, { recursive: true });
   for (const [rel, content] of Object.entries(files)) {

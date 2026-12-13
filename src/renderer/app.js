@@ -593,25 +593,87 @@ const persistState = debounce(() => nex.store.set({ projects: pstate }), 500);
 const SHELL_NAME = { powershell: 'PowerShell', cmd: 'Prompt de Comando', bash: 'Git Bash' };
 async function newTerminal(kind = SET.shell, cwd) {
   document.body.classList.remove('nopanel');
-  const el = document.createElement('div'); el.className = 'xt'; $('#terms').appendChild(el);
-  const xt = new Terminal({ fontFamily: FONTS[SET.fontFamily], fontSize: SET.termFontSize, cursorBlink: SET.termCursorBlink, theme: termTheme(T[SET.theme] || T.nexcode), scrollback: 5000, allowTransparency: true });
-  const fit = new FitAddon.FitAddon(); xt.loadAddon(fit); xt.open(el); try { fit.fit(); } catch {}
-  const r = await nex.term.create({ cwd: cwd || P?.root, shell: kind, cols: xt.cols, rows: xt.rows, venv: SET.venv && !!P?.venv });
-  const n = [...terms.values()].filter((x) => x.name === r.name).length;
-  const tm = { id: r.id, xt, fit, el, name: r.name, label: r.name + (n ? ' ' + (n + 1) : ''), mode: r.mode, buf: '' };
-  terms.set(r.id, tm);
-  xt.onData((d) => (tm.mode === 'pty' ? nex.term.write(tm.id, d) : pipeInput(tm, d)));
-  xt.onResize(({ cols, rows }) => nex.term.resize(tm.id, cols, rows));
-  if (tm.mode === 'pipe') xt.write(`\x1b[90mNEXCODE · ${r.name} — ${r.cwd}\x1b[0m\r\n`);
-  selectTerm(r.id); saveProjectState();
-  return tm;
+  let el, xt, id;
+  try {
+    el = document.createElement('div'); el.className = 'xt'; $('#terms').appendChild(el);
+    xt = new Terminal({ fontFamily: FONTS[SET.fontFamily], fontSize: SET.termFontSize, cursorBlink: SET.termCursorBlink, theme: termTheme(T[SET.theme] || T.nexcode), scrollback: 5000, allowTransparency: true });
+    const fit = new FitAddon.FitAddon(); xt.loadAddon(fit); xt.open(el); try { fit.fit(); } catch {}
+    const r = await nex.term.create({ cwd: cwd || P?.root, shell: kind, cols: xt.cols, rows: xt.rows, venv: SET.venv && !!P?.venv });
+    id = r.id;
+    const n = [...terms.values()].filter((x) => x.name === r.name).length;
+    const tm = { id: r.id, xt, fit, el, name: r.name, label: r.name + (n ? ' ' + (n + 1) : ''), mode: r.mode, buf: '', cursor: 0, history: [], historyIndex: 0, inputPending: '' };
+    terms.set(r.id, tm);
+    xt.onData((d) => (tm.mode === 'pty' ? nex.term.write(tm.id, d) : pipeInput(tm, d)));
+    xt.onResize(({ cols, rows }) => nex.term.resize(tm.id, cols, rows));
+    if (tm.mode === 'pipe') xt.write(`\x1b[90mNEXCODE · ${r.name} — ${r.cwd}\x1b[0m\r\n`);
+    selectTerm(r.id); saveProjectState();
+    return tm;
+  } catch (err) {
+    if (id != null) { terms.delete(id); nex.term.kill(id); }
+    xt?.dispose(); el?.remove();
+    if (!terms.size) hidePanelSilent();
+    toast(errMsg(err), 'err');
+    throw err;
+  }
 }
 function pipeInput(tm, d) {
-  for (const ch of d) {
-    if (ch === '\r') { tm.xt.write('\r\n'); nex.term.write(tm.id, tm.buf + '\r'); tm.buf = ''; }
-    else if (ch === '\x7f') { if (tm.buf) { tm.buf = tm.buf.slice(0, -1); tm.xt.write('\b \b'); } }
-    else if (ch === '\x03') { nex.term.write(tm.id, '\x03'); tm.buf = ''; }
-    else if (ch >= ' ') { tm.buf += ch; tm.xt.write(ch); }
+  const redraw = (previousLength) => {
+    tm.xt.write('\r' + tm.buf + ' '.repeat(Math.max(0, previousLength - tm.buf.length)) + '\r');
+    if (tm.buf.length > tm.cursor) tm.xt.write(`\x1b[${tm.buf.length - tm.cursor}D`);
+  };
+  tm.inputPending += d;
+  while (tm.inputPending) {
+    if (tm.inputPending === '\x1b') break;
+    if (tm.inputPending.startsWith('\x1b[')) {
+      const end = tm.inputPending.slice(2).search(/[A-Za-z~]/);
+      if (end < 0) break;
+      const key = tm.inputPending.slice(0, end + 3);
+      tm.inputPending = tm.inputPending.slice(end + 3);
+      if (key === '\x1b[A' || key === '\x1b[B') {
+        const previousLength = tm.buf.length;
+        if (key === '\x1b[A' && tm.historyIndex > 0) tm.historyIndex--;
+        if (key === '\x1b[B' && tm.historyIndex < tm.history.length) tm.historyIndex++;
+        tm.buf = tm.history[tm.historyIndex] || '';
+        tm.cursor = tm.buf.length;
+        redraw(previousLength);
+      } else if (key === '\x1b[D' && tm.cursor > 0) {
+        tm.cursor--; tm.xt.write('\x1b[D');
+      } else if (key === '\x1b[C' && tm.cursor < tm.buf.length) {
+        tm.cursor++; tm.xt.write('\x1b[C');
+      } else if (key === '\x1b[H' || key === '\x1b[1~') {
+        tm.xt.write(`\x1b[${tm.cursor}D`); tm.cursor = 0;
+      } else if (key === '\x1b[F' || key === '\x1b[4~') {
+        tm.xt.write(`\x1b[${tm.buf.length - tm.cursor}C`); tm.cursor = tm.buf.length;
+      } else if (key === '\x1b[3~' && tm.cursor < tm.buf.length) {
+        const previousLength = tm.buf.length;
+        tm.buf = tm.buf.slice(0, tm.cursor) + tm.buf.slice(tm.cursor + 1);
+        redraw(previousLength);
+      }
+      continue;
+    }
+    const ch = tm.inputPending[0];
+    tm.inputPending = tm.inputPending.slice(1);
+    if (ch === '\x1b') continue;
+    if (ch === '\r' || ch === '\n') {
+      tm.xt.write('\r\n');
+      if (tm.buf && tm.history.at(-1) !== tm.buf) tm.history.push(tm.buf);
+      tm.historyIndex = tm.history.length;
+      nex.term.write(tm.id, tm.buf + '\r');
+      tm.buf = ''; tm.cursor = 0;
+    } else if (ch === '\x7f' || ch === '\b') {
+      if (tm.cursor > 0) {
+        const previousLength = tm.buf.length;
+        tm.buf = tm.buf.slice(0, tm.cursor - 1) + tm.buf.slice(tm.cursor);
+        tm.cursor--; redraw(previousLength);
+      }
+    } else if (ch === '\x03') {
+      nex.term.write(tm.id, '\x03'); tm.buf = ''; tm.cursor = 0; tm.historyIndex = tm.history.length;
+      tm.xt.write('\r\n');
+    } else if (ch >= ' ') {
+      tm.buf = tm.buf.slice(0, tm.cursor) + ch + tm.buf.slice(tm.cursor);
+      tm.cursor++; tm.xt.write(ch);
+      if (tm.cursor < tm.buf.length) redraw(tm.buf.length);
+    }
   }
 }
 nex.term.onData((id, d) => terms.get(id)?.xt.write(d));
