@@ -51,6 +51,7 @@ contextBridge.exposeInMainWorld('nex', {
     onError: (fn) => ipcRenderer.on('term:error', (_e, id, message) => fn(id, message))
   },
   startServer: (root, port) => ipcRenderer.invoke('server:start', root, port),
+  startProxy: (root, target, port) => ipcRenderer.invoke('server:proxy', root, target, port),
   openWeb: (url) => ipcRenderer.invoke('shell:openWeb', url),
   openUrl: (url, browser) => ipcRenderer.invoke('shell:openUrl', url, browser),
   ports: { list: () => ipcRenderer.invoke('system:ports') },

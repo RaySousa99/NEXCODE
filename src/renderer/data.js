@@ -1,7 +1,7 @@
 // NEXCODE — dados: linguagens, combinações, extensões, temas e novidades
 (() => {
 const SC = '<' + '/script>';
-const VERSION = '0.4.1';
+const VERSION = '0.4.2';
 
 /* rt: o que precisa estar instalado · check: comando para verificar · install: como instalar */
 const LANGS = [
@@ -136,6 +136,12 @@ const RUN = {
 };
 
 const CHANGELOG = [
+  { v: '0.4.2', date: 'dezembro de 2026', title: 'Enter, links no terminal e site em tempo real', items: [
+    'Enter volta a completar com a sugestão selecionada na lista (qualquer tipo de item); o Tab continua completando a linha inteira.',
+    'Links do terminal, como o endereço do servidor Django, abrem no navegador com Ctrl+clique.',
+    'Soltar um arquivo do Explorador dentro do editor abre o arquivo em vez de escrever o caminho no código (o texto "…style.css$0" que aparecia no site).',
+    'Site em tempo real: com o play, qualquer alteração salva no projeto (inclusive fora do NEXCODE) atualiza o navegador sozinha, também em projetos Django.'
+  ] },
   { v: '0.4.1', date: 'dezembro de 2026', title: 'Correções e Tab de volta', items: [
     'O Tab volta a completar a linha inteira (texto cinza) mesmo quando a lista de sugestões abre junto; o Enter continua igual.',
     'Portas: o painel reconhece servidores no Windows em português e em outros idiomas.',

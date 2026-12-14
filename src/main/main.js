@@ -383,6 +383,7 @@ ipcMain.handle('shell:openWeb', (_e, url) => { if (!/^https:\/\//.test(url)) thr
 
 /* ---------- Servidor local (sites) e navegador ---------- */
 ipcMain.handle('server:start', (_e, root, port) => server.start(root, port || 5500));
+ipcMain.handle('server:proxy', (_e, root, target, port) => server.startProxy(root, target || 8000, (port || 5500) + 1));
 ipcMain.handle('shell:openUrl', async (_e, url, browser) => {
   if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(url)) throw new Error('Endereço não permitido');
   const exe = { chrome: 'chrome', edge: 'msedge', firefox: 'firefox' }[browser];

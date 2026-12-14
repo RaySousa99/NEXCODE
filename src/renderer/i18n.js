@@ -124,6 +124,8 @@ const D = {
   'scm.pullDone': ['Alterações recebidas do remoto.', 'Changes pulled from the remote.', 'Cambios recibidos del remoto.'],
   'scm.noRemote': ['Este repositório não tem remoto configurado.', 'This repository has no remote configured.', 'Este repositorio no tiene remoto configurado.'],
   'scm.syncAuth': ['O remoto recusou o acesso. Conecte sua conta do GitHub (gh auth login) e tente de novo.', 'The remote refused access. Connect your GitHub account (gh auth login) and try again.', 'El remoto rechazó el acceso. Conecta tu cuenta de GitHub (gh auth login) e inténtalo de nuevo.'],
+  'term.linkHint': ['Ctrl+clique para abrir no navegador', 'Ctrl+click to open in the browser', 'Ctrl+clic para abrir en el navegador'],
+  'term.liveDjango': ['Site com atualização automática em {u}', 'Live-reloading site at {u}', 'Sitio con recarga automática en {u}'],
   'debug.exited': ['Processo Node.js encerrado.', 'Node.js process exited.', 'Proceso Node.js finalizado.'],
   'debug.tsUnsupported': ['Este Node.js não oferece suporte à execução direta de TypeScript. Atualize o Node.js para uma versão com remoção de tipos integrada.', 'This Node.js version cannot run TypeScript directly. Upgrade to a version with built-in type stripping.', 'Esta versión de Node.js no ejecuta TypeScript directamente. Actualiza a una versión con eliminación de tipos integrada.'],
   'debug.noSession': ['Inicie uma sessão de depuração primeiro.', 'Start a debug session first.', 'Inicia primero una sesión de depuración.'],

@@ -3,7 +3,13 @@
 Editor de código multi-linguagem para Windows, feito com Electron e o mesmo editor do VS Code (Monaco).
 Cria projetos prontos, instala o que cada linguagem precisa, roda o código num terminal de verdade e ajuda a digitar com sugestões e correções automáticas.
 
-**Versão atual:** 0.4.0 · gratuito
+**Versão atual:** 0.4.2 · gratuito
+
+![NEXCODE rodando um projeto Django com editor dividido, terminal e sugestão de linha inteira](docs/capa.webp)
+
+![Recursos do NEXCODE: Tab completa a linha inteira, Ctrl+clique abre o servidor, editor dividido e site em tempo real](docs/recursos.webp)
+
+![Tela de boas-vindas com as novidades da versão e o painel de controle do código-fonte](docs/boas-vindas.webp)
 
 ## Como rodar
 
@@ -27,15 +33,16 @@ npm start
 - **Menus e abas responsivos:** as ações do editor só aparecem com um arquivo aberto; as abas continuam acessíveis quando a barra lateral é recolhida. Os menus se adaptam à largura da janela.
 - **Idioma da interface:** escolha nas Configurações entre Português (Brasil), English e Español. Português (Brasil) é o padrão.
 - **Extensões do NEXCODE:** pesquise o catálogo, abra detalhes e registre/remova extensões por projeto. A sincronização de versão atualiza o registro do projeto; o código e suas atualizações são distribuídos com o aplicativo.
-- **Controle do código-fonte (Ctrl+Shift+G):** veja alterações, prepare arquivos e crie commits. Requer Git, GitHub CLI (`gh auth login`) autenticado e um remoto do GitHub. Commits são locais; o NEXCODE não faz push automático.
-- **Executar (F5):** roda o arquivo no terminal ou abre o site no navegador, que recarrega ao salvar.
+- **Controle do código-fonte (Ctrl+Shift+G):** veja alterações, prepare arquivos e crie commits locais (só precisa do Git). Com um remoto configurado, os botões Enviar (push) e Receber (pull) sincronizam; funciona também com o projeto numa subpasta do repositório.
+- **Executar (F5):** roda o arquivo no terminal ou abre o site no navegador. O site atualiza em tempo real a cada alteração salva no projeto, inclusive em projetos Django (o navegador abre por um proxy do NEXCODE que recarrega a página).
+- **Links no terminal:** endereços como o do servidor Django abrem no navegador com Ctrl+clique.
 - **Pesquisa no topo (Ctrl+P):** arquivos, `>` comandos, `:` linha, `@` símbolos, `%` texto em todo o projeto.
-- **Sugestões e correções:** sugestão do resto da linha (Tab aceita), `<` e `>` esquecidos no HTML, `;` no fim da linha, parênteses e aspas que ficaram abertos, `:` no Python e palavras digitadas errado (`boddy` → `body`). Ctrl+Z desfaz.
+- **Sugestões e correções:** sugestão do resto da linha (Tab aceita), lista de sugestões (Enter completa com o item selecionado), `<` e `>` esquecidos no HTML, `;` no fim da linha, parênteses e aspas que ficaram abertos, `:` no Python e palavras digitadas errado (`boddy` → `body`). Ctrl+Z desfaz.
 - **Configurações** em seções, com pesquisa. **Boas-vindas** com as novidades de cada versão.
 
-## Novidades da 0.4.0
+## Novidades da 0.4.2
 
-Abas e menus responsivos, controles de janela mais compactos, correções de copiar/colar e de caracteres no terminal, seletor de idioma destacado e melhorias no controle do código-fonte e extensões. Veja o [CHANGELOG](CHANGELOG.md).
+Enter volta a completar com a sugestão selecionada, links do terminal com Ctrl+clique, arrastar arquivo para o editor não escreve mais o caminho no código e site em tempo real (também no Django). A 0.4.1 trouxe de volta o Tab da linha inteira e corrigiu portas, depurador, editor dividido e Git. Veja o [CHANGELOG](CHANGELOG.md).
 
 ## Estrutura
 
@@ -43,6 +50,8 @@ Abas e menus responsivos, controles de janela mais compactos, correções de cop
 src/main/      processo principal: arquivos, terminais, servidor local
 src/renderer/  interface: editor, explorador, abas, terminal, configurações
 assets/        ícone
+docs/          imagens do README
+test/          testes (npm test)
 ```
 
 Feito por [Ray Sousa](https://raysousa.com.br).

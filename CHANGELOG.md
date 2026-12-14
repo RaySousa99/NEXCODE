@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 0.4.2 — dezembro de 2026
+- Enter volta a completar com a sugestão selecionada na lista (qualquer tipo de item); o Tab continua completando a linha inteira.
+- Links do terminal, como o endereço do servidor Django, abrem no navegador com Ctrl+clique.
+- Soltar um arquivo do Explorador dentro do editor abre o arquivo em vez de escrever o caminho no código (o texto "…style.css$0" que aparecia no site).
+- Site em tempo real: com o play, qualquer alteração salva no projeto (inclusive fora do NEXCODE) atualiza o navegador sozinha, também em projetos Django.
+
 ## 0.4.1 — dezembro de 2026
 - O Tab volta a completar a linha inteira (texto cinza) mesmo quando a lista de sugestões abre junto; o Enter continua igual.
 - Portas: o painel reconhece servidores no Windows em português e em outros idiomas.

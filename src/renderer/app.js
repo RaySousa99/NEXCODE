@@ -75,7 +75,9 @@ const editorOpts = () => ({
   inlineSuggest: { enabled: SET.inlineSuggest, suppressSuggestions: true, showToolbar: 'never' }, quickSuggestions: SET.suggestions, suggestOnTriggerCharacters: SET.suggestions,
   tabCompletion: 'on', acceptSuggestionOnEnter: 'off', formatOnPaste: SET.formatOnPaste, formatOnType: SET.formatOnType, autoIndent: 'full'
 });
-const createEditor = (container) => monaco.editor.create(container, { model: null, automaticLayout: true, smoothScrolling: true, scrollBeyondLastLine: false, padding: { top: 6 }, bracketPairColorization: { enabled: true }, guides: { bracketPairs: true }, stickyScroll: { enabled: true }, fixedOverflowWidgets: true, glyphMargin: true, renderWhitespace: 'selection', ...editorOpts() });
+const createEditor = (container) => monaco.editor.create(container, { model: null, automaticLayout: true, smoothScrolling: true, scrollBeyondLastLine: false, padding: { top: 6 }, bracketPairColorization: { enabled: true }, guides: { bracketPairs: true }, stickyScroll: { enabled: true }, fixedOverflowWidgets: true, glyphMargin: true, renderWhitespace: 'selection',
+  // soltar arquivos no editor abre o arquivo (como no VS Code); o Monaco escrevia o caminho no código com \\ e $0
+  dropIntoEditor: { enabled: false }, ...editorOpts() });
 const editorLayout = window.NEX_EDITOR_LAYOUT;
 const groupLayoutEl = $('#groupLayout');
 const groups = new Map();
@@ -87,15 +89,9 @@ let editorKeysBound = false;
 function bindEditorKeys(editor) {
   if (editorKeysBound) return;
   editorKeysBound = true;
-  editor.addCommand(monaco.KeyCode.Enter, () => {
-    const target = focusedEditor();
-    const item = target.getContribution('editor.contrib.suggestController')?.widget?.value?.getFocusedItem?.();
-    if (item?.completion && !(item.completion.insertTextRules & monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet)) {
-      target.trigger('nexcode', 'acceptSelectedSuggestion', {});
-    } else {
-      target.trigger('nexcode', 'type', { text: '\n' });
-    }
-  }, 'suggestWidgetVisible && suggestWidgetHasFocusedSuggestion');
+  // Enter: com a lista de sugestões aberta, completa com o item selecionado (qualquer tipo de item).
+  // Sem a lista, o Enter quebra a linha normalmente. A linha inteira (texto cinza) é só do Tab.
+  editor.addCommand(monaco.KeyCode.Enter, () => focusedEditor().trigger('nexcode', 'acceptSelectedSuggestion', {}), 'editorTextFocus && suggestWidgetVisible && suggestWidgetHasFocusedSuggestion');
   editor.addCommand(monaco.KeyCode.Tab, () => {
     const target = focusedEditor();
     // linha cinza visível: aceita; senão, se existe completação de linha (a lista de sugestões estava por cima), insere ela
@@ -1237,6 +1233,7 @@ async function newTerminal(kind = SET.shell, cwd) {
     el = document.createElement('div'); el.className = 'xt'; $('#terms').appendChild(el);
     xt = new Terminal({ fontFamily: FONTS[SET.fontFamily], fontSize: SET.termFontSize, cursorBlink: SET.termCursorBlink, theme: termTheme(T[SET.theme] || T.nexcode), scrollback: 5000, allowTransparency: true });
     const fit = new FitAddon.FitAddon(); xt.loadAddon(fit); xt.open(el);
+    addTerminalLinks(xt);
     try {
       const initialSize = fit.proposeDimensions();
       if (initialSize?.cols > 0 && initialSize?.rows > 0) fit.fit();
@@ -1308,6 +1305,31 @@ async function readTermClipboard() {
   }
   if (typeof navigator.clipboard?.readText === 'function') return navigator.clipboard.readText();
   throw electronError || new Error(t('ex.clipboardUnavailable'));
+}
+/* Links no terminal (ex.: "Starting development server at http://127.0.0.1:8000/"): Ctrl+clique abre no navegador */
+const TERM_URL = /\bhttps?:\/\/[^\s"'<>()\[\]{}`]+/g;
+function addTerminalLinks(xt) {
+  xt.registerLinkProvider({
+    provideLinks(y, callback) {
+      const line = xt.buffer.active.getLine(y - 1);
+      if (!line) { callback(undefined); return; }
+      const text = line.translateToString(true), links = [];
+      for (const m of text.matchAll(TERM_URL)) {
+        const url = m[0].replace(/[.,;:!?]+$/, '');
+        links.push({
+          text: url,
+          range: { start: { x: m.index + 1, y }, end: { x: m.index + url.length, y } },
+          decorations: { underline: true, pointerCursor: true },
+          hover: (event) => { event.target.title = t('term.linkHint'); },
+          activate: (event, link) => {
+            if (!(event.ctrlKey || event.metaKey)) return;
+            nex.openUrl(link, SET.browser).catch((err) => toast(errMsg(err), 'err'));
+          }
+        });
+      }
+      callback(links.length ? links : undefined);
+    }
+  });
 }
 function pipeInput(tm, d) {
   // Redesenha só a linha digitada (a partir do início do texto, sem apagar o prompt do shell).
@@ -1447,8 +1469,15 @@ async function run() {
     logOutput('runtime', t('out.running', { c: cmd }) + '\n');
     if (tm.mode === 'pipe') tm.xt.write(cmd + '\r\n');
     nex.term.write(tm.id, cmd + '\r');
-    setTimeout(() => nex.openUrl('http://127.0.0.1:8000/', SET.browser).catch(() => {}), 3000);
-    toast(t('t.opening', { u: 'http://127.0.0.1:8000/' }), 'info');
+    // o navegador abre pelo proxy do NEXCODE, que repassa para o Django (8000) e recarrega a página a cada alteração
+    let url = 'http://127.0.0.1:8000/';
+    try {
+      const port = await nex.startProxy(P.root, 8000, SET.port);
+      url = `http://127.0.0.1:${port}/`;
+      setTimeout(() => tm.xt.write(`\r\n\x1b[36m● ${t('term.liveDjango', { u: url })}\x1b[0m \x1b[90m${t('term.reload')}\x1b[0m\r\n`), 2500);
+    } catch (err) { logOutput('runtime', `${errMsg(err)}\n`); }
+    setTimeout(() => nex.openUrl(url, SET.browser).catch(() => {}), 3000);
+    toast(t('t.opening', { u: url }), 'info');
     return;
   }
   const hasIndex = P.files.some((f) => f.p === 'index.html');
