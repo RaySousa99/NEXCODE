@@ -1,7 +1,7 @@
 // Terminais reais: usa node-pty (como o VS Code) e, se não estiver disponível, um modo simples por pipes
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const { StringDecoder } = require('string_decoder');
 
 let pty = null;
@@ -31,18 +31,41 @@ function activateCmd(cwd, shellName) {
   return win ? 'source .venv/Scripts/activate\n' : 'source .venv/bin/activate\n';
 }
 
+/* Fechar o terminal encerra tudo o que rodou nele (ex.: python manage.py runserver), como no VS Code.
+   Matar só o shell deixava o servidor vivo ocupando a porta. */
+function killTree(pid) {
+  if (!pid) return;
+  if (process.platform === 'win32') {
+    try { spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 5000 }); } catch {}
+    return;
+  }
+  const children = new Map();
+  try {
+    const out = spawnSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8', timeout: 3000 }).stdout || '';
+    for (const line of out.split('\n')) {
+      const [child, parent] = line.trim().split(/\s+/).map(Number);
+      if (child && parent) children.set(parent, [...(children.get(parent) || []), child]);
+    }
+  } catch {}
+  const all = [];
+  const walk = (id) => { for (const c of children.get(id) || []) { walk(c); all.push(c); } };
+  walk(pid); all.push(pid);
+  for (const id of all) { try { process.kill(id, 'SIGTERM'); } catch {} }
+  setTimeout(() => { for (const id of all) { try { process.kill(id, 'SIGKILL'); } catch {} } }, 1500).unref?.();
+}
+
 function create({ cwd, shell, cols, rows, venv }, send) {
   const id = nextId++;
   const sh = shellFor(shell);
   const dir = cwd && fs.existsSync(cwd) ? cwd : require('os').homedir();
   if (pty) {
     const p = pty.spawn(sh.file, sh.args, { name: 'xterm-256color', cols: cols || 80, rows: rows || 24, cwd: dir, env: process.env, useConpty: true });
-    terms.set(id, { write: (d) => p.write(d), resize: (c, r) => { try { p.resize(c, r); } catch {} }, kill: () => { try { p.kill(); } catch {} } });
+    terms.set(id, { write: (d) => p.write(d), resize: (c, r) => { try { p.resize(c, r); } catch {} }, kill: () => { killTree(p.pid); try { p.kill(); } catch {} } });
     p.onData((d) => send('term:data', id, d));
     p.onExit(() => { terms.delete(id); send('term:exit', id); });
   } else {
     const p = spawn(sh.file, sh.args.filter(a => a !== '-i'), { cwd: dir, env: process.env, windowsHide: true });
-    terms.set(id, { write: (d) => p.stdin.write(d.replace(/\r(?!\n)/g, '\r\n')), resize: () => {}, kill: () => p.kill() });
+    terms.set(id, { write: (d) => p.stdin.write(d.replace(/\r(?!\n)/g, '\r\n')), resize: () => {}, kill: () => { killTree(p.pid); try { p.kill(); } catch {} } });
     const stdoutDecoder = new StringDecoder('utf8');
     const stderrDecoder = new StringDecoder('utf8');
     p.stdout.on('data', (d) => { const text = stdoutDecoder.write(d); if (text) send('term:data', id, text); });

@@ -23,6 +23,12 @@ npm start
 
 `npm run dev` abre junto as ferramentas de desenvolvedor.
 
+## Instalador (.exe) e atualização automática
+
+`npm run dist` gera `dist\NEXCODE-Setup-<versão>.exe` (instalador de um clique, sem precisar de administrador) e o `latest.yml`.
+Para publicar uma versão: suba a versão no `package.json`, gere o instalador e crie um Release no GitHub com a tag `v<versão>` contendo `NEXCODE-Setup-<versão>.exe`, `NEXCODE-Setup-<versão>.exe.blockmap` e `latest.yml`.
+O NEXCODE instalado confere os Releases ao abrir e a cada 4 horas, baixa a versão nova sozinho e instala ao reiniciar.
+
 ## O que já faz
 
 - **Novo projeto:** nome, local (botão Procurar abre o seletor do Windows), nome da pasta, plataforma, linguagens que combinam entre si, extensões e tema com exemplo ao vivo.

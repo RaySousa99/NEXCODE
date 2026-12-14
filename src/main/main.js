@@ -82,6 +82,38 @@ app.whenReady().then(() => {
     return net.fetch(pathToFileURL(file).toString());
   });
   createWindow();
+  setupUpdates();
+});
+
+/* ---------- Atualização automática (versão instalada pelo .exe) ----------
+   Procura versões novas nos Releases do GitHub, baixa sozinho e instala ao reiniciar ou ao fechar o app.
+   Rodando pelo código (npm start) não faz nada. */
+let autoUpdater = null;
+function setupUpdates() {
+  if (!app.isPackaged) return;
+  try { ({ autoUpdater } = require('electron-updater')); } catch { autoUpdater = null; return; }
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('checking-for-update', () => send('update:status', { state: 'checking' }));
+  autoUpdater.on('update-not-available', () => send('update:status', { state: 'none', version: app.getVersion() }));
+  autoUpdater.on('update-available', (info) => send('update:status', { state: 'downloading', version: info.version }));
+  autoUpdater.on('download-progress', (p) => send('update:status', { state: 'progress', percent: Math.round(p.percent || 0) }));
+  autoUpdater.on('update-downloaded', (info) => send('update:status', { state: 'ready', version: info.version }));
+  autoUpdater.on('error', (err) => send('update:status', { state: 'error', message: String(err?.message || err) }));
+  const check = () => autoUpdater.checkForUpdates().catch(() => {});
+  setTimeout(check, 8000);
+  setInterval(check, 4 * 60 * 60 * 1000);
+}
+ipcMain.handle('update:check', async () => {
+  if (!autoUpdater) return { state: 'dev' };
+  await autoUpdater.checkForUpdates();
+  return { state: 'checking' };
+});
+ipcMain.handle('update:install', () => {
+  if (!autoUpdater) return false;
+  terminals.killAll(); debuggerManager.stopAll(); server.stop();
+  setImmediate(() => autoUpdater.quitAndInstall(true, true));
+  return true;
 });
 app.on('window-all-closed', () => { terminals.killAll(); debuggerManager.stopAll(); server.stop(); app.quit(); });
 
@@ -383,6 +415,7 @@ ipcMain.handle('shell:openWeb', (_e, url) => { if (!/^https:\/\//.test(url)) thr
 
 /* ---------- Servidor local (sites) e navegador ---------- */
 ipcMain.handle('server:start', (_e, root, port) => server.start(root, port || 5500));
+ipcMain.handle('server:stop', (_e, kind) => { if (kind === 'proxy') server.stopProxy(); else if (kind === 'static') server.stopStatic(); else server.stop(); return true; });
 ipcMain.handle('server:proxy', (_e, root, target, port) => server.startProxy(root, target || 8000, (port || 5500) + 1));
 ipcMain.handle('shell:openUrl', async (_e, url, browser) => {
   if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(url)) throw new Error('Endereço não permitido');

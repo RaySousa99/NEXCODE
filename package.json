@@ -10,17 +10,72 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
-    "test": "node --test"
+    "test": "node --test",
+    "dist": "electron-builder --win nsis --x64 --publish never"
   },
   "dependencies": {
     "@xterm/addon-fit": "0.10.0",
     "@xterm/xterm": "5.5.0",
-    "monaco-editor": "0.52.2"
+    "monaco-editor": "0.52.2",
+    "electron-updater": "6.8.11"
   },
   "optionalDependencies": {
     "@lydell/node-pty": "1.1.0"
   },
   "devDependencies": {
-    "electron": "45.7.0"
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "br.com.raysousa.nexcode",
+    "productName": "NEXCODE",
+    "copyright": "© 2026 Ray Sousa",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json",
+      "!node_modules/monaco-editor/{dev,esm,min-maps}/**",
+      "!node_modules/@xterm/**/{src,typings,*.map}",
+      "!**/*.map",
+      "!node_modules/@lydell/node-pty-{linux,darwin}-*/**"
+    ],
+    "asarUnpack": [
+      "node_modules/@lydell/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "executableName": "NEXCODE"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "NEXCODE",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "NEXCODE-Setup-${version}.${ext}",
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "RaySousa99",
+        "repo": "NEXCODE",
+        "releaseType": "release"
+      }
+    ]
   }
 }

@@ -1405,7 +1405,7 @@ nex.term.onData((id, data) => {
   else if (terminalCreations) pendingTermData.set(id, [...(pendingTermData.get(id) || []), data]);
 });
 nex.term.onExit((id) => {
-  if (terms.has(id)) removeTerm(id);
+  if (terms.has(id)) { stopTermServers(terms.get(id)); removeTerm(id); }
   else if (terminalCreations) pendingTermExit.add(id);
 });
 nex.term.onError((id, message) => {
@@ -1420,8 +1420,13 @@ function removeTerm(id) {
   if (activeTerm === id) { const next = [...terms.keys()].pop(); if (next) selectTerm(next); else { activeTerm = null; renderTermList(); if (selectedPanel === 'terminal') hidePanelSilent(); } } else renderTermList();
   saveProjectState();
 }
-function killTerm(id) { if (id == null) return; nex.term.kill(id); removeTerm(id); }
-function killAllTerms() { for (const id of [...terms.keys()]) { nex.term.kill(id); const tm = terms.get(id); tm.xt.dispose(); tm.el.remove(); terms.delete(id); } activeTerm = null; renderTermList(); }
+/* servidores ligados a partir de um terminal (Django pelo play, site estático) desligam quando esse terminal fecha */
+function stopTermServers(tm) {
+  for (const kind of tm?.servers || []) nex.stopServer(kind).catch(() => {});
+  tm?.servers?.clear();
+}
+function killTerm(id) { if (id == null) return; stopTermServers(terms.get(id)); nex.term.kill(id); removeTerm(id); }
+function killAllTerms() { for (const id of [...terms.keys()]) { stopTermServers(terms.get(id)); nex.term.kill(id); const tm = terms.get(id); tm.xt.dispose(); tm.el.remove(); terms.delete(id); } activeTerm = null; renderTermList(); }
 const TICON = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 4l4 4-4 4M8 12h5"/></svg>';
 function renderTermList() {
   const l = $('#tlist'); l.hidden = terms.size < 2;
@@ -1455,6 +1460,7 @@ async function openSite(page) {
     logOutput('runtime', t('out.previewStarted', { u: url }) + '\n');
     await nex.openUrl(url, SET.browser);
     const tm = await ensureTerm();
+    (tm.servers ||= new Set()).add('static');
     tm.xt.write(`\r\n\x1b[36m● ${t('term.site', { u: url })}\x1b[0m \x1b[90m${t('term.reload')}\x1b[0m\r\n`);
     toast(t('t.opening', { u: url }), 'info');
   } catch (err) { logOutput('runtime', `${errMsg(err)}\n`); toast(t('t.siteFail', { e: errMsg(err) }), 'err'); }
@@ -1473,6 +1479,7 @@ async function run() {
     let url = 'http://127.0.0.1:8000/';
     try {
       const port = await nex.startProxy(P.root, 8000, SET.port);
+      (tm.servers ||= new Set()).add('proxy');
       url = `http://127.0.0.1:${port}/`;
       setTimeout(() => tm.xt.write(`\r\n\x1b[36m● ${t('term.liveDjango', { u: url })}\x1b[0m \x1b[90m${t('term.reload')}\x1b[0m\r\n`), 2500);
     } catch (err) { logOutput('runtime', `${errMsg(err)}\n`); }
@@ -1732,7 +1739,7 @@ menu.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
   if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && menuOwner != null) { e.preventDefault(); openTopMenu((menuOwner + (e.key === 'ArrowRight' ? 1 : -1) + MENUS.length) % MENUS.length, true); }
 });
-$('#aGear').addEventListener('click', (e) => showMenu([cmdItem('view.palette'), '-', cmdItem('pref.settings'), cmdItem('pref.theme'), cmdItem('pref.language'), cmdItem('pref.keys'), cmdItem('pref.custom'), cmdItem('view.extensions'), '-', cmdItem('help.welcome'), cmdItem('help.about')], e.currentTarget));
+$('#aGear').addEventListener('click', (e) => showMenu([cmdItem('view.palette'), '-', cmdItem('pref.settings'), cmdItem('pref.theme'), cmdItem('pref.language'), cmdItem('pref.keys'), cmdItem('pref.custom'), cmdItem('view.extensions'), '-', cmdItem('help.welcome'), cmdItem('help.update'), cmdItem('help.about')], e.currentTarget));
 function openLayoutMenu(anchor = $('#aLayout')) {
   showMenu([
     { t: t('cmd.toggleSide'), k: 'Ctrl+B', check: !document.body.classList.contains('noside'), run: toggleSide },
@@ -1834,6 +1841,7 @@ const CMDS = [
   { id: 'pref.keys', t: 'cmd.keys', run: () => openSpecial('settings', 'keys') },
   { id: 'pref.custom', t: 'cmd.customCmds', run: () => openSpecial('settings', 'custom') },
   { id: 'help.welcome', t: 'cmd.welcome', run: () => openSpecial('welcome') },
+  { id: 'help.update', t: 'cmd.checkUpdate', run: () => checkUpdates(true) },
   { id: 'help.about', t: 'cmd.about', run: () => openSpecial('settings', 'about') },
   { id: 'help.repo', t: 'cmd.repo', run: () => nex.openWeb('https://github.com/RaySousa99/NEXCODE') },
   { id: 'help.devtools', t: 'cmd.devtools', k: 'Ctrl+Shift+I', run: () => nex.win.devtools() },
@@ -1894,7 +1902,7 @@ const MENUS = [
   ['menu.go', () => ['go.file', 'go.line', 'go.symbol', 'go.def', '-', 'go.nextTab', 'go.prevTab'].map((x) => (x === '-' ? x : cmdItem(x)))],
   ['menu.run', () => ['run.run', 'run.stop', '-', 'run.browser'].map((x) => (x === '-' ? x : cmdItem(x)))],
   ['menu.terminal', () => [cmdItem('term.new'), ...shellItems().map((s) => ({ ...s, t: t('cmd.newTermOf', { n: s.t }) })), '-', cmdItem('term.runFile'), cmdItem('term.clear'), cmdItem('term.kill'), '-', { head: t('cmd.customCmds') }, ...customCmds().map((c) => ({ t: c.custom.name, k: c.k, run: c.run })), cmdItem('pref.custom')]],
-  ['menu.help', () => ['help.welcome', 'pref.keys', '-', 'help.repo', 'help.reveal', '-', 'help.devtools', 'help.reload', '-', 'help.about'].map((x) => (x === '-' ? x : cmdItem(x)))]
+  ['menu.help', () => ['help.welcome', 'help.update', 'pref.keys', '-', 'help.repo', 'help.reveal', '-', 'help.devtools', 'help.reload', '-', 'help.about'].map((x) => (x === '-' ? x : cmdItem(x)))]
 ];
 function buildMenus() {
   $('#mbar').innerHTML = MENUS.map(([k], i) => `<button data-m="${i}" role="menuitem" aria-haspopup="true">${esc(t(k))}</button>`).join('') +
@@ -2304,12 +2312,41 @@ $('#pCreate').addEventListener('click', async () => {
   };
 });
 
+/* ================= Atualização automática ================= */
+let updateManual = false, updateAsked = false;
+async function checkUpdates(manual) {
+  updateManual = manual;
+  try {
+    const r = await nex.update.check();
+    if (r.state === 'dev' && manual) toast(t('upd.dev'), 'info');
+  } catch (err) { if (manual) toast(t('upd.error', { e: errMsg(err) }), 'err'); }
+}
+nex.update.onStatus(async (s) => {
+  if (s.state === 'downloading') { logOutput('app', t('upd.downloading', { v: s.version }) + '\n'); if (updateManual) toast(t('upd.downloading', { v: s.version }), 'info'); }
+  else if (s.state === 'none') { if (updateManual) toast(t('upd.none', { v: s.version }), 'ok'); updateManual = false; }
+  else if (s.state === 'error') { logOutput('app', t('upd.error', { e: s.message }) + '\n'); if (updateManual) toast(t('upd.error', { e: s.message }), 'err'); updateManual = false; }
+  else if (s.state === 'ready' && !updateAsked) {
+    updateAsked = true;
+    logOutput('app', t('upd.ready', { v: s.version }) + '\n');
+    if (await ask(t('upd.ready', { v: s.version }), t('upd.readyDesc'), t('upd.restart'))) {
+      await saveAll();
+      saveProjectState(true);
+      nex.update.install();
+    } else toast(t('upd.later'), 'info');
+  }
+});
+
 /* ================= Início ================= */
 applyLayout(); applyTheme(SET.theme); buildKeymap(); buildMenus();
 document.body.classList.add('nopanel');
 renderTree(); renderExtList(); renderStatus();
 let opened = false;
 if (SET.reopenLast && store.lastProject && (await nex.exists(store.lastProject))) opened = await openProject(store.lastProject);
-if (SET.showWelcome && !opened) openSpecial('welcome'); else if (!allTabs().length) activate(null);
+// versão nova (atualização instalada): abre a aba de boas-vindas com as novidades, mesmo com um projeto aberto
+// e mesmo se "mostrar ao abrir" estiver desligado. Depois disso só volta a abrir na próxima versão.
+const newVersion = store.seenVersion !== VERSION;
+if (newVersion) { openSpecial('welcome'); nex.store.set({ seenVersion: VERSION }); }
+else if (SET.showWelcome && !opened) openSpecial('welcome');
+else if (!allTabs().length) activate(null);
 window.__nex = { openPath, openProject, run, tabs: () => allTabs(), groups: () => [...groups.values()], layout: () => editorLayout.serialize(editorLayoutTree), activeId: () => activeGroup().activeId, previewId: () => activeGroup().previewId, ed: currentEditor(), terms, openPal, openSpecial, newTerminal, sel: () => sel, setSetting, P: () => P };
 })().catch((err) => { document.body.innerHTML = `<pre style="color:#EF4444;padding:20px;white-space:pre-wrap">NEXCODE:\n${String((err && err.stack) || err)}</pre>`; });

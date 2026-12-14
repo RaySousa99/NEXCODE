@@ -134,6 +134,9 @@ function startProxy(dir, target, wanted) {
   });
 }
 
-function stop() { if (srv) { srv.close(); srv = null; } if (proxy) { proxy.close(); proxy = null; } unwatch(); }
+function closeClients() { for (const c of clients) { try { c.end(); } catch {} } clients.clear(); }
+function stopProxy() { if (proxy) { proxy.close(); proxy.closeAllConnections?.(); proxy = null; } if (!srv) { unwatch(); closeClients(); } }
+function stopStatic() { if (srv) { srv.close(); srv.closeAllConnections?.(); srv = null; } if (!proxy) { unwatch(); closeClients(); } }
+function stop() { stopProxy(); stopStatic(); }
 
-module.exports = { start, startProxy, reload, watch, stop };
+module.exports = { start, startProxy, reload, watch, stop, stopProxy, stopStatic };

@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## Próxima versão (ainda não publicada)
+- Instalador para Windows (NEXCODE-Setup.exe): instala com um clique, cria atalhos na área de trabalho e no menu Iniciar e abre o NEXCODE.
+- Atualização automática: a versão instalada procura versões novas no GitHub, baixa sozinha e pergunta se quer reiniciar (ou atualiza ao fechar). Também em Ajuda > Procurar atualizações.
+- Quando o NEXCODE é atualizado, a aba de boas-vindas abre sozinha mostrando as novidades.
+- Fechar o terminal desliga o que estava rodando nele (ex.: servidor Django) e o site em tempo real ligado por ele, como no VS Code.
+
 ## 0.4.2 — dezembro de 2026
 - Enter volta a completar com a sugestão selecionada na lista (qualquer tipo de item); o Tab continua completando a linha inteira.
 - Links do terminal, como o endereço do servidor Django, abrem no navegador com Ctrl+clique.
