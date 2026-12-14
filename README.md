@@ -25,7 +25,7 @@ npm start
 
 ## Instalador (.exe) e atualização automática
 
-`npm run dist` gera `dist\NEXCODE-Setup-<versão>.exe` (instalador de um clique, sem precisar de administrador) e o `latest.yml`.
+`npm run dist` gera `dist\NEXCODE-Setup-<versão>.exe` (instalador em português, inglês ou espanhol, com escolha da pasta, atalhos e "Abrir com NEXCODE" no Explorador) e o `latest.yml`.
 Para publicar uma versão: suba a versão no `package.json`, gere o instalador e crie um Release no GitHub com a tag `v<versão>` contendo `NEXCODE-Setup-<versão>.exe`, `NEXCODE-Setup-<versão>.exe.blockmap` e `latest.yml`.
 O NEXCODE instalado confere os Releases ao abrir e a cada 4 horas, baixa a versão nova sozinho e instala ao reiniciar.
 
@@ -44,7 +44,11 @@ O NEXCODE instalado confere os Releases ao abrir e a cada 4 horas, baixa a vers�
 - **Links no terminal:** endereços como o do servidor Django abrem no navegador com Ctrl+clique.
 - **Pesquisa no topo (Ctrl+P):** arquivos, `>` comandos, `:` linha, `@` símbolos, `%` texto em todo o projeto.
 - **Sugestões e correções:** sugestão do resto da linha (Tab aceita), lista de sugestões (Enter completa com o item selecionado), `<` e `>` esquecidos no HTML, `;` no fim da linha, parênteses e aspas que ficaram abertos, `:` no Python e palavras digitadas errado (`boddy` → `body`). Ctrl+Z desfaz.
-- **Configurações** em seções, com pesquisa. **Boas-vindas** com as novidades de cada versão.
+- **Erros do terminal explicados:** erros de Python, Django e Node aparecem no painel Problemas com explicação, link para a linha do erro e correção com um clique quando dá (instalar pacote, rodar migrações).
+- **Visualizar site (Ctrl+Shift+V):** computador, tablet e celular lado a lado, em tempo real; "Inspecionar" leva do elemento clicado à linha do código.
+- **Painel do Django:** servidor, migrações, apps, superusuário, banco de dados, pacotes do pip e ferramentas, sem digitar comandos.
+- **Git visual:** histórico em gráfico, comparação lado a lado e resolução de conflitos com botões.
+- **Configurações** em seções, com pesquisa, e exportar/importar para outro computador. **Boas-vindas** com as novidades de cada versão (abre sozinha depois de atualizar).
 
 ## Novidades da 0.4.2
 
@@ -53,9 +57,10 @@ Enter volta a completar com a sugestão selecionada, links do terminal com Ctrl+
 ## Estrutura
 
 ```
-src/main/      processo principal: arquivos, terminais, servidor local
+src/main/      processo principal: arquivos, terminais, servidor local, Django, Git
 src/renderer/  interface: editor, explorador, abas, terminal, configurações
 assets/        ícone
+build/         imagens e script do instalador
 docs/          imagens do README
 test/          testes (npm test)
 ```

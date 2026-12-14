@@ -57,7 +57,9 @@ function ask(title, desc, yes) {
 }
 
 /* ---------- Monaco ---------- */
+performance.mark('nex:settings');
 await new Promise((res, rej) => { require.config({ paths: { vs: new URL('../../node_modules/monaco-editor/min/vs', location.href).href.replace(/\/$/, '') } }); require(['vs/editor/editor.main'], res, rej); });
+performance.mark('nex:monaco');
 for (const th of THEMES) {
   const s = th.syn, u = th.ui, c = (x) => x.slice(1);
   monaco.editor.defineTheme('nx-' + th.id, { base: th.type === 'light' ? 'vs' : th.id === 'alto-contraste' ? 'hc-black' : 'vs-dark', inherit: true, rules: [
@@ -101,6 +103,10 @@ function bindEditorKeys(editor) {
 }
 function bindEditor(editor, groupId) {
   bindEditorKeys(editor);
+  // cores e botões nos conflitos do Git (<<<<<<< ======= >>>>>>>)
+  const conflictsLater = debounce(() => decorateConflicts(editor), 250);
+  editor.onDidChangeModel(() => decorateConflicts(editor));
+  editor.onDidChangeModelContent(conflictsLater);
   editor.onDidFocusEditorText(() => { focusEditorGroup(groupId); edFocused = true; });
   editor.onDidBlurEditorText(() => { setTimeout(() => { edFocused = [...groups.values()].some((group) => group.editor.hasTextFocus()); }, 0); });
   editor.onDidChangeCursorPosition((e) => {
@@ -125,6 +131,7 @@ function createEditorGroup(id) {
   element.innerHTML = `<div class="group-tabbar"><div class="group-tabs" role="tablist"></div><div class="group-actions">
     <button class="ib play" data-group-action="run" title="${esc(t('cmd.run'))}"><svg width="15" height="15" viewBox="0 0 18 18"><path d="M5 3l10 6-10 6z" fill="currentColor"/></svg></button>
     <button class="ib stop" data-group-action="stop" title="${esc(t('cmd.stop'))}"><svg width="14" height="14" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="1.5" fill="currentColor"/></svg></button>
+    <button class="ib" data-group-action="sitePreview" title="${esc(t('cmd.sitePreview'))}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="2.5" width="9" height="7" rx="1"/><rect x="11.5" y="5.5" width="3" height="6" rx=".8"/><path d="M4 12.5h4M6 9.5v3"/></svg></button>
     <button class="ib" data-group-action="split" aria-pressed="false" title="${esc(t('cmd.splitEditor'))}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="2" width="13" height="12" rx="1.5"/><path d="M8 2v12"/></svg></button>
     <button class="ib" data-group-action="more" title="${esc(t('cmd.editorActions'))}" aria-haspopup="menu"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><circle cx="3" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="13" cy="8" r="1.2"/></svg></button>
     <button class="ib" data-group-action="closeGroup" title="${esc(t('ed.splitClose'))}" aria-label="${esc(t('ed.splitClose'))}">×</button>
@@ -260,14 +267,34 @@ function renderProblems() {
     const doc = [...docs.values()].find((item) => item.model.uri.toString() === marker.resource.toString());
     return doc ? [{ marker, path: doc.rel }] : [];
   }).sort((a, b) => a.path.localeCompare(b.path) || a.marker.startLineNumber - b.marker.startLineNumber);
-  list.innerHTML = problemMarkers.length ? problemMarkers.map(({ marker, path }, index) => {
+  const lang = SET.lang || 'pt';
+  const termRows = terminalProblems.map((item, index) => {
+    const info = NexErrors.explain(item.err, lang);
+    const fixLabel = item.err.fix ? (item.err.fix.type === 'ports' ? t('err.fixPorts') : item.err.fix.type === 'migrate' ? t('err.fixMigrate') : t('err.fixInstall', { p: item.err.fix.pkg })) : '';
+    const loc = item.rel ? `${item.rel}${item.err.line ? ':' + item.err.line : ''}` : '';
+    return `<div class="problem-term ${item.err.severity}" data-term-problem="${index}">
+      <span class="problem-severity">${item.err.severity === 'warning' ? '!' : '×'}</span>
+      <div class="problem-body"><div class="problem-title"><strong>${esc(info.title)}</strong><code>${esc((item.err.type === 'Migrations' || item.err.type === 'PortInUse' || item.err.type === 'CommandMissing') ? item.err.message : `${item.err.type}: ${item.err.message}`)}</code></div>
+      <div class="problem-help">${esc(info.text)}</div>
+      <div class="problem-actions">${loc ? `<button class="btn sm" data-term-open="${index}">${esc(t('err.open', { f: loc }))}</button>` : ''}${fixLabel ? `<button class="btn sm pri" data-term-fix="${index}">${esc(fixLabel)}</button>` : ''}</div></div>
+    </div>`;
+  }).join('');
+  const total = terminalProblems.length + problemMarkers.length;
+  const tab = document.querySelector('.ptabs [data-panel="problems"]');
+  if (tab) tab.dataset.count = total ? String(total) : '';
+  if (!total) { list.innerHTML = `<div class="panel-empty">${esc(t('panel.noProblems'))}</div>`; return; }
+  list.innerHTML = (termRows ? `<div class="problems-head"><span>${esc(t('err.fromTerminal'))} · ${terminalProblems.length}</span><button class="btn sm" data-term-clear>${esc(t('err.clear'))}</button></div>${termRows}` : '') + (problemMarkers.length ? `<div class="problems-head"><span>${esc(t('err.fromEditor'))} · ${problemMarkers.length}</span></div>` : '') + problemMarkers.map(({ marker, path }, index) => {
     const severity = marker.severity === monaco.MarkerSeverity.Error ? 'error' : marker.severity === monaco.MarkerSeverity.Warning ? 'warning' : 'info';
     const symbol = severity === 'error' ? '×' : severity === 'warning' ? '!' : 'i';
     return `<button class="problem-row ${severity}" data-problem="${index}"><span class="problem-severity">${symbol}</span><span>${esc(marker.message)}</span><span class="problem-loc">${esc(path)}:${marker.startLineNumber}:${marker.startColumn}</span></button>`;
-  }).join('') : `<div class="panel-empty">${esc(t('panel.noProblems'))}</div>`;
+  }).join('');
 }
 monaco.editor.onDidChangeMarkers(() => renderProblems());
 $('#problemsList').addEventListener('click', (event) => {
+  if (event.target.closest('[data-term-clear]')) { terminalProblems = []; renderProblems(); return; }
+  const open = event.target.closest('[data-term-open]'), fix = event.target.closest('[data-term-fix]');
+  if (open) { const item = terminalProblems[+open.dataset.termOpen]; if (item?.rel) openPath(item.rel, true, item.err.line || 1).catch((err) => toast(errMsg(err), 'err')); return; }
+  if (fix) { const item = terminalProblems[+fix.dataset.termFix]; if (item) { terminalProblems = terminalProblems.filter((x) => x !== item); renderProblems(); runQuickFix(item.err.fix); } return; }
   const row = event.target.closest('[data-problem]'), item = row && problemMarkers[+row.dataset.problem];
   if (item) openPath(item.path, true, item.marker.startLineNumber, true, focusedGroupId).then(() => currentEditor().setPosition({ lineNumber: item.marker.startLineNumber, column: item.marker.startColumn }));
 });
@@ -507,6 +534,7 @@ function selectOnly(p) { sel = new Set([p]); focusP = anchorP = p; renderTree();
 async function refreshFiles() {
   if (!P) return;
   const r = await nex.readProject(P.root); P.files = r.files; P.venv = r.venv;
+  updateDjangoActivity();
   for (const d of [...loadedSkip]) { loadedSkip.delete(d); if (expanded.has(d)) await loadSkip(d); }
   renderTree();
 }
@@ -676,7 +704,7 @@ async function openPath(rel, pin = false, line = null, focus = false, groupId = 
   const id = (image ? 'i:' : 'f:') + rel;
   if (!image && !docs.get(rel)) {
     let text;
-    try { text = await nex.read(P.root, rel); } catch (err) { toast(errMsg(err), 'err'); return; }
+    try { const early = prefetched.get(rel); prefetched.delete(rel); text = await (early || nex.read(P.root, rel)); } catch (err) { toast(errMsg(err), 'err'); return; }
     if (!docs.get(rel)) {
       const uri = monaco.Uri.file((P.root + '/' + rel).replace(/\\/g, '/'));
       const model = monaco.editor.getModel(uri) || monaco.editor.createModel(text, undefined, uri);
@@ -722,6 +750,7 @@ const saveActive = () => { const tb = focusedTab(); if (tb?.kind === 'file') sav
 const saveAll = async () => { for (const [rel, d] of docs) if (d.dirty) await save(rel); };
 function renderGroup(group) {
   const tb = activeTab(group), view = group.view;
+  if (group.diffEditor && tb?.kind !== 'diff') { group.diffEditor.dispose(); group.diffModels?.forEach((m) => m.dispose()); group.diffEditor = null; group.diffModels = null; }
   group.element.classList.toggle('focused', group.id === focusedGroupId);
   if (!tb) {
     group.editor.setModel(null); group.monHost.hidden = true; view.hidden = false; renderEmpty(group);
@@ -736,6 +765,10 @@ function renderGroup(group) {
     else if (tb.kind === 'settings') renderSettings(tb.section, group);
     else if (tb.kind === 'extension') renderExtDetails(tb.extId, group);
     else if (tb.kind === 'image') renderImage(tb.p, group);
+    else if (tb.kind === 'site') renderSitePreview(tb, group);
+    else if (tb.kind === 'db') renderDbTable(tb, group);
+    else if (tb.kind === 'gitlog') renderGitHistory(tb, group);
+    else if (tb.kind === 'diff') renderDiff(tb, group);
     else renderEmpty(group);
   }
   renderGroupTabs(group);
@@ -752,10 +785,11 @@ function renderGroupTabs(group) {
   const tab = activeTab(group);
   group.actions.querySelector('[data-group-action="run"]').hidden = tab?.kind !== 'file';
   group.actions.querySelector('[data-group-action="stop"]').hidden = tab?.kind !== 'file';
+  group.actions.querySelector('[data-group-action="sitePreview"]').hidden = !(tab?.kind === 'file' && isSiteFile(tab.p));
   group.actions.querySelector('[data-group-action="closeGroup"]').hidden = groups.size < 2;
   group.actions.querySelector('[data-group-action="split"]').setAttribute('aria-pressed', String(groups.size > 1));
   group.tabsEl.innerHTML = group.tabs.map((tb) => {
-    const name = tb.p ? baseName(tb.p) : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
+    const name = tb.p ? baseName(tb.p) : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? `${baseName(tb.path)} (${tb.label})` : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
     const dirty = tb.kind === 'file' && docs.get(tb.p)?.dirty;
     const ic = tb.p ? fileIcon(tb.p) : SPECIAL_ICON[tb.kind] || '';
     const title = tb.p ? tb.p + (tb.id === group.previewId ? ` (${t('tab.preview')})` : '') : name;
@@ -946,6 +980,7 @@ groupLayoutEl.addEventListener('click', (event) => {
   if (action) {
     focusedGroupId = group.id;
     if (action === 'run') run();
+    else if (action === 'sitePreview') openSitePreview();
     else if (action === 'stop') stop();
     else if (action === 'split') openSplitMenuForGroup(group.id);
     else if (action === 'more') openEditorActionsMenu(event.target.closest('button'));
@@ -1038,7 +1073,7 @@ async function renderImage(rel, group) {
     view.querySelector('[data-img-stage]').addEventListener('click', (e) => e.currentTarget.classList.toggle('fit'));
   } catch (err) { if (group.renderToken === token) view.querySelector('[data-img-stage]').textContent = errMsg(err); }
 }
-const SPECIAL_ICON = { welcome: '<svg class="fi" width="16" height="16" viewBox="0 0 64 64"><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" fill="none" stroke="#06B6D4" stroke-width="5"/><path d="M23 42V22l18 20V22" fill="none" stroke="#2563EB" stroke-width="6" stroke-linecap="round"/></svg>', settings: '<svg class="fi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg>', extension: '<svg class="fi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M6 2h2a1.5 1.5 0 1 1 3 0h2v4h1a1.5 1.5 0 1 1 0 3h-1v5H8v-1a1.5 1.5 0 1 0-3 0v1H2V9h1a1.5 1.5 0 1 0 0-3H2V2h4z"/></svg>' };
+const SPECIAL_ICON = { gitlog: '<svg class="fi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#F97316" stroke-width="1.4"><circle cx="4" cy="3" r="1.6"/><circle cx="4" cy="13" r="1.6"/><circle cx="12" cy="6" r="1.6"/><path d="M4 4.6v6.8M5.4 12c4 0 6.6-2 6.6-4.4"/></svg>', diff: '<svg class="fi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#38BDF8" stroke-width="1.4"><rect x="1.5" y="2" width="5.5" height="12" rx="1"/><rect x="9" y="2" width="5.5" height="12" rx="1"/><path d="M3 6h2.5M10.5 6h2.5M11.75 4.75v2.5"/></svg>', db: '<svg class="fi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#44B78B" stroke-width="1.3"><ellipse cx="8" cy="3.5" rx="5.5" ry="2"/><path d="M2.5 3.5v9c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2v-9M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2"/></svg>', site: '<svg class="fi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#06B6D4" stroke-width="1.3"><rect x="1.5" y="2.5" width="9" height="7" rx="1"/><rect x="11.5" y="5.5" width="3" height="6" rx=".8"/><path d="M4 12.5h4M6 9.5v3"/></svg>', welcome: '<svg class="fi" width="16" height="16" viewBox="0 0 64 64"><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" fill="none" stroke="#06B6D4" stroke-width="5"/><path d="M23 42V22l18 20V22" fill="none" stroke="#2563EB" stroke-width="6" stroke-linecap="round"/></svg>', settings: '<svg class="fi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg>', extension: '<svg class="fi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M6 2h2a1.5 1.5 0 1 1 3 0h2v4h1a1.5 1.5 0 1 1 0 3h-1v5H8v-1a1.5 1.5 0 1 0-3 0v1H2V9h1a1.5 1.5 0 1 0 0-3H2V2h4z"/></svg>' };
 /* ---------- Caminho embaixo das abas (breadcrumbs) ---------- */
 const SYM_ICON = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M8 1.8l5.5 3.1v6.2L8 14.2 2.5 11.1V4.9z"/><path d="M2.5 4.9L8 8l5.5-3.1M8 8v6.2"/></svg>';
 const TAG_ICON = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M5.5 4L1.5 8l4 4M10.5 4l4 4-4 4"/></svg>';
@@ -1114,6 +1149,8 @@ $('#stTheme').addEventListener('click', () => openPal('>' + t('cmd.themeOf', { n
 $('#stPos').addEventListener('click', () => openPal(':'));
 
 /* ================= Projeto ================= */
+/* leituras de arquivos começadas antes (abas que voltam ao reabrir o projeto são lidas todas ao mesmo tempo) */
+const prefetched = new Map();
 async function openProject(root, { openMain = false } = {}) {
   let r;
   try { r = await nex.readProject(root); } catch (err) { toast(errMsg(err), 'err'); recent = recent.filter((x) => x !== root); nex.store.set({ recent }); return false; }
@@ -1127,9 +1164,14 @@ async function openProject(root, { openMain = false } = {}) {
   if (P.config?.tema && T[P.config.tema]) applyTheme(P.config.tema);
   document.title = P.name + ' — NEXCODE';
   renderTree(); renderExtList(); renderStatus(); buildMenus(); if (sideView === 'scm') refreshScm();
+  djData = djTables = djPackages = null; djError = ''; updateDjangoActivity(); if (sideView === 'django') refreshDjango();
   if (P.files.some((f) => /\.py$/.test(f.p))) nex.checkRuntime('python --version', 'Python 3').then((v) => { pyVersion = v.ok ? v.version.replace('Python ', '') : ''; renderStatus(); });
   // Volta como estava: abas, terminal aberto ou fechado
   restoring = true;
+  prefetched.clear();
+  for (const tab of [...(ps?.groups || []).flatMap((g) => g?.tabs || []), ...(ps?.tabs || [])]) {
+    if (tab?.p && !prefetched.has(tab.p) && P.files.some((f) => f.p === tab.p && !f.dir && !/\.(png|jpe?g|gif|webp|ico|bmp|svg)$/i.test(f.p))) prefetched.set(tab.p, nex.read(root, tab.p).catch(() => null));
+  }
   if (Array.isArray(ps?.groups) && ps.groups.length) {
     const idMap = new Map(), savedGroups = ps.groups.filter((group) => group && Array.isArray(group.tabs));
     if (savedGroups.length) {
@@ -1176,14 +1218,15 @@ async function openProject(root, { openMain = false } = {}) {
     const main = mainFile(P.files.filter((file) => !file.dir).map((file) => file.p));
     if (main) await openPath(main, true, null, true, firstGroup.id); else activate(null, false, firstGroup.id);
   } else activate(firstGroup.tabs[0]?.id || null, false, firstGroup.id);
-  if (ps?.panel) {
-    document.body.classList.remove('nopanel');
-    for (let i = 0; i < Math.max(0, Math.min(ps.terms || 0, 4)); i++) await newTerminal();
-  }
-  else hidePanelSilent();
+  prefetched.clear();
+  if (ps?.panel) document.body.classList.remove('nopanel'); else hidePanelSilent();
   if (ps?.panelView) selectPanel(ps.panelView);
   if (ps?.side) showSide(ps.side);
+  // os terminais (que demoram mais para abrir) voltam depois que o projeto já está na tela
+  const termCount = ps?.panel ? Math.max(0, Math.min(ps.terms || 0, 4)) : 0;
+  const projectRoot = root;
   restoring = false; saveProjectState();
+  if (termCount) (async () => { for (let i = 0; i < termCount && P?.root === projectRoot; i++) await newTerminal(); if (ps?.panelView && ps.panelView !== 'terminal') selectPanel(ps.panelView); })().catch((err) => console.error(err));
   return true;
 }
 let restoring = false;
@@ -1327,9 +1370,80 @@ function addTerminalLinks(xt) {
           }
         });
       }
+      for (const ref of NexErrors.fileRefs(text)) {
+        const rel = projectRelative(ref.file);
+        if (!rel) continue;
+        links.push({
+          text: ref.file,
+          range: { start: { x: ref.index + 1, y }, end: { x: ref.index + ref.length, y } },
+          decorations: { underline: true, pointerCursor: true },
+          hover: (event) => { event.target.title = t('term.fileHint'); },
+          activate: (event) => { if (event.ctrlKey || event.metaKey) openPath(rel, true, ref.line).catch((err) => toast(errMsg(err), 'err')); }
+        });
+      }
       callback(links.length ? links : undefined);
     }
   });
+}
+/* caminho que aparece no terminal → caminho dentro do projeto (ou null se não for um arquivo do projeto) */
+function projectRelative(file) {
+  if (!P || !file) return null;
+  const norm = (value) => value.replace(/\\\\/g, '\\').replace(/\\/g, '/');
+  let candidate = norm(String(file).trim());
+  const root = norm(P.root).replace(/\/+$/, '');
+  const same = (a, b) => (WIN ? a.toLowerCase() === b.toLowerCase() : a === b);
+  if (/^([A-Za-z]:)?\//.test(candidate)) {
+    if (!same(candidate.slice(0, root.length + 1), root + '/')) return null;
+    candidate = candidate.slice(root.length + 1);
+  }
+  candidate = candidate.replace(/^\.\//, '');
+  const hit = P.files.find((f) => !f.dir && same(f.p, candidate));
+  return hit ? hit.p : null;
+}
+
+/* ================= Erros do terminal =================
+   A saída de cada terminal é analisada quando para de chegar texto: erros de Python, Django e Node viram itens
+   no painel Problemas, com explicação no idioma do NEXCODE e correção com um clique quando for um comando. */
+let terminalProblems = [];
+function feedTerminalErrors(tm, data) {
+  tm.errText = ((tm.errText || '') + data).slice(-40000);
+  clearTimeout(tm.errTimer);
+  tm.errTimer = setTimeout(() => {
+    const text = tm.errText; tm.errText = '';
+    const found = NexErrors.parse(text);
+    if (!found.length) return;
+    let added = null;
+    for (const err of found) {
+      const sig = `${err.key}|${err.message}|${err.file}|${err.line}`;
+      terminalProblems = terminalProblems.filter((item) => item.sig !== sig);
+      const item = { sig, err, rel: projectRelative(err.file), term: tm.id, at: Date.now() };
+      terminalProblems.unshift(item); added = item;
+    }
+    terminalProblems = terminalProblems.slice(0, 50);
+    renderProblems();
+    if (added && SET.terminalErrors !== false) {
+      const info = NexErrors.explain(added.err, SET.lang || 'pt');
+      toast(t('err.found', { t: info.title }), added.err.severity === 'warning' ? 'info' : 'err', 6000);
+    }
+  }, 400);
+}
+function quickFixCommand(fix) {
+  if (!fix) return null;
+  const py = `${WIN ? '& ' : ''}${venvPy()}`;
+  if (fix.type === 'pip') return `${py} -m pip install ${fix.pkg}`;
+  if (fix.type === 'npm') return `npm install ${fix.pkg}`;
+  if (fix.type === 'migrate') return `${py} manage.py migrate`;
+  return null;
+}
+async function runQuickFix(fix) {
+  if (fix?.type === 'ports') { showPanel(); selectPanel('ports'); refreshPorts(); return; }
+  const cmd = quickFixCommand(fix);
+  if (!cmd || !P) return;
+  // terminal novo: o terminal do erro pode estar ocupado com um servidor rodando
+  const tm = await newTerminal();
+  logOutput('runtime', t('out.running', { c: cmd }) + '\n');
+  if (tm.mode === 'pipe') tm.xt.write(cmd + '\r\n');
+  nex.term.write(tm.id, cmd + '\r');
 }
 function pipeInput(tm, d) {
   // Redesenha só a linha digitada (a partir do início do texto, sem apagar o prompt do shell).
@@ -1401,7 +1515,7 @@ function pipeInput(tm, d) {
 }
 nex.term.onData((id, data) => {
   const tm = terms.get(id);
-  if (tm) tm.xt.write(data);
+  if (tm) { tm.xt.write(data); feedTerminalErrors(tm, data); }
   else if (terminalCreations) pendingTermData.set(id, [...(pendingTermData.get(id) || []), data]);
 });
 nex.term.onExit((id) => {
@@ -1422,6 +1536,7 @@ function removeTerm(id) {
 }
 /* servidores ligados a partir de um terminal (Django pelo play, site estático) desligam quando esse terminal fecha */
 function stopTermServers(tm) {
+  if (tm?.servers?.has('proxy')) djangoUrl = null;
   for (const kind of tm?.servers || []) nex.stopServer(kind).catch(() => {});
   tm?.servers?.clear();
 }
@@ -1453,37 +1568,55 @@ const ensureTerm = async () => { showPanel(); selectPanel('terminal'); return te
 /* ================= Executar ================= */
 const isDjango = () => P && (P.config?.linguagens?.includes('django') || P.files.some((f) => f.p === 'manage.py'));
 const venvPy = () => (P?.venv ? (WIN ? '.venv\\Scripts\\python.exe' : '.venv/bin/python') : 'python');
+/* servidor do site estático; devolve o endereço da página (o terminal que mostra o aviso desliga o servidor ao fechar) */
+async function startStaticSite(page) {
+  const port = await nex.startServer(P.root, SET.port);
+  const url = `http://127.0.0.1:${port}/${page.split('/').map(encodeURIComponent).join('/')}`;
+  const tm = [...terms.values()].find((x) => x.servers?.has('static'));
+  if (!tm) {
+    logOutput('runtime', t('out.previewStarted', { u: url }) + '\n');
+    const term = await ensureTerm();
+    (term.servers ||= new Set()).add('static');
+    term.xt.write(`\r\n\x1b[36m● ${t('term.site', { u: url })}\x1b[0m \x1b[90m${t('term.reload')}\x1b[0m\r\n`);
+  }
+  return url;
+}
 async function openSite(page) {
   try {
-    const port = await nex.startServer(P.root, SET.port);
-    const url = `http://127.0.0.1:${port}/${page.split('/').map(encodeURIComponent).join('/')}`;
-    logOutput('runtime', t('out.previewStarted', { u: url }) + '\n');
+    const url = await startStaticSite(page);
     await nex.openUrl(url, SET.browser);
-    const tm = await ensureTerm();
-    (tm.servers ||= new Set()).add('static');
-    tm.xt.write(`\r\n\x1b[36m● ${t('term.site', { u: url })}\x1b[0m \x1b[90m${t('term.reload')}\x1b[0m\r\n`);
     toast(t('t.opening', { u: url }), 'info');
   } catch (err) { logOutput('runtime', `${errMsg(err)}\n`); toast(t('t.siteFail', { e: errMsg(err) }), 'err'); }
 }
+/* Django pelo NEXCODE: roda o runserver e o atalho com atualização automática. Se já está rodando, só devolve o endereço. */
+let djangoUrl = null;
+async function startDjango() {
+  const running = [...terms.values()].find((x) => x.servers?.has('proxy'));
+  if (running && djangoUrl) return { url: djangoUrl, started: false };
+  const tm = await ensureTerm();
+  const cmd = `${WIN && tm.name === 'powershell' ? '& ' : ''}${venvPy()} manage.py runserver`;
+  logOutput('runtime', t('out.running', { c: cmd }) + '\n');
+  if (tm.mode === 'pipe') tm.xt.write(cmd + '\r\n');
+  nex.term.write(tm.id, cmd + '\r');
+  // o navegador abre pelo proxy do NEXCODE, que repassa para o Django (8000) e recarrega a página a cada alteração
+  let url = 'http://127.0.0.1:8000/';
+  try {
+    const port = await nex.startProxy(P.root, 8000, SET.port);
+    (tm.servers ||= new Set()).add('proxy');
+    url = `http://127.0.0.1:${port}/`;
+    djangoUrl = url;
+    setTimeout(() => tm.xt.write(`\r\n\x1b[36m● ${t('term.liveDjango', { u: url })}\x1b[0m \x1b[90m${t('term.reload')}\x1b[0m\r\n`), 2500);
+  } catch (err) { logOutput('runtime', `${errMsg(err)}\n`); }
+  return { url, started: true };
+}
+const isSiteFile = (rel) => !!rel && (/\.(html?|css|scss|js)$/i.test(rel) || (isDjango() && /\.py$/i.test(rel)));
 async function run() {
   if (!P) { toast(t('t.noProject'), 'info'); return; }
   const tb = focusedTab(); const rel = tb?.kind === 'file' ? tb.p : null; const ext = rel ? extOf(rel) : '';
   if (SET.saveBeforeRun) await saveAll();
   if (isDjango() && (!rel || ['py', 'html', 'css', 'js'].includes(ext))) {
-    const tm = await ensureTerm();
-    const cmd = `${WIN && tm.name === 'powershell' ? '& ' : ''}${venvPy()} manage.py runserver`;
-    logOutput('runtime', t('out.running', { c: cmd }) + '\n');
-    if (tm.mode === 'pipe') tm.xt.write(cmd + '\r\n');
-    nex.term.write(tm.id, cmd + '\r');
-    // o navegador abre pelo proxy do NEXCODE, que repassa para o Django (8000) e recarrega a página a cada alteração
-    let url = 'http://127.0.0.1:8000/';
-    try {
-      const port = await nex.startProxy(P.root, 8000, SET.port);
-      (tm.servers ||= new Set()).add('proxy');
-      url = `http://127.0.0.1:${port}/`;
-      setTimeout(() => tm.xt.write(`\r\n\x1b[36m● ${t('term.liveDjango', { u: url })}\x1b[0m \x1b[90m${t('term.reload')}\x1b[0m\r\n`), 2500);
-    } catch (err) { logOutput('runtime', `${errMsg(err)}\n`); }
-    setTimeout(() => nex.openUrl(url, SET.browser).catch(() => {}), 3000);
+    const { url, started } = await startDjango();
+    setTimeout(() => nex.openUrl(url, SET.browser).catch(() => {}), started ? 3000 : 0);
     toast(t('t.opening', { u: url }), 'info');
     return;
   }
@@ -1521,10 +1654,11 @@ let searchScope = '';
 function showSide(v) {
   sideView = v; document.body.classList.remove('noside');
   $$('.act [data-v]').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-  $('#vFiles').hidden = v !== 'files'; $('#vSearch').hidden = v !== 'search'; $('#vExt').hidden = v !== 'ext'; $('#vScm').hidden = v !== 'scm';
+  $('#vFiles').hidden = v !== 'files'; $('#vSearch').hidden = v !== 'search'; $('#vExt').hidden = v !== 'ext'; $('#vScm').hidden = v !== 'scm'; $('#vDjango').hidden = v !== 'django';
   requestAnimationFrame(() => { layoutEditors(); fitTerm(); });
   if (v === 'search') setTimeout(() => $('#sIn').focus(), 20);
   if (v === 'scm') refreshScm();
+  if (v === 'django') refreshDjango();
   saveProjectState();
 }
 function findIn(dir) { searchScope = dir; showSide('search'); $('#sIn').placeholder = t('srch.ph') + (dir ? ` — ${dir}/` : ''); doSearch(); }
@@ -1631,16 +1765,19 @@ function scmNotice() {
 }
 function renderScm() {
   const data = scmData, files = data?.files || [];
-  const staged = files.filter((file) => file.staged), unstaged = files.filter((file) => file.unstaged);
+  const isConflict = (file) => /U/.test(file.code) || file.code === 'AA' || file.code === 'DD';
+  const conflicted = files.filter(isConflict);
+  const staged = files.filter((file) => file.staged && !isConflict(file)), unstaged = files.filter((file) => file.unstaged && !isConflict(file));
   const canCommit = !!data?.repo && staged.length > 0 && !scmBusy;
   const canSync = !!data?.repo && !!data.hasRemote && !scmBusy;
   const syncRow = canSync ? `<div class="scm-sync"><button class="btn sm" data-scm-sync="pull">${esc(t('scm.pull'))}${data.behind ? ` ↓${data.behind}` : ''}</button><button class="btn sm${data.ahead || !data.upstream ? ' pri' : ''}" data-scm-sync="push">${esc(t('scm.push'))}${data.ahead ? ` ↑${data.ahead}` : ''}</button></div>` : '';
   const stateDetail = data?.repo ? t('scm.branch', { n: data.branch }) : '';
-  const row = (file, action) => `<div class="scm-file"><span class="status">${esc(file.code)}</span><span class="path" title="${esc(file.path)}">${esc(file.path)}</span><button class="ib" data-scm-file="${action}" data-scm-path="${esc(file.path)}" aria-label="${esc(t(action === 'stage' ? 'scm.stage' : 'scm.unstage'))}" title="${esc(t(action === 'stage' ? 'scm.stage' : 'scm.unstage'))}">${action === 'stage' ? '+' : '−'}</button></div>`;
+  const row = (file, action) => `<div class="scm-file"><span class="status">${esc(file.code)}</span><button class="path scm-open" data-scm-diff="${action === 'stage' ? (file.code === '??' ? 'new' : 'worktree') : action === 'conflict' ? 'conflict' : 'index'}" data-scm-path="${esc(file.path)}" title="${esc(t('git.openDiff'))}: ${esc(file.path)}">${esc(file.path)}</button><button class="ib" data-scm-file="${action === 'conflict' ? 'stage' : action}" data-scm-path="${esc(file.path)}" aria-label="${esc(t(action === 'conflict' ? 'git.markResolved' : action === 'stage' ? 'scm.stage' : 'scm.unstage'))}" title="${esc(t(action === 'conflict' ? 'git.markResolved' : action === 'stage' ? 'scm.stage' : 'scm.unstage'))}">${action === 'conflict' ? '✓' : action === 'stage' ? '+' : '−'}</button></div>`;
   const connectionAction = data?.ghInstalled && !data.authenticated && data.remoteGithub ? `<button class="btn pri sm" data-scm-connect>${esc(t('scm.connect'))}</button>` : '';
-  const changedFiles = data?.repo ? `<section class="scm-group"><h3>${esc(t('scm.staged'))} · ${staged.length}</h3>${staged.length ? staged.map((file) => row(file, 'unstage')).join('') : `<div class="scm-empty">${esc(t('scm.noStaged'))}</div>`}</section>
+  const conflictSection = conflicted.length ? `<section class="scm-group conflicts"><h3>${esc(t('git.conflicts'))} · ${conflicted.length}</h3>${conflicted.map((file) => row(file, 'conflict')).join('')}<div class="scm-empty">${esc(t('git.conflictsHint'))}</div></section>` : '';
+  const changedFiles = data?.repo ? conflictSection + `<section class="scm-group"><h3>${esc(t('scm.staged'))} · ${staged.length}</h3>${staged.length ? staged.map((file) => row(file, 'unstage')).join('') : `<div class="scm-empty">${esc(t('scm.noStaged'))}</div>`}</section>
     <section class="scm-group"><h3>${esc(t('scm.unstaged'))} · ${unstaged.length}${unstaged.length ? ` <button class="btn sm" data-scm-stage-all>${esc(t('scm.stageAll'))}</button>` : ''}</h3>${unstaged.length ? unstaged.map((file) => row(file, 'stage')).join('') : `<div class="scm-empty">${esc(t('scm.noChanges'))}</div>`}</section>` : '';
-  $('#scmView').innerHTML = `<div class="scm"><header class="scm-head"><h2>${esc(t('scm.title'))}</h2><button class="ib" data-scm-refresh title="${esc(t('scm.refresh'))}" aria-label="${esc(t('scm.refresh'))}"${scmBusy ? ' disabled' : ''}>↻</button></header>
+  $('#scmView').innerHTML = `<div class="scm"><header class="scm-head"><h2>${esc(t('scm.title'))}</h2>${data?.repo ? `<button class="btn sm" data-scm-history>${esc(t('git.history'))}</button>` : ''}<button class="ib" data-scm-refresh title="${esc(t('scm.refresh'))}" aria-label="${esc(t('scm.refresh'))}"${scmBusy ? ' disabled' : ''}>↻</button></header>
     <div class="scm-state"><strong>${esc(scmNotice())}</strong>${esc(stateDetail)}${scmBusy ? ` · ${esc(t('scm.loading'))}` : ''}</div>${connectionAction}${syncRow}
     ${changedFiles}<div class="scm-commit"><textarea id="scmMessage" placeholder="${esc(t('scm.commitPlaceholder'))}">${esc(commitMessage)}</textarea><button class="btn pri" data-scm-commit${canCommit ? '' : ' disabled'}>${esc(t('scm.commit'))}</button></div></div>`;
 }
@@ -1678,6 +1815,21 @@ $('#scmView').addEventListener('click', async (e) => {
   const button = e.target.closest('button');
   if (!button) return;
   if (button.hasAttribute('data-scm-refresh')) { await refreshScm(); return; }
+  if (button.hasAttribute('data-scm-history')) { openGitHistory(); return; }
+  if (button.dataset.scmDiff) {
+    const rel = button.dataset.scmPath, mode = button.dataset.scmDiff;
+    if (mode === 'conflict') {
+      // abre já no primeiro conflito
+      await openPath(rel, true);
+      const ed = currentEditor(), first = GG.conflicts(ed.getModel()?.getValue() || '')[0];
+      if (first) { ed.revealLineInCenter(first.start); ed.setPosition({ lineNumber: first.start, column: 1 }); }
+      return;
+    }
+    if (mode === 'new' || !P.files.some((f) => f.p === rel) && mode === 'worktree') { if (P.files.some((f) => f.p === rel)) openPath(rel, true); return; }
+    if (mode === 'worktree') openDiff({ path: rel, left: 'INDEX', right: 'WORKTREE' });
+    else openDiff({ path: rel, left: 'HEAD', right: 'INDEX' });
+    return;
+  }
   if (button.hasAttribute('data-scm-connect')) { await connectGithub(); return; }
   if (!P) { toast(t('scm.noProject'), 'info'); return; }
   const root = P.root;
@@ -1739,7 +1891,7 @@ menu.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
   if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && menuOwner != null) { e.preventDefault(); openTopMenu((menuOwner + (e.key === 'ArrowRight' ? 1 : -1) + MENUS.length) % MENUS.length, true); }
 });
-$('#aGear').addEventListener('click', (e) => showMenu([cmdItem('view.palette'), '-', cmdItem('pref.settings'), cmdItem('pref.theme'), cmdItem('pref.language'), cmdItem('pref.keys'), cmdItem('pref.custom'), cmdItem('view.extensions'), '-', cmdItem('help.welcome'), cmdItem('help.update'), cmdItem('help.about')], e.currentTarget));
+$('#aGear').addEventListener('click', (e) => showMenu([cmdItem('view.palette'), '-', cmdItem('pref.settings'), cmdItem('pref.theme'), cmdItem('pref.language'), cmdItem('pref.keys'), cmdItem('pref.custom'), cmdItem('view.extensions'), '-', cmdItem('pref.export'), cmdItem('pref.import'), '-', cmdItem('help.welcome'), cmdItem('help.update'), cmdItem('help.about')], e.currentTarget));
 function openLayoutMenu(anchor = $('#aLayout')) {
   showMenu([
     { t: t('cmd.toggleSide'), k: 'Ctrl+B', check: !document.body.classList.contains('noside'), run: toggleSide },
@@ -1840,7 +1992,10 @@ const CMDS = [
   { id: 'pref.language', t: 'cmd.language', run: () => openPal('>' + t('cmd.languageOf', { n: '' }).trim()) },
   { id: 'pref.keys', t: 'cmd.keys', run: () => openSpecial('settings', 'keys') },
   { id: 'pref.custom', t: 'cmd.customCmds', run: () => openSpecial('settings', 'custom') },
+  { id: 'pref.export', t: 'cmd.exportSettings', run: () => exportSettings() },
+  { id: 'pref.import', t: 'cmd.importSettings', run: () => importSettings() },
   { id: 'help.welcome', t: 'cmd.welcome', run: () => openSpecial('welcome') },
+  { id: 'view.sitePreview', t: 'cmd.sitePreview', k: 'Ctrl+Shift+V', run: () => openSitePreview() },
   { id: 'help.update', t: 'cmd.checkUpdate', run: () => checkUpdates(true) },
   { id: 'help.about', t: 'cmd.about', run: () => openSpecial('settings', 'about') },
   { id: 'help.repo', t: 'cmd.repo', run: () => nex.openWeb('https://github.com/RaySousa99/NEXCODE') },
@@ -1898,7 +2053,7 @@ const MENUS = [
   ['menu.file', () => [cmdItem('file.newFile'), cmdItem('file.newFolder'), cmdItem('project.new'), '-', cmdItem('file.openFolder'), ...(recent.length ? [{ head: t('cmd.openRecent') }, ...recent.slice(0, 6).map((r) => ({ t: r.split(/[\\/]/).pop() + '  —  ' + r, run: () => openProject(r) }))] : []), '-', cmdItem('file.save'), cmdItem('file.saveAll'), cmdItem('file.autoSave'), '-', cmdItem('pref.settings'), cmdItem('pref.theme'), cmdItem('pref.language'), cmdItem('pref.keys'), '-', cmdItem('file.closeTab'), cmdItem('file.closeAll'), { ...cmdItem('file.closeFolder'), dis: !P }, '-', cmdItem('app.quit')]],
   ['menu.edit', () => ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', '-', 'edit.find', 'edit.replace', '-', 'edit.findInFiles', '-', 'edit.lineComment', 'edit.blockComment', 'edit.format'].map((x) => (x === '-' ? x : cmdItem(x)))],
   ['menu.selection', () => ['sel.all', 'sel.expand', 'sel.shrink', '-', 'sel.copyLineUp', 'sel.copyLineDown', 'sel.moveLineUp', 'sel.moveLineDown', '-', 'sel.cursorAbove', 'sel.cursorBelow', 'sel.nextMatch', 'sel.allMatches'].map((x) => (x === '-' ? x : cmdItem(x)))],
-  ['menu.view', () => ['view.palette', '-', 'view.explorer', 'view.search', 'view.scm', 'view.extensions', '-', 'view.toggleSide', 'view.togglePanel', 'view.splitEditor', 'view.minimap', 'view.wrap', '-', 'view.zoomIn', 'view.zoomOut', 'view.zoomReset', 'view.fullscreen'].map((x) => (x === '-' ? x : cmdItem(x)))],
+  ['menu.view', () => ['view.palette', '-', 'view.explorer', 'view.search', 'view.scm', 'view.extensions', '-', 'view.sitePreview', 'view.toggleSide', 'view.togglePanel', 'view.splitEditor', 'view.minimap', 'view.wrap', '-', 'view.zoomIn', 'view.zoomOut', 'view.zoomReset', 'view.fullscreen'].map((x) => (x === '-' ? x : cmdItem(x)))],
   ['menu.go', () => ['go.file', 'go.line', 'go.symbol', 'go.def', '-', 'go.nextTab', 'go.prevTab'].map((x) => (x === '-' ? x : cmdItem(x)))],
   ['menu.run', () => ['run.run', 'run.stop', '-', 'run.browser'].map((x) => (x === '-' ? x : cmdItem(x)))],
   ['menu.terminal', () => [cmdItem('term.new'), ...shellItems().map((s) => ({ ...s, t: t('cmd.newTermOf', { n: s.t }) })), '-', cmdItem('term.runFile'), cmdItem('term.clear'), cmdItem('term.kill'), '-', { head: t('cmd.customCmds') }, ...customCmds().map((c) => ({ t: c.custom.name, k: c.k, run: c.run })), cmdItem('pref.custom')]],
@@ -2312,6 +2467,405 @@ $('#pCreate').addEventListener('click', async () => {
   };
 });
 
+/* ================= Visualização do site =================
+   Aba com computador, tablet e celular lado a lado (mesmo endereço do play, atualiza sozinho).
+   "Inspecionar": clicar num elemento do site abre a linha do HTML/template e mostra as regras de CSS dele. */
+const SP = window.NexSitePreview;
+async function openSitePreview() {
+  if (!P) { toast(t('t.noProject'), 'info'); return; }
+  const tb = focusedTab(), rel = tb?.kind === 'file' ? tb.p : null;
+  if (SET.saveBeforeRun) await saveAll();
+  let url;
+  try {
+    if (isDjango()) url = (await startDjango()).url;
+    else {
+      const page = rel && /\.html?$/i.test(rel) ? rel : P.files.find((f) => f.p === 'index.html') ? 'index.html' : P.files.find((f) => /\.html?$/i.test(f.p))?.p;
+      if (!page) { toast(t('site.notSite'), 'info'); return; }
+      url = await startStaticSite(page);
+    }
+  } catch (err) { toast(t('t.siteFail', { e: errMsg(err) }), 'err'); return; }
+  let target = [...groups.values()].find((g) => g.tabs.some((x) => x.kind === 'site'));
+  if (!target) {
+    const others = [...groups.values()].filter((g) => g.id !== focusedGroupId);
+    target = others[0] || createEditorSplit(focusedGroupId, 'horizontal', false, { empty: true });
+  }
+  if (!target) return;
+  let tab = target.tabs.find((x) => x.kind === 'site');
+  if (!tab) { tab = { id: 'site', kind: 'site', devices: SET.siteDevices || ['desktop', 'phone'], inspect: false }; target.tabs.push(tab); }
+  tab.url = url; tab.path = new URL(url).pathname; tab.nonce = Date.now();
+  activate('site', false, target.id);
+}
+function sitePreviewGroup() { return [...groups.values()].find((g) => activeTab(g)?.kind === 'site'); }
+function renderSitePreview(tb, group) {
+  const view = group.view;
+  const base = tb.url ? new URL(tb.url).origin : '';
+  const src = base + (tb.path || '/');
+  const devices = SP.DEVICES.filter((d) => tb.devices.includes(d.id));
+  view.innerHTML = `<div class="site-preview">
+    <div class="site-bar">
+      <button class="ib" data-site="reload" title="${esc(t('site.reload'))}">↻</button>
+      <input class="site-path" value="${esc(tb.path || '/')}" spellcheck="false" aria-label="${esc(t('site.path'))}">
+      <div class="site-devices">${SP.DEVICES.map((d) => `<button class="seg${tb.devices.includes(d.id) ? ' on' : ''}" data-device="${d.id}">${esc(t('site.' + d.id))}</button>`).join('')}</div>
+      <button class="btn sm${tb.inspect ? ' pri' : ''}" data-site="inspect" title="${esc(t('site.inspectHint'))}">${esc(t('site.inspect'))}</button>
+      <button class="ib" data-site="browser" title="${esc(t('site.openBrowser'))}">↗</button>
+    </div>
+    <div class="site-result" hidden></div>
+    <div class="site-stage">${devices.map((d) => `<figure class="site-device" data-dev="${d.id}"><figcaption>${esc(t('site.' + d.id))} · ${d.w}×${d.h}</figcaption><div class="site-frame"><iframe src="${esc(src)}" data-dev="${d.id}" title="${esc(t('site.' + d.id))}"></iframe></div></figure>`).join('') || `<div class="panel-empty">${esc(t('site.pickDevice'))}</div>`}</div>
+  </div>`;
+  const stage = view.querySelector('.site-stage');
+  const fit = () => {
+    const box = stage.getBoundingClientRect();
+    for (const d of SP.layout(devices, box.width, box.height - 8)) {
+      const fig = stage.querySelector(`.site-device[data-dev="${d.id}"]`); if (!fig) continue;
+      fig.style.width = d.boxW + 'px';
+      const frame = fig.querySelector('.site-frame'); frame.style.width = d.boxW + 'px'; frame.style.height = d.boxH + 'px';
+      const iframe = fig.querySelector('iframe'); iframe.style.width = d.w + 'px'; iframe.style.height = d.h + 'px'; iframe.style.transform = `scale(${d.scale})`;
+    }
+  };
+  group.siteResize?.disconnect();
+  group.siteResize = new ResizeObserver(fit); group.siteResize.observe(stage); fit();
+  view.querySelector('.site-bar').onclick = (event) => {
+    const dev = event.target.closest('[data-device]');
+    if (dev) {
+      const id = dev.dataset.device;
+      tb.devices = tb.devices.includes(id) ? tb.devices.filter((x) => x !== id) : SP.DEVICES.map((d) => d.id).filter((x) => x === id || tb.devices.includes(x));
+      SET.siteDevices = tb.devices; saveSettings(); renderSitePreview(tb, group); return;
+    }
+    const action = event.target.closest('[data-site]')?.dataset.site;
+    if (action === 'reload') view.querySelectorAll('iframe').forEach((f) => { f.src = base + (tb.path || '/'); });
+    else if (action === 'browser') nex.openUrl(base + (tb.path || '/'), SET.browser).catch((err) => toast(errMsg(err), 'err'));
+    else if (action === 'inspect') { tb.inspect = !tb.inspect; event.target.closest('button').classList.toggle('pri', tb.inspect); postInspect(view, tb.inspect); if (tb.inspect) toast(t('site.inspectHint'), 'info'); }
+  };
+  view.querySelector('.site-path').onkeydown = (event) => {
+    if (event.key !== 'Enter') return;
+    let path = event.target.value.trim() || '/'; if (!path.startsWith('/')) path = '/' + path;
+    tb.path = path; view.querySelectorAll('iframe').forEach((f) => { f.src = base + path; });
+  };
+}
+function postInspect(view, on) { view.querySelectorAll('iframe').forEach((f) => { try { f.contentWindow.postMessage({ nexInspect: on }, '*'); } catch {} }); }
+window.addEventListener('message', async (event) => {
+  if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(event.origin) || !event.data) return;
+  const group = sitePreviewGroup(); if (!group) return;
+  const tb = activeTab(group), frame = [...group.view.querySelectorAll('iframe')].find((f) => f.contentWindow === event.source);
+  if (!frame) return;
+  if (event.data.nexReady) {
+    tb.path = event.data.nexReady; const input = group.view.querySelector('.site-path'); if (input && document.activeElement !== input) input.value = tb.path;
+    if (tb.inspect) event.source.postMessage({ nexInspect: true }, '*');
+  } else if (event.data.nexPick) await showPickedElement(event.data.nexPick, group);
+});
+async function siteSources() {
+  const wanted = P.files.filter((f) => !f.dir && (SP.TEMPLATE_EXT.test(f.p) || SP.STYLE_EXT.test(f.p)) && !/(^|\/)(node_modules|\.venv|venv|dist|build|staticfiles)\//.test(f.p)).slice(0, 400);
+  return Promise.all(wanted.map(async (f) => {
+    const doc = docs.get(f.p);
+    if (doc) return { p: f.p, text: doc.model.getValue() };
+    try { return { p: f.p, text: await nex.read(P.root, f.p) }; } catch { return { p: f.p, text: '' }; }
+  }));
+}
+async function showPickedElement(pick, group) {
+  const files = await siteSources();
+  const markup = SP.findMarkup(pick, files), styles = SP.findStyles(pick, files);
+  const bar = group.view.querySelector('.site-result'); if (!bar) return;
+  bar.hidden = false;
+  bar.innerHTML = `<code>${esc(SP.describe(pick))}</code>${markup ? `<button class="btn sm pri" data-open="${esc(markup.p)}" data-line="${markup.line}">${esc(markup.p)}:${markup.line}</button>` : `<span class="mute">${esc(t('site.noMatch'))}</span>`}${styles.length ? `<span class="mute">${esc(t('site.css'))}</span>${styles.map((s) => `<button class="btn sm" data-open="${esc(s.p)}" data-line="${s.line}" title="${esc(s.text)}">${esc(s.selector)} · ${esc(baseName(s.p))}:${s.line}</button>`).join('')}` : ''}`;
+  bar.onclick = (event) => { const b = event.target.closest('[data-open]'); if (b) openCodeBesidePreview(b.dataset.open, +b.dataset.line, group); };
+  if (markup) openCodeBesidePreview(markup.p, markup.line, group);
+}
+async function openCodeBesidePreview(rel, line, previewGroup) {
+  let target = [...groups.values()].find((g) => g.id !== previewGroup.id);
+  if (!target) target = createEditorSplit(previewGroup.id, 'horizontal', true, { empty: true });
+  await openPath(rel, true, line, true, target.id);
+  const ed = target.editor; ed.setPosition({ lineNumber: line, column: 1 }); ed.revealLineInCenter(line); ed.focus();
+  const deco = ed.createDecorationsCollection([{ range: new monaco.Range(line, 1, line, 1), options: { isWholeLine: true, className: 'site-pick-line' } }]);
+  setTimeout(() => deco.clear(), 1800);
+}
+
+/* ================= Painel do Django =================
+   Servidor, migrações, apps, superusuário, banco de dados e pacotes do pip com botões. Os comandos rodam
+   com o Python do projeto (.venv); o resultado vai para Saída > Django. */
+let djData = null, djTables = null, djPackages = null, djBusy = '', djError = '';
+function updateDjangoActivity() {
+  const btn = document.querySelector('.act [data-v="django"]'); if (!btn) return;
+  btn.hidden = !isDjango();
+  if (btn.hidden && sideView === 'django') showSide('files');
+}
+async function refreshDjango(what = 'all') {
+  if (!P || !isDjango()) { renderDjango(); return; }
+  const root = P.root;
+  djError = ''; renderDjango();
+  try {
+    if (what === 'all' || what === 'status') djData = await nex.django.status(root);
+    if (what === 'all' || what === 'tables') djTables = await nex.django.tables(root);
+    if (what === 'all' || what === 'pip') djPackages = await nex.django.pip(root, 'list');
+  } catch (err) { djError = djangoErr(err); }
+  if (P?.root === root) renderDjango();
+}
+function djangoErr(err) {
+  const m = errMsg(err);
+  const key = { NEXCODE_DJANGO_BAD_NAME: 'dj.badName', NEXCODE_DJANGO_BAD_USER: 'dj.badUser', NEXCODE_DJANGO_BAD_PASSWORD: 'dj.badPassword', NEXCODE_DJANGO_BAD_PACKAGE: 'dj.badPackage', NEXCODE_DJANGO_NOT_PROJECT: 'dj.notProject' }[m];
+  return key ? t(key) : m;
+}
+const djServerTerm = () => [...terms.values()].find((x) => x.servers?.has('proxy'));
+function renderDjango() {
+  const box = $('#djangoView'); if (!box) return;
+  if (!P || !isDjango()) { box.innerHTML = `<div class="empty-side">${esc(t('dj.notProject'))}</div>`; return; }
+  const d = djData, running = !!djServerTerm(), busy = (name) => (djBusy === name ? ' disabled' : djBusy ? ' disabled' : '');
+  const pending = d?.pending || [];
+  const section = (id, title, body, open = true) => `<details class="dj-sec" data-sec="${id}"${open ? ' open' : ''}><summary>${esc(title)}</summary><div class="dj-body">${body}</div></details>`;
+  box.innerHTML = `<div class="dj">
+    <header class="scm-head"><h2>Django${d ? ` <small>${esc(d.django)} · ${esc(d.database)}${d.debug ? ' · DEBUG' : ''}</small>` : ''}</h2><button class="ib" data-dj="refresh" title="${esc(t('scm.refresh'))}"${djBusy ? ' disabled' : ''}>↻</button></header>
+    ${djBusy ? `<div class="dj-busy">${esc(t('dj.running', { a: t('dj.act.' + djBusy) }))}</div>` : ''}
+    ${djError ? `<div class="dj-error">${esc(djError)}</div>` : ''}
+    ${section('server', t('dj.server'), `<div class="dj-state ${running ? 'on' : ''}">${esc(running ? t('dj.serverOn', { u: djangoUrl || 'http://127.0.0.1:8000/' }) : t('dj.serverOff'))}</div>
+      <div class="dj-row">${running ? `<button class="btn sm" data-dj="stop">${esc(t('dj.stop'))}</button>` : `<button class="btn sm pri" data-dj="start">${esc(t('dj.start'))}</button>`}<button class="btn sm" data-dj="preview">${esc(t('cmd.sitePreview'))}</button><button class="btn sm" data-dj="admin">/admin</button></div>`)}
+    ${section('migrations', t('dj.migrations'), `<div class="dj-state ${pending.length ? 'warn' : 'ok'}">${esc(d ? (pending.length ? t('dj.pending', { n: pending.length }) : t('dj.noPending')) : t('scm.loading'))}</div>
+      ${pending.length ? `<ul class="dj-list">${pending.slice(0, 6).map((m) => `<li>${esc(m)}</li>`).join('')}${pending.length > 6 ? `<li>…</li>` : ''}</ul>` : ''}
+      <div class="dj-row"><button class="btn sm" data-dj="makemigrations"${busy('makemigrations')}>${esc(t('dj.act.makemigrations'))}</button><button class="btn sm${pending.length ? ' pri' : ''}" data-dj="migrate"${busy('migrate')}>${esc(t('dj.act.migrate'))}</button></div>`)}
+    ${section('apps', t('dj.apps'), `${d?.apps?.length ? `<ul class="dj-list">${d.apps.map((a) => `<li><button class="dj-link" data-dj-app="${esc(a.path)}">${esc(a.label)}</button><small>${esc(a.path)}</small></li>`).join('')}</ul>` : `<div class="dj-muted">${esc(t('dj.noApps'))}</div>`}
+      <div class="dj-row"><input id="djAppName" placeholder="${esc(t('dj.appName'))}" spellcheck="false"><button class="btn sm" data-dj="startapp"${busy('startapp')}>${esc(t('dj.act.startapp'))}</button></div>`)}
+    ${section('admin', t('dj.superuser'), `<div class="dj-form"><input id="djUser" placeholder="${esc(t('dj.user'))}" autocomplete="off"><input id="djEmail" placeholder="${esc(t('dj.email'))}" autocomplete="off"><input id="djPass" type="password" placeholder="${esc(t('dj.password'))}" autocomplete="new-password"></div>
+      <div class="dj-row"><button class="btn sm" data-dj="createsuperuser"${busy('createsuperuser')}>${esc(t('dj.act.createsuperuser'))}</button></div>`, false)}
+    ${section('db', t('dj.database'), djTables ? `<ul class="dj-list dj-tables">${djTables.tables.map((tb) => `<li><button class="dj-link" data-dj-table="${esc(tb.name)}">${esc(tb.name)}</button><small>${tb.model ? esc(tb.model) + ' · ' : ''}${tb.count ?? '?'}</small></li>`).join('')}</ul>` : `<div class="dj-muted">${esc(t('scm.loading'))}</div>`)}
+    ${section('pip', t('dj.packages'), `<div class="dj-row"><input id="djPkg" placeholder="${esc(t('dj.pkgName'))}" spellcheck="false"><button class="btn sm" data-dj="install"${busy('install')}>${esc(t('dj.act.install'))}</button></div>
+      <div class="dj-row"><button class="btn sm" data-dj="freeze"${busy('freeze')}>${esc(t('dj.act.freeze'))}</button><button class="btn sm" data-dj="requirements"${busy('requirements')}${P.files.some((f) => f.p === 'requirements.txt') ? '' : ' disabled'}>${esc(t('dj.act.requirements'))}</button></div>
+      ${djPackages ? `<ul class="dj-list dj-pkgs">${djPackages.map((p) => `<li><span>${esc(p.name)}</span><small>${esc(p.version)}</small><button class="ib" data-dj-uninstall="${esc(p.name)}" title="${esc(t('dj.act.uninstall'))}">×</button></li>`).join('')}</ul>` : ''}`, false)}
+    ${section('tools', t('dj.tools'), `<div class="dj-row"><button class="btn sm" data-dj="check"${busy('check')}>${esc(t('dj.act.check'))}</button><button class="btn sm" data-dj="collectstatic"${busy('collectstatic')}>${esc(t('dj.act.collectstatic'))}</button><button class="btn sm" data-dj="shell">${esc(t('dj.act.shell'))}</button></div>`, false)}
+  </div>`;
+}
+async function djangoAction(name, fn, after = 'status') {
+  if (djBusy || !P) return;
+  const root = P.root;
+  djBusy = name; djError = ''; renderDjango();
+  let ok = false;
+  try {
+    const r = await fn(root);
+    const out = r && typeof r === 'object' && 'stdout' in r ? `${r.stdout}${r.stderr}` : '';
+    if (out) logOutput('django', `> ${t('dj.act.' + name)}\n${out}\n`);
+    ok = !r || r.ok !== false;
+    if (!ok) { djError = (r.stderr || r.stdout || '').trim().split(/\r?\n/).slice(-4).join('\n'); showPanel(); selectPanel('output'); }
+    toast(t(ok ? 'dj.done' : 'dj.failed', { a: t('dj.act.' + name) }), ok ? 'ok' : 'err');
+  } catch (err) { djError = djangoErr(err); toast(djError, 'err'); }
+  djBusy = '';
+  if (P?.root === root) { await refreshDjango(after); if (ok && ['startapp', 'makemigrations', 'freeze', 'collectstatic'].includes(name)) refreshFiles(); }
+  return ok;
+}
+$('#djangoView').addEventListener('click', async (event) => {
+  const tableBtn = event.target.closest('[data-dj-table]');
+  if (tableBtn) { openDbTable(tableBtn.dataset.djTable); return; }
+  const appBtn = event.target.closest('[data-dj-app]');
+  if (appBtn) { const path = appBtn.dataset.djApp; showSide('files'); let acc = ''; for (const part of path.split('/')) { acc = acc ? acc + '/' + part : part; expanded.add(acc); } renderTree(); selectOnly(path); return; }
+  const un = event.target.closest('[data-dj-uninstall]');
+  if (un) { const pkg = un.dataset.djUninstall; if (await ask(t('dj.uninstallQ', { p: pkg }), '', t('dj.act.uninstall'))) djangoAction('uninstall', (root) => nex.django.pip(root, 'uninstall', pkg), 'pip'); return; }
+  const a = event.target.closest('[data-dj]')?.dataset.dj; if (!a) return;
+  if (a === 'refresh') return refreshDjango();
+  if (a === 'start') { const { started } = await startDjango(); if (started) toast(t('t.opening', { u: djangoUrl || 'http://127.0.0.1:8000/' }), 'info'); setTimeout(renderDjango, 300); return; }
+  if (a === 'stop') { const tm = djServerTerm(); if (tm) killTerm(tm.id); renderDjango(); return; }
+  if (a === 'preview') return openSitePreview();
+  if (a === 'admin') { const { url, started } = await startDjango(); setTimeout(() => nex.openUrl(new URL('admin/', url).href, SET.browser).catch(() => {}), started ? 3000 : 0); return; }
+  if (a === 'shell') { const tm = await newTerminal(); const cmd = `${WIN && tm.name === 'powershell' ? '& ' : ''}${venvPy()} manage.py shell`; if (tm.mode === 'pipe') tm.xt.write(cmd + '\r\n'); nex.term.write(tm.id, cmd + '\r'); return; }
+  if (['makemigrations', 'migrate', 'check', 'collectstatic'].includes(a)) return djangoAction(a, (root) => nex.django.manage(root, a), a === 'migrate' ? 'all' : 'status');
+  if (a === 'startapp') { const name = $('#djAppName').value.trim(); return djangoAction('startapp', (root) => nex.django.manage(root, 'startapp', { name })); }
+  if (a === 'createsuperuser') {
+    const options = { username: $('#djUser').value.trim(), email: $('#djEmail').value.trim(), password: $('#djPass').value };
+    return djangoAction('createsuperuser', (root) => nex.django.manage(root, 'createsuperuser', options), 'tables');
+  }
+  if (a === 'install') { const pkg = $('#djPkg').value.trim(); return djangoAction('install', (root) => nex.django.pip(root, 'install', pkg), 'pip'); }
+  if (a === 'freeze') return djangoAction('freeze', (root) => nex.django.pip(root, 'freeze'), 'pip');
+  if (a === 'requirements') return djangoAction('requirements', (root) => nex.django.pip(root, 'requirements'), 'pip');
+});
+$('#djangoView').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') return;
+  if (event.target.id === 'djAppName') $('#djangoView [data-dj="startapp"]').click();
+  if (event.target.id === 'djPkg') $('#djangoView [data-dj="install"]').click();
+});
+/* tabela do banco numa aba (somente leitura, 100 linhas por página) */
+function openDbTable(table) {
+  const group = activeGroup(), id = 'db:' + table;
+  if (!group.tabs.some((x) => x.id === id)) group.tabs.push({ id, kind: 'db', table, offset: 0 });
+  activate(id, false, group.id);
+}
+async function renderDbTable(tb, group) {
+  const view = group.view;
+  view.innerHTML = `<div class="dbv"><div class="dbv-bar"><strong>${esc(tb.table)}</strong><span class="dbv-info">${esc(t('scm.loading'))}</span></div></div>`;
+  let data;
+  try { data = await nex.django.rows(P.root, tb.table, tb.offset || 0, 100); }
+  catch (err) { view.innerHTML = `<div class="dbv"><div class="dj-error">${esc(djangoErr(err))}</div></div>`; return; }
+  if (activeTab(group) !== tb) return;
+  const end = Math.min(data.total, data.offset + data.rows.length);
+  view.innerHTML = `<div class="dbv"><div class="dbv-bar"><strong>${esc(tb.table)}</strong>
+    <span class="dbv-info">${esc(t('dj.rowsInfo', { a: data.total ? data.offset + 1 : 0, b: end, n: data.total }))} · ${esc(t('dj.readOnly'))}</span>
+    <button class="btn sm" data-dbv="prev"${data.offset ? '' : ' disabled'}>‹</button><button class="btn sm" data-dbv="next"${end < data.total ? '' : ' disabled'}>›</button><button class="ib" data-dbv="reload" title="${esc(t('site.reload'))}">↻</button></div>
+    <div class="dbv-grid"><table><thead><tr>${data.columns.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${data.rows.map((r) => `<tr>${r.map((v) => `<td${v === null ? ' class="null"' : ''} title="${esc(v === null ? 'NULL' : String(v))}">${esc(v === null ? 'NULL' : String(v).slice(0, 200))}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${data.columns.length}" class="null">${esc(t('dj.emptyTable'))}</td></tr>`}</tbody></table></div></div>`;
+  view.querySelector('.dbv-bar').onclick = (event) => {
+    const a = event.target.closest('[data-dbv]')?.dataset.dbv; if (!a) return;
+    if (a === 'prev') tb.offset = Math.max(0, (tb.offset || 0) - 100);
+    if (a === 'next') tb.offset = (tb.offset || 0) + 100;
+    renderDbTable(tb, group);
+  };
+}
+
+/* ================= Git visual =================
+   Histórico em gráfico (todas as branches), arquivos de cada commit, comparação lado a lado e ajuda com conflitos. */
+const GG = window.NexGitGraph;
+const LANE_COLORS = ['#06B6D4', '#A78BFA', '#22C55E', '#F59E0B', '#F472B6', '#38BDF8', '#EF4444', '#84CC16'];
+function openGitHistory() {
+  if (!P) return;
+  const group = activeGroup();
+  if (!group.tabs.some((x) => x.id === 'gitlog')) group.tabs.push({ id: 'gitlog', kind: 'gitlog' });
+  const tb = group.tabs.find((x) => x.id === 'gitlog'); tb.reload = true;
+  activate('gitlog', false, group.id);
+}
+const dateLocale = () => (SET.lang === 'en' ? 'en' : SET.lang === 'es' ? 'es' : 'pt-BR');
+function timeAgo(ms) {
+  const s = Math.max(1, Math.round((Date.now() - ms) / 1000));
+  const rtf = new Intl.RelativeTimeFormat(dateLocale(), { numeric: 'auto' });
+  for (const [unit, size] of [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]]) if (s >= size) return rtf.format(-Math.floor(s / size), unit);
+  return rtf.format(-s, 'second');
+}
+function graphSvg(row, maxWidth) {
+  const W = 14, H = 28, x = (c) => 9 + c * W, y = (v) => (v / 2) * H;
+  const w = Math.min(row.width, maxWidth) * W + 6;
+  const segs = row.segments.filter((s) => s.x1 < maxWidth && s.x2 < maxWidth).map((s) => {
+    const color = LANE_COLORS[s.lane % LANE_COLORS.length];
+    if (s.x1 === s.x2) return `<path d="M${x(s.x1)} ${y(s.y1)}V${y(s.y2)}" stroke="${color}"/>`;
+    const my = (y(s.y1) + y(s.y2)) / 2;
+    return `<path d="M${x(s.x1)} ${y(s.y1)}C${x(s.x1)} ${my} ${x(s.x2)} ${my} ${x(s.x2)} ${y(s.y2)}" stroke="${color}"/>`;
+  }).join('');
+  const color = LANE_COLORS[row.col % LANE_COLORS.length];
+  return `<svg class="gl-graph" width="${w}" height="${H}" viewBox="0 0 ${w} ${H}" fill="none" stroke-width="2">${segs}${row.col < maxWidth ? `<circle cx="${x(row.col)}" cy="${y(1)}" r="4.2" fill="var(--bg)" stroke="${color}" stroke-width="2.4"/>` : ''}</svg>`;
+}
+async function renderGitHistory(tb, group) {
+  const view = group.view;
+  if (tb.reload || !tb.commits) {
+    view.innerHTML = `<div class="gl"><div class="gl-bar"><strong>${esc(t('git.history'))}</strong><span class="dbv-info">${esc(t('scm.loading'))}</span></div></div>`;
+    try { tb.commits = await nex.scm.log(P.root, 500); tb.rows = GG.layout(tb.commits); tb.reload = false; }
+    catch (err) { view.innerHTML = `<div class="gl"><div class="dj-error">${esc(errMsg(err))}</div></div>`; return; }
+    if (activeTab(group) !== tb) return;
+  }
+  const maxWidth = 12;
+  const q = norm(tb.filter || '');
+  const list = tb.commits.map((c, i) => ({ c, i })).filter(({ c }) => !q || norm(`${c.subject} ${c.author} ${c.hash}`).includes(q));
+  view.innerHTML = `<div class="gl"><div class="gl-bar"><strong>${esc(t('git.history'))}</strong><span class="dbv-info">${esc(t('git.commitsCount', { n: tb.commits.length }))}</span>
+      <input class="gl-filter" placeholder="${esc(t('git.filter'))}" value="${esc(tb.filter || '')}"><button class="ib" data-gl="reload" title="${esc(t('site.reload'))}">↻</button></div>
+    <div class="gl-main"><div class="gl-list">${list.length ? list.map(({ c, i }) => `<div class="gl-row${tb.selected === c.hash ? ' on' : ''}" data-hash="${c.hash}">${q ? '' : graphSvg(tb.rows[i], maxWidth)}<span class="gl-refs">${GG.parseRefs(c.refs).map((r) => `<span class="ref ${r.kind}">${esc(r.name)}</span>`).join('')}</span><span class="gl-subject">${esc(c.subject)}</span><span class="gl-author">${esc(c.author)}</span><span class="gl-date" title="${esc(new Date(c.date).toLocaleString(dateLocale()))}">${esc(timeAgo(c.date))}</span><code class="gl-hash">${c.hash.slice(0, 7)}</code></div>`).join('') : `<div class="panel-empty">${esc(t('git.noCommits'))}</div>`}</div>
+    <div class="gl-detail"${tb.selected ? '' : ' hidden'}></div></div></div>`;
+  const input = view.querySelector('.gl-filter');
+  input.oninput = debounce(() => { tb.filter = input.value; renderGitHistory(tb, group).then(() => { const i2 = group.view.querySelector('.gl-filter'); i2?.focus(); i2?.setSelectionRange(i2.value.length, i2.value.length); }); }, 200);
+  view.querySelector('[data-gl="reload"]').onclick = () => { tb.reload = true; renderGitHistory(tb, group); };
+  view.querySelector('.gl-list').onclick = (event) => { const row = event.target.closest('[data-hash]'); if (row) { tb.selected = row.dataset.hash; view.querySelectorAll('.gl-row.on').forEach((r) => r.classList.remove('on')); row.classList.add('on'); showCommitDetail(tb, group); } };
+  if (tb.selected) showCommitDetail(tb, group);
+}
+async function showCommitDetail(tb, group) {
+  const box = group.view.querySelector('.gl-detail'); if (!box) return;
+  const c = tb.commits.find((x) => x.hash === tb.selected); if (!c) return;
+  box.hidden = false; box.innerHTML = `<div class="dbv-info">${esc(t('scm.loading'))}</div>`;
+  let info;
+  try { info = await nex.scm.commitFiles(P.root, c.hash); } catch (err) { box.innerHTML = `<div class="dj-error">${esc(errMsg(err))}</div>`; return; }
+  const label = { A: t('git.added'), M: t('git.modified'), D: t('git.deleted'), R: t('git.renamed'), C: t('git.copied'), T: t('git.modified') };
+  box.innerHTML = `<div class="gl-msg"><strong>${esc(info.message.split('\n')[0])}</strong>${info.message.includes('\n') ? `<pre>${esc(info.message.split('\n').slice(1).join('\n').trim())}</pre>` : ''}</div>
+    <div class="gl-meta">${esc(c.author)} &lt;${esc(c.email)}&gt; · ${esc(new Date(c.date).toLocaleString(dateLocale()))} · <code>${c.hash.slice(0, 10)}</code>${c.parents.length > 1 ? ` · ${esc(t('git.merge'))}` : ''}</div>
+    <div class="gl-files">${info.files.map((f) => `<button class="gl-file" data-file="${esc(f.path)}" data-code="${f.code}"><span class="code c-${f.code}">${f.code}</span><span>${esc(f.path)}</span><small>${esc(label[f.code] || '')}${f.from ? ' ← ' + esc(f.from) : ''}</small></button>`).join('') || `<div class="scm-empty">${esc(t('git.noFiles'))}</div>`}${info.outside ? `<div class="scm-empty">${esc(t('git.outside', { n: info.outside }))}</div>` : ''}</div>`;
+  box.querySelector('.gl-files').onclick = (event) => {
+    const f = event.target.closest('[data-file]'); if (!f) return;
+    openDiff({ path: f.dataset.file, left: c.parents[0] ? c.hash + '^' : null, right: c.hash, deleted: f.dataset.code === 'D', added: f.dataset.code === 'A', commit: c.hash.slice(0, 7) });
+  };
+}
+/* comparação lado a lado. left/right: hash, 'HEAD', 'INDEX', 'WORKTREE' ou null (arquivo não existia) */
+function openDiff(spec) {
+  const group = activeGroup();
+  const id = `diff:${spec.left}:${spec.right}:${spec.path}`;
+  const label = spec.right === 'WORKTREE' ? t('git.workingTree') : spec.right === 'INDEX' ? t('git.staged') : spec.commit || String(spec.right).slice(0, 7);
+  if (!group.tabs.some((x) => x.id === id)) group.tabs.push({ id, kind: 'diff', ...spec, label });
+  activate(id, false, group.id);
+}
+async function diffSide(ref, rel, missing) {
+  if (!ref || missing) return '';
+  if (ref === 'WORKTREE') { const doc = docs.get(rel); if (doc) return doc.model.getValue(); try { return await nex.read(P.root, rel); } catch { return ''; } }
+  return (await nex.scm.fileAt(P.root, ref, rel)).text;
+}
+async function renderDiff(tb, group) {
+  const view = group.view;
+  view.innerHTML = `<div class="gdiff"><div class="gl-bar"><strong>${esc(tb.path)}</strong><span class="dbv-info">${esc(t('git.diffSides', { a: tb.left === 'INDEX' ? t('git.staged') : tb.left ? (tb.left === 'HEAD' ? 'HEAD' : String(tb.left).replace(/\^$/, '').slice(0, 7) + '^') : t('git.none'), b: tb.label }))}</span><label class="gdiff-inline"><input type="checkbox" ${tb.inline ? 'checked' : ''}> ${esc(t('git.inline'))}</label>${tb.right === 'WORKTREE' ? `<button class="btn sm" data-gd="edit">${esc(t('git.editFile'))}</button>` : ''}</div><div class="gdiff-host"></div></div>`;
+  let left, right;
+  try { [left, right] = await Promise.all([diffSide(tb.left, tb.path, tb.added), diffSide(tb.right, tb.path, tb.deleted)]); }
+  catch (err) { view.querySelector('.gdiff-host').innerHTML = `<div class="dj-error">${esc(errMsg(err))}</div>`; return; }
+  if (activeTab(group) !== tb) return;
+  if (group.diffEditor) { group.diffEditor.dispose(); group.diffModels?.forEach((m) => m.dispose()); }
+  const lang = monaco.languages.getLanguages().find((l) => l.extensions?.includes('.' + extOf(tb.path)))?.id || 'plaintext';
+  const original = monaco.editor.createModel(left, lang), modified = monaco.editor.createModel(right, lang);
+  group.diffModels = [original, modified];
+  group.diffEditor = monaco.editor.createDiffEditor(view.querySelector('.gdiff-host'), { readOnly: true, originalEditable: false, automaticLayout: true, renderSideBySide: !tb.inline, fontFamily: FONTS[SET.fontFamily], fontSize: SET.fontSize, minimap: { enabled: false }, scrollBeyondLastLine: false, ignoreTrimWhitespace: false });
+  group.diffEditor.setModel({ original, modified });
+  view.querySelector('.gdiff-inline input').onchange = (event) => { tb.inline = event.target.checked; group.diffEditor.updateOptions({ renderSideBySide: !tb.inline }); };
+  const edit = view.querySelector('[data-gd="edit"]'); if (edit) edit.onclick = () => openPath(tb.path, true);
+}
+/* conflitos: botões em cima de cada bloco <<<<<<< ======= >>>>>>> e cores nas duas versões */
+const conflictCmd = monaco.editor.registerCommand('nexcode.resolveConflict', (_accessor, uri, index, choice) => {
+  const doc = [...docs.values()].find((d) => d.model.uri.toString() === uri); if (!doc) return;
+  const model = doc.model, blocks = GG.conflicts(model.getValue()), block = blocks[index]; if (!block) return;
+  if (choice === 'compare') { openDiff({ path: doc.rel, left: 'HEAD', right: 'WORKTREE' }); return; }
+  const lines = model.getValue().split(/\r?\n/);
+  const currentEnd = (block.base || block.mid) - 1;
+  const current = lines.slice(block.start, currentEnd), incoming = lines.slice(block.mid, block.end - 1);
+  const text = (choice === 'current' ? current : choice === 'incoming' ? incoming : current.concat(incoming)).join(model.getEOL());
+  const endCol = model.getLineMaxColumn(block.end);
+  model.pushEditOperations([], [{ range: new monaco.Range(block.start, 1, block.end, endCol), text }], () => null);
+  if (!GG.conflicts(model.getValue()).length) toast(t('git.allResolved'), 'ok', 6000);
+});
+monaco.languages.registerCodeLensProvider('*', {
+  provideCodeLenses(model) {
+    const blocks = GG.conflicts(model.getValue());
+    const lenses = blocks.flatMap((b, i) => ['current', 'incoming', 'both', 'compare'].map((choice) => ({
+      range: new monaco.Range(b.start, 1, b.start, 1),
+      command: { id: 'nexcode.resolveConflict', title: t('git.accept.' + choice), arguments: [model.uri.toString(), i, choice] }
+    })));
+    return { lenses, dispose() {} };
+  },
+  resolveCodeLens(_model, lens) { return lens; }
+});
+function decorateConflicts(editor) {
+  const model = editor.getModel(); if (!model) return;
+  const blocks = model.getLineCount() < 20000 ? GG.conflicts(model.getValue()) : [];
+  const decos = blocks.flatMap((b) => [
+    { range: new monaco.Range(b.start, 1, b.start, 1), options: { isWholeLine: true, className: 'cf-head-current' } },
+    { range: new monaco.Range(b.start + 1, 1, Math.max(b.start + 1, (b.base || b.mid) - 1), 1), options: { isWholeLine: true, className: 'cf-current' } },
+    { range: new monaco.Range(b.mid, 1, b.mid, 1), options: { isWholeLine: true, className: 'cf-sep' } },
+    { range: new monaco.Range(b.mid + 1, 1, Math.max(b.mid + 1, b.end - 1), 1), options: { isWholeLine: true, className: 'cf-incoming' } },
+    { range: new monaco.Range(b.end, 1, b.end, 1), options: { isWholeLine: true, className: 'cf-head-incoming' } }
+  ]);
+  editor.conflictDecos ||= editor.createDecorationsCollection();
+  editor.conflictDecos.set(decos);
+}
+
+/* ================= Exportar / importar configurações =================
+   Um arquivo .json com tema, fonte, idioma, atalhos, comandos personalizados e preferências.
+   A pasta de projetos não vai junto (é diferente em cada computador). */
+const MACHINE_KEYS = ['base', 'sw', 'ph'];
+async function exportSettings() {
+  const settings = Object.fromEntries(Object.entries(SET).filter(([k]) => !MACHINE_KEYS.includes(k)));
+  const json = JSON.stringify({ nexcode: 'settings', version: VERSION, exportedAt: new Date().toISOString(), settings }, null, 2);
+  try { const file = await nex.settingsFile.export(json); if (file) toast(t('set.exported', { f: file }), 'ok', 5000); }
+  catch (err) { toast(errMsg(err), 'err'); }
+}
+async function importSettings() {
+  let data;
+  try {
+    const text = await nex.settingsFile.import(); if (text == null) return;
+    data = JSON.parse(text);
+    if (data?.nexcode !== 'settings' || typeof data.settings !== 'object') throw new Error('x');
+  } catch { toast(t('set.importInvalid'), 'err'); return; }
+  if (!(await ask(t('set.importQ'), t('set.importDesc'), t('cmd.importSettings')))) return;
+  // só chaves que o NEXCODE conhece e com o mesmo tipo do padrão
+  const next = { ...SET };
+  for (const [k, v] of Object.entries(data.settings)) {
+    if (!(k in DEF) || MACHINE_KEYS.includes(k)) continue;
+    if (typeof v !== typeof DEF[k] || Array.isArray(v) !== Array.isArray(DEF[k])) continue;
+    next[k] = v;
+  }
+  await nex.store.set({ settings: next });
+  toast(t('set.imported'), 'ok');
+  setTimeout(() => location.reload(), 600);
+}
+
 /* ================= Atualização automática ================= */
 let updateManual = false, updateAsked = false;
 async function checkUpdates(manual) {
@@ -2341,9 +2895,26 @@ applyLayout(); applyTheme(SET.theme); buildKeymap(); buildMenus();
 document.body.classList.add('nopanel');
 renderTree(); renderExtList(); renderStatus();
 let opened = false;
-if (SET.reopenLast && store.lastProject && (await nex.exists(store.lastProject))) opened = await openProject(store.lastProject);
+/* "Abrir com NEXCODE" (botão direito no Explorador) ou arrastar para o atalho: pasta vira projeto; arquivo abre com a pasta dele */
+async function openFromSystem(target) {
+  const isDir = await nex.isDir(target);
+  if (isDir == null) return false;
+  if (isDir) return openProject(target);
+  const within = (root) => root && (target.startsWith(root + '\\') || target.startsWith(root + '/'));
+  if (within(P?.root)) { await openPath(target.slice(P.root.length + 1).replace(/\\/g, '/'), true); return true; }
+  // arquivo de um projeto recente: abre o projeto inteiro (o mais específico) em vez de só a pasta do arquivo
+  const known = [...recent, store.lastProject].filter(within).sort((a, b) => b.length - a.length)[0];
+  const dir = known || target.replace(/[\\/][^\\/]+$/, '');
+  if (!(await openProject(dir))) return false;
+  await openPath(target.slice(dir.length + 1).replace(/\\/g, '/'), true);
+  return true;
+}
+nex.onOpenPath((target) => openFromSystem(target).catch((err) => toast(errMsg(err), 'err')));
+if (info.openPath) opened = await openFromSystem(info.openPath);
+if (!opened && SET.reopenLast && store.lastProject && (await nex.exists(store.lastProject))) opened = await openProject(store.lastProject);
 // versão nova (atualização instalada): abre a aba de boas-vindas com as novidades, mesmo com um projeto aberto
 // e mesmo se "mostrar ao abrir" estiver desligado. Depois disso só volta a abrir na próxima versão.
+performance.mark('nex:project');
 const newVersion = store.seenVersion !== VERSION;
 if (newVersion) { openSpecial('welcome'); nex.store.set({ seenVersion: VERSION }); }
 else if (SET.showWelcome && !opened) openSpecial('welcome');

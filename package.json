@@ -31,7 +31,8 @@
     "productName": "NEXCODE",
     "copyright": "© 2026 Ray Sousa",
     "directories": {
-      "output": "dist"
+      "output": "dist",
+      "buildResources": "build"
     },
     "files": [
       "src/**/*",
@@ -58,16 +59,31 @@
       "executableName": "NEXCODE"
     },
     "nsis": {
-      "oneClick": true,
+      "oneClick": false,
       "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "NEXCODE",
+      "menuCategory": false,
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
-      "artifactName": "NEXCODE-Setup-${version}.${ext}",
       "installerIcon": "assets/icon.ico",
-      "uninstallerIcon": "assets/icon.ico"
+      "uninstallerIcon": "assets/icon.ico",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/uninstallerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp",
+      "include": "build/installer.nsh",
+      "installerLanguages": [
+        "pt_BR",
+        "en_US",
+        "es_ES"
+      ],
+      "language": "1046",
+      "multiLanguageInstaller": true,
+      "uninstallDisplayName": "NEXCODE ${version}",
+      "artifactName": "NEXCODE-Setup-${version}.${ext}"
     },
     "publish": [
       {

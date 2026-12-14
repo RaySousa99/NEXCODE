@@ -21,7 +21,7 @@ test('proxy injects live reload into Django pages and reloads when a project fil
   t.after(() => { upstream.close(); server.stop(); });
   const port = await server.startProxy(dir, upstream.address().port, 0);
   const page = await get(port);
-  assert.match(page.body, /<h1>Olá<\/h1><script>.*__nexcode_reload.*<\/script><\/body>/);
+  assert.match(page.body, /<h1>Olá<\/h1><script>[\s\S]*__nexcode_reload[\s\S]*nexPick[\s\S]*<\/script><\/body>/);
   assert.equal((await get(port, '/api')).body, '{"ok":true}');
 
   const reloaded = new Promise((resolve) => {

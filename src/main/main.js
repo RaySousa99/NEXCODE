@@ -8,6 +8,7 @@ const { exec, execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const terminals = require('./terminals');
 const server = require('./server');
+const django = require('./django');
 const ports = require('./ports');
 const debuggerManager = require('./debugger');
 
@@ -15,8 +16,28 @@ const APP_ROOT = path.resolve(__dirname, '..', '..');
 const IGNORE = new Set(['node_modules', '.git', '.venv', 'venv', '__pycache__', 'dist', 'build', 'out', '.dart_tool', 'target', 'bin', 'obj', '.gradle', '.idea']);
 let win = null;
 
+/* Uma janela só: abrir pelo atalho "Abrir com NEXCODE" com o app já aberto manda a pasta/arquivo para a janela existente */
+function pathFromArgs(argv) {
+  for (const arg of argv.slice(1).reverse()) {
+    if (!arg || arg.startsWith('-')) continue;
+    const full = path.resolve(arg);
+    if (full === APP_ROOT || full === path.dirname(process.execPath) || full === process.execPath) continue;
+    try { if (fs.existsSync(full)) return full; } catch {}
+  }
+  return null;
+}
+const initialOpenPath = pathFromArgs(process.argv);
+if (!app.requestSingleInstanceLock()) { app.quit(); }
+app.on('second-instance', (_e, argv) => {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.show(); win.focus();
+  const target = pathFromArgs(argv);
+  if (target) send('app:openPath', target);
+});
+
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'nex', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }
+  { scheme: 'nex', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, codeCache: true } }
 ]);
 
 /* ---------- Configurações e projetos recentes (pasta de dados do app) ---------- */
@@ -122,9 +143,10 @@ const send = (...args) => { if (win && !win.isDestroyed()) win.webContents.send(
 /* ---------- App ---------- */
 ipcMain.handle('app:info', () => ({
   version: app.getVersion(), platform: process.platform, home: os.homedir(),
-  ptyMode: terminals.mode(), defaultBase: fs.existsSync('E:\\Projetos') ? 'E:\\Projetos' : path.join(os.homedir(), 'Projetos')
+  ptyMode: terminals.mode(), openPath: initialOpenPath, openPathIsDir: initialOpenPath ? fs.statSync(initialOpenPath).isDirectory() : false, defaultBase: fs.existsSync('E:\\Projetos') ? 'E:\\Projetos' : path.join(os.homedir(), 'Projetos')
 }));
 ipcMain.handle('store:get', () => readStore());
+ipcMain.handle('fs:isDir', (_e, p) => { try { return fs.statSync(p).isDirectory(); } catch { return null; } });
 ipcMain.handle('store:set', (_e, data) => { writeStore({ ...readStore(), ...data }); return true; });
 ipcMain.handle('system:ports', () => ports.list());
 ipcMain.handle('debug:start', async (_e, options = {}) => {
@@ -143,6 +165,20 @@ ipcMain.handle('debug:breakpoints', (_e, id, root, rel, lines) => debuggerManage
 ipcMain.handle('debug:stop', (_e, id) => { debuggerManager.stop(id); return true; });
 
 /* ---------- Pastas e arquivos ---------- */
+/* ---------- Exportar / importar configurações (levar para outro computador) ---------- */
+ipcMain.handle('settings:export', async (_e, json) => {
+  const r = await dialog.showSaveDialog(win, { title: 'NEXCODE', defaultPath: path.join(app.getPath('documents'), 'nexcode-configuracoes.json'), filters: [{ name: 'JSON', extensions: ['json'] }] });
+  if (r.canceled || !r.filePath) return null;
+  fs.writeFileSync(r.filePath, String(json), 'utf8');
+  return r.filePath;
+});
+ipcMain.handle('settings:import', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'NEXCODE', properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const st = fs.statSync(r.filePaths[0]);
+  if (st.size > 2 * 1024 * 1024) throw new Error('NEXCODE_SETTINGS_INVALID');
+  return fs.readFileSync(r.filePaths[0], 'utf8');
+});
 ipcMain.handle('dialog:pickFolder', async (_e, { title, defaultPath } = {}) => {
   const r = await dialog.showOpenDialog(win, { title: title || 'Escolher pasta', defaultPath: defaultPath && fs.existsSync(defaultPath) ? defaultPath : undefined, properties: ['openDirectory', 'createDirectory'] });
   return r.canceled ? null : r.filePaths[0];
@@ -374,6 +410,47 @@ ipcMain.handle('scm:stageAll', async (_e, root) => {
   assertGitResult(result, 'Não foi possível preparar as alterações.');
   return true;
 });
+/* ---------- Git visual: histórico, arquivos de um commit e conteúdo de versões ---------- */
+const HASH = /^[0-9a-f]{7,40}$/i;
+ipcMain.handle('scm:log', async (_e, root, limit) => {
+  const cwd = scmRoot(root), n = Math.max(1, Math.min(Number(limit) || 300, 2000));
+  const r = await execFileResult('git', ['-C', cwd, 'log', '--all', '--date-order', `-n${n}`, '--pretty=format:%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s%x1e'], { timeout: 30000 });
+  if (!r.ok) { if (/does not have any commits/.test(r.stderr)) return []; assertGitResult(r, 'Não foi possível ler o histórico.'); }
+  return r.stdout.split('\x1e').map((x) => x.replace(/^\n/, '')).filter(Boolean).map((line) => {
+    const [hash, parents, author, email, at, refs, subject] = line.split('\x1f');
+    return { hash, parents: parents ? parents.split(' ') : [], author, email, date: Number(at) * 1000, refs, subject };
+  });
+});
+ipcMain.handle('scm:commitFiles', async (_e, root, hash) => {
+  const cwd = scmRoot(root);
+  if (!HASH.test(String(hash))) throw new Error('Commit inválido.');
+  const [prefixR, r, body] = await Promise.all([
+    execFileResult('git', ['-C', cwd, 'rev-parse', '--show-prefix']),
+    execFileResult('git', ['-C', cwd, 'diff-tree', '--no-commit-id', '-r', '--root', '-M', '--name-status', '-z', hash]),
+    execFileResult('git', ['-C', cwd, 'show', '-s', '--format=%B', hash])
+  ]);
+  assertGitResult(r, 'Não foi possível ler o commit.');
+  const prefix = prefixR.ok ? prefixR.stdout.trim() : '';
+  const parts = r.stdout.split('\0').filter((x) => x !== '');
+  const files = [];
+  for (let i = 0; i < parts.length; i++) {
+    const code = parts[i];
+    if (/^[RC]/.test(code)) { files.push({ code: code[0], from: parts[i + 1], path: parts[i + 2] }); i += 2; }
+    else { files.push({ code: code[0], path: parts[i + 1] }); i += 1; }
+  }
+  // caminhos relativos ao projeto (o projeto pode ser uma subpasta do repositório)
+  const inProject = files.filter((f) => !prefix || f.path.startsWith(prefix)).map((f) => ({ ...f, path: f.path.slice(prefix.length), from: f.from && f.from.startsWith(prefix) ? f.from.slice(prefix.length) : f.from }));
+  return { files: inProject, outside: files.length - inProject.length, message: body.ok ? body.stdout.trim() : '' };
+});
+ipcMain.handle('scm:fileAt', async (_e, root, ref, rel) => {
+  const cwd = scmRoot(root);
+  if (typeof rel !== 'string' || !rel || rel.includes('\0') || rel.startsWith('-')) throw new Error('Caminho inválido.');
+  inside(cwd, rel);
+  const spec = ref === 'INDEX' ? `:./${rel}` : (HASH.test(String(ref)) || ref === 'HEAD' || /^HEAD~?\^?\d*$/.test(ref) || /^[0-9a-f]{7,40}\^$/i.test(ref)) ? `${ref}:./${rel}` : null;
+  if (!spec) throw new Error('Versão inválida.');
+  const r = await execFileResult('git', ['-C', cwd, 'show', spec], { timeout: 20000 });
+  return r.ok ? { exists: true, text: r.stdout } : { exists: false, text: '' };
+});
 ipcMain.handle('scm:sync', async (_e, root, action) => {
   const cwd = scmRoot(root);
   if (!['push', 'pull'].includes(action)) throw new Error('Ação de sincronização inválida.');
@@ -415,6 +492,21 @@ ipcMain.handle('shell:openWeb', (_e, url) => { if (!/^https:\/\//.test(url)) thr
 
 /* ---------- Servidor local (sites) e navegador ---------- */
 ipcMain.handle('server:start', (_e, root, port) => server.start(root, port || 5500));
+/* ---------- Painel do Django ---------- */
+const djangoRoot = (root) => { if (typeof root !== 'string' || !fs.existsSync(path.join(root, 'manage.py'))) throw new Error('NEXCODE_DJANGO_NOT_PROJECT'); return path.resolve(root); };
+ipcMain.handle('django:status', (_e, root) => django.status(djangoRoot(root)));
+ipcMain.handle('django:tables', (_e, root) => django.tables(djangoRoot(root)));
+ipcMain.handle('django:rows', (_e, root, table, offset, limit) => django.rows(djangoRoot(root), table, offset, limit));
+ipcMain.handle('django:manage', async (_e, root, action, options) => {
+  const dir = djangoRoot(root);
+  const result = await django.manage(dir, action, options || {});
+  if (action === 'startapp' && result.ok) {
+    const file = django.settingsFile(dir);
+    if (file) { const next = django.addInstalledApp(fs.readFileSync(file, 'utf8'), options.name); if (next) fs.writeFileSync(file, next); result.settings = file ? path.relative(dir, file).split(path.sep).join('/') : null; }
+  }
+  return result;
+});
+ipcMain.handle('django:pip', (_e, root, action, pkg) => django.pip(djangoRoot(root), action, pkg));
 ipcMain.handle('server:stop', (_e, kind) => { if (kind === 'proxy') server.stopProxy(); else if (kind === 'static') server.stopStatic(); else server.stop(); return true; });
 ipcMain.handle('server:proxy', (_e, root, target, port) => server.startProxy(root, target || 8000, (port || 5500) + 1));
 ipcMain.handle('shell:openUrl', async (_e, url, browser) => {

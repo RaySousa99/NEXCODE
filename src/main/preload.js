@@ -26,7 +26,10 @@ contextBridge.exposeInMainWorld('nex', {
     stage: (root, rel, staged) => ipcRenderer.invoke('scm:stage', root, rel, staged),
     stageAll: (root) => ipcRenderer.invoke('scm:stageAll', root),
     commit: (root, message) => ipcRenderer.invoke('scm:commit', root, message),
-    sync: (root, action) => ipcRenderer.invoke('scm:sync', root, action)
+    sync: (root, action) => ipcRenderer.invoke('scm:sync', root, action),
+    log: (root, limit) => ipcRenderer.invoke('scm:log', root, limit),
+    commitFiles: (root, hash) => ipcRenderer.invoke('scm:commitFiles', root, hash),
+    fileAt: (root, ref, rel) => ipcRenderer.invoke('scm:fileAt', root, ref, rel)
   },
   win: {
     zoom: (d) => ipcRenderer.invoke('win:zoom', d),
@@ -53,6 +56,16 @@ contextBridge.exposeInMainWorld('nex', {
   startServer: (root, port) => ipcRenderer.invoke('server:start', root, port),
   startProxy: (root, target, port) => ipcRenderer.invoke('server:proxy', root, target, port),
   stopServer: (kind) => ipcRenderer.invoke('server:stop', kind),
+  isDir: (p) => ipcRenderer.invoke('fs:isDir', p),
+  settingsFile: { export: (json) => ipcRenderer.invoke('settings:export', json), import: () => ipcRenderer.invoke('settings:import') },
+  django: {
+    status: (root) => ipcRenderer.invoke('django:status', root),
+    tables: (root) => ipcRenderer.invoke('django:tables', root),
+    rows: (root, table, offset, limit) => ipcRenderer.invoke('django:rows', root, table, offset, limit),
+    manage: (root, action, options) => ipcRenderer.invoke('django:manage', root, action, options),
+    pip: (root, action, pkg) => ipcRenderer.invoke('django:pip', root, action, pkg)
+  },
+  onOpenPath: (fn) => ipcRenderer.on('app:openPath', (_e, p) => fn(p)),
   update: {
     check: () => ipcRenderer.invoke('update:check'),
     install: () => ipcRenderer.invoke('update:install'),

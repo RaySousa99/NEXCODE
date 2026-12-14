@@ -4,7 +4,18 @@ const fs = require('fs');
 const path = require('path');
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff', '.mp4': 'video/mp4', '.mp3': 'audio/mpeg', '.txt': 'text/plain; charset=utf-8' };
-const RELOAD = '<script>(()=>{try{new EventSource("/__nexcode_reload").onmessage=()=>location.reload()}catch(e){}})()</script>';
+const RELOAD_ONLY = '<script>(()=>{try{new EventSource("/__nexcode_reload").onmessage=()=>location.reload()}catch(e){}})()</script>';
+/* Inspecionar (só quando a página está dentro da visualização do NEXCODE): destaca o elemento sob o mouse e,
+   no clique, manda para o editor a tag, id, classes e texto, para o NEXCODE abrir a linha do código. */
+const INSPECT = `<script>(()=>{if(window.parent===window)return;let on=false,box=null;
+const show=(el)=>{if(!box){box=document.createElement('div');box.style.cssText='position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #06B6D4;background:rgba(6,182,212,.14);border-radius:3px';document.documentElement.appendChild(box)}const r=el.getBoundingClientRect();Object.assign(box.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px',display:'block'})};
+const info=(el)=>({tag:el.tagName.toLowerCase(),id:el.id||'',classes:[...el.classList].filter((c)=>c.length<60)});
+addEventListener('message',(e)=>{if(e.data&&'nexInspect' in e.data){on=!!e.data.nexInspect;document.documentElement.style.cursor=on?'crosshair':'';if(!on&&box)box.style.display='none'}});
+addEventListener('mouseover',(e)=>{if(on&&e.target.nodeType===1)show(e.target)},true);
+addEventListener('click',(e)=>{if(!on)return;e.preventDefault();e.stopPropagation();const el=e.target,parents=[];for(let p=el.parentElement;p&&parents.length<4;p=p.parentElement)parents.push(info(p));
+parent.postMessage({nexPick:{...info(el),text:(el.childElementCount?'':(el.textContent||'')).trim().replace(/\\s+/g,' ').slice(0,80),attrs:{href:el.getAttribute('href')||'',src:el.getAttribute('src')||'',name:el.getAttribute('name')||'',type:el.getAttribute('type')||'',placeholder:el.getAttribute('placeholder')||''},parents,page:location.pathname}},'*')},true);
+parent.postMessage({nexReady:location.pathname+location.search},'*')})()</script>`;
+const RELOAD = RELOAD_ONLY + INSPECT;
 
 let srv = null, root = null, port = 0;
 const clients = new Set();
@@ -32,7 +43,7 @@ function handler(req, res) {
     res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-store' });
     if (ext === '.html' || ext === '.htm') {
       const html = data.toString('utf8');
-      return res.end(html.includes('</body>') ? html.replace('</body>', RELOAD + '</body>') : html + RELOAD);
+      return res.end(html.includes('</body>') ? html.replace('</body>', () => RELOAD + '</body>') : html + RELOAD);
     }
     res.end(data);
   });
@@ -90,13 +101,17 @@ function forward(req, res, body, attempt = 0) {
   const headers = { ...req.headers, 'accept-encoding': 'identity' };
   const upstream = http.request({ host: '127.0.0.1', port: proxyTarget, method: req.method, path: req.url, headers }, (up) => {
     const type = String(up.headers['content-type'] || '');
-    if (!/text\/html/i.test(type)) { res.writeHead(up.statusCode || 200, up.headers); up.pipe(res); return; }
+    if (!/text\/html/i.test(type)) { const h = { ...up.headers }; delete h['x-frame-options']; res.writeHead(up.statusCode || 200, h); up.pipe(res); return; }
     const chunks = [];
     up.on('data', (c) => chunks.push(c));
     up.on('end', () => {
       let html = Buffer.concat(chunks).toString('utf8');
-      html = /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, RELOAD + '</body>') : html + RELOAD;
+      html = /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, () => RELOAD + '</body>') : html + RELOAD;
       const out = { ...up.headers, 'cache-control': 'no-store' };
+      // só no desenvolvimento local: deixa a página aparecer dentro da visualização do NEXCODE
+      // (o Django manda X-Frame-Options: DENY por padrão)
+      delete out['x-frame-options'];
+      if (out['content-security-policy']) out['content-security-policy'] = String(out['content-security-policy']).replace(/frame-ancestors[^;]*;?/i, '');
       delete out['content-length']; delete out['content-encoding']; delete out['transfer-encoding'];
       out['content-length'] = Buffer.byteLength(html);
       res.writeHead(up.statusCode || 200, out); res.end(html);

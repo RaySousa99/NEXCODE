@@ -1,6 +1,14 @@
 # Histórico de versões
 
 ## Próxima versão (ainda não publicada)
+- Instalador novo: em português (ou inglês/espanhol, conforme o Windows), com visual do NEXCODE, escolha da pasta de instalação, opção "para mim" ou "para todos os usuários", atalho na área de trabalho e no menu Iniciar e "Abrir com NEXCODE" no botão direito de pastas e arquivos. As escolhas são mantidas nas atualizações automáticas.
+- Abrir pasta ou arquivo pelo atalho/Explorador: se o NEXCODE já estiver aberto, a mesma janela recebe o projeto.
+- Erros do terminal: Python, Django e Node viram itens no painel Problemas com explicação em português, inglês ou espanhol, botão para abrir o arquivo na linha do erro e correção com um clique (instalar pacote do pip/npm, rodar migrações, ver portas). Caminhos como arquivo.py:12 ficam clicáveis no terminal (Ctrl+clique).
+- Visualizar site dentro do editor: computador, tablet e celular lado a lado, atualizando sozinhos. Com "Inspecionar", clicar num elemento do site abre a linha do HTML/template e mostra as regras de CSS dele. Funciona com sites HTML e projetos Django.
+- Painel do Django: iniciar/parar servidor, criar e aplicar migrações, criar app (já entra no INSTALLED_APPS), criar superusuário, ver as tabelas do banco, instalar/remover pacotes do pip, requirements.txt, check, collectstatic e shell, tudo com botões.
+- Git visual: histórico em gráfico com todas as branches e tags, arquivos de cada commit, comparação lado a lado (ou em uma coluna) e ajuda com conflitos: cores e botões "Manter a minha versão", "Usar a que chegou", "Manter as duas" em cada bloco.
+- Mais leve: o código do editor fica em cache entre as aberturas, as abas reabertas são lidas ao mesmo tempo e os terminais voltam depois que o projeto já está na tela.
+- Exportar e importar configurações (tema, fonte, idioma, atalhos e comandos personalizados) num arquivo, para levar a outro computador.
 - Instalador para Windows (NEXCODE-Setup.exe): instala com um clique, cria atalhos na área de trabalho e no menu Iniciar e abre o NEXCODE.
 - Atualização automática: a versão instalada procura versões novas no GitHub, baixa sozinha e pergunta se quer reiniciar (ou atualiza ao fechar). Também em Ajuda > Procurar atualizações.
 - Quando o NEXCODE é atualizado, a aba de boas-vindas abre sozinha mostrando as novidades.
