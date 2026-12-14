@@ -8,6 +8,8 @@ const { exec, execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const terminals = require('./terminals');
 const server = require('./server');
+const ports = require('./ports');
+const debuggerManager = require('./debugger');
 
 const APP_ROOT = path.resolve(__dirname, '..', '..');
 const IGNORE = new Set(['node_modules', '.git', '.venv', 'venv', '__pycache__', 'dist', 'build', 'out', '.dart_tool', 'target', 'bin', 'obj', '.gradle', '.idea']);
@@ -81,7 +83,7 @@ app.whenReady().then(() => {
   });
   createWindow();
 });
-app.on('window-all-closed', () => { terminals.killAll(); server.stop(); app.quit(); });
+app.on('window-all-closed', () => { terminals.killAll(); debuggerManager.stopAll(); server.stop(); app.quit(); });
 
 const send = (...args) => { if (win && !win.isDestroyed()) win.webContents.send(...args); };
 
@@ -92,6 +94,21 @@ ipcMain.handle('app:info', () => ({
 }));
 ipcMain.handle('store:get', () => readStore());
 ipcMain.handle('store:set', (_e, data) => { writeStore({ ...readStore(), ...data }); return true; });
+ipcMain.handle('system:ports', () => ports.list());
+ipcMain.handle('debug:start', async (_e, options = {}) => {
+  const root = path.resolve(options.root || '');
+  const file = inside(root, options.file);
+  if (!fs.statSync(file).isFile()) throw new Error('O arquivo de depuração não foi encontrado.');
+  const breakpoints = Array.isArray(options.breakpoints) ? options.breakpoints.map((entry) => ({
+    file: inside(root, entry.file),
+    lines: Array.isArray(entry.lines) ? entry.lines.filter((line) => Number.isInteger(line) && line > 0) : []
+  })) : [];
+  return debuggerManager.start({ root, file, breakpoints }, send);
+});
+ipcMain.handle('debug:control', (_e, id, action) => debuggerManager.control(id, action));
+ipcMain.handle('debug:evaluate', (_e, id, expression) => debuggerManager.evaluate(id, expression));
+ipcMain.handle('debug:breakpoints', (_e, id, root, rel, lines) => debuggerManager.setBreakpoints(id, inside(path.resolve(root), rel), Array.isArray(lines) ? lines : []));
+ipcMain.handle('debug:stop', (_e, id) => { debuggerManager.stop(id); return true; });
 
 /* ---------- Pastas e arquivos ---------- */
 ipcMain.handle('dialog:pickFolder', async (_e, { title, defaultPath } = {}) => {

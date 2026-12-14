@@ -75,29 +75,77 @@ const editorOpts = () => ({
   inlineSuggest: { enabled: SET.inlineSuggest, suppressSuggestions: true, showToolbar: 'never' }, quickSuggestions: SET.suggestions, suggestOnTriggerCharacters: SET.suggestions,
   tabCompletion: 'on', acceptSuggestionOnEnter: 'off', formatOnPaste: SET.formatOnPaste, formatOnType: SET.formatOnType, autoIndent: 'full'
 });
-const createEditor = (container) => monaco.editor.create(container, { model: null, automaticLayout: true, smoothScrolling: true, scrollBeyondLastLine: false, padding: { top: 6 }, bracketPairColorization: { enabled: true }, guides: { bracketPairs: true }, stickyScroll: { enabled: true }, fixedOverflowWidgets: true, renderWhitespace: 'selection', ...editorOpts() });
-const ed = createEditor($('#mon'));
-let splitEd = null, activeEditor = ed, edFocused = false;
-const currentEditor = () => activeEditor || ed;
-function bindEditor(editor) {
-  editor.addCommand(monaco.KeyCode.Tab, () => editor.trigger('nexcode', 'editor.action.inlineSuggest.commit', {}), 'inlineSuggestionVisible');
-  editor.onDidFocusEditorText(() => { activeEditor = editor; edFocused = true; });
-  editor.onDidBlurEditorText(() => { setTimeout(() => { edFocused = ed.hasTextFocus() || !!splitEd?.hasTextFocus(); if (edFocused) activeEditor = splitEd?.hasTextFocus() ? splitEd : ed; }, 0); });
+const createEditor = (container) => monaco.editor.create(container, { model: null, automaticLayout: true, smoothScrolling: true, scrollBeyondLastLine: false, padding: { top: 6 }, bracketPairColorization: { enabled: true }, guides: { bracketPairs: true }, stickyScroll: { enabled: true }, fixedOverflowWidgets: true, glyphMargin: true, renderWhitespace: 'selection', ...editorOpts() });
+const editorLayout = window.NEX_EDITOR_LAYOUT;
+const groupLayoutEl = $('#groupLayout');
+const groups = new Map();
+let editorLayoutTree, focusedGroupId = 'g1', groupSequence = 1, splitSequence = 0, edFocused = false;
+function bindEditor(editor, groupId) {
+  editor.addCommand(monaco.KeyCode.Enter, () => {
+    const item = editor.getContribution('editor.contrib.suggestController')?.widget?.value?.getFocusedItem?.();
+    if (item?.completion && !(item.completion.insertTextRules & monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet)) {
+      editor.trigger('nexcode', 'acceptSelectedSuggestion', {});
+    } else {
+      editor.trigger('nexcode', 'type', { text: '\n' });
+    }
+  }, 'suggestWidgetVisible && suggestWidgetHasFocusedSuggestion');
+  editor.addCommand(monaco.KeyCode.Tab, () => editor.trigger('nexcode', 'editor.action.inlineSuggest.commit', {}), 'inlineSuggestionVisible && !suggestWidgetVisible');
+  editor.onDidFocusEditorText(() => { focusEditorGroup(groupId); edFocused = true; });
+  editor.onDidBlurEditorText(() => { setTimeout(() => { edFocused = [...groups.values()].some((group) => group.editor.hasTextFocus()); }, 0); });
   editor.onDidChangeCursorPosition((e) => {
-    if (activeEditor !== editor) return;
+    if (focusedGroupId !== groupId) return;
     $('#stPos').textContent = t('st.ln', { l: e.position.lineNumber, c: e.position.column });
     crumbSyms();
   });
+  editor.onMouseDown((event) => {
+    if (event.target.type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN && event.target.position) toggleBreakpoint(groupId, event.target.position.lineNumber);
+  });
 }
-bindEditor(ed);
 let fixCount = 0;
 const attachSmart = NexSmart.install(monaco, () => SET, (m) => {
   if (m.type === 'fix') { fixCount++; $('#stFix').textContent = '✦ ' + t('st.fixes', { n: fixCount }); toast(t('t.corrected', { a: m.from, b: m.to }), 'ai'); }
   else if (m.type === 'tag') toast(t('t.tag', { a: m.text }), 'ai');
 });
-attachSmart(ed);
 const attachFormat = NexFormat.install(monaco, () => SET);
-attachFormat(ed);
+function createEditorGroup(id) {
+  const element = document.createElement('section');
+  element.className = 'editor-group';
+  element.dataset.groupId = id;
+  element.innerHTML = `<div class="group-tabbar"><div class="group-tabs" role="tablist"></div><div class="group-actions">
+    <button class="ib play" data-group-action="run" title="${esc(t('cmd.run'))}"><svg width="15" height="15" viewBox="0 0 18 18"><path d="M5 3l10 6-10 6z" fill="currentColor"/></svg></button>
+    <button class="ib stop" data-group-action="stop" title="${esc(t('cmd.stop'))}"><svg width="14" height="14" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="1.5" fill="currentColor"/></svg></button>
+    <button class="ib" data-group-action="split" aria-pressed="false" title="${esc(t('cmd.splitEditor'))}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="2" width="13" height="12" rx="1.5"/><path d="M8 2v12"/></svg></button>
+    <button class="ib" data-group-action="more" title="${esc(t('cmd.editorActions'))}" aria-haspopup="menu"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><circle cx="3" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="13" cy="8" r="1.2"/></svg></button>
+    <button class="ib" data-group-action="closeGroup" title="${esc(t('ed.splitClose'))}" aria-label="${esc(t('ed.splitClose'))}">×</button>
+  </div></div><nav class="crumbs" aria-label="${esc(t('ed.path'))}"></nav><div class="group-content"><div class="mon-host"></div><div class="group-view" hidden></div></div>`;
+  groupLayoutEl.appendChild(element);
+  const group = {
+    id, element, tabsEl: element.querySelector('.group-tabs'), actions: element.querySelector('.group-actions'),
+    crumbs: element.querySelector('.crumbs'), content: element.querySelector('.group-content'),
+    monHost: element.querySelector('.mon-host'), view: element.querySelector('.group-view'),
+    tabs: [], activeId: null, previewId: null, editor: null, breakpointDecorations: []
+  };
+  groups.set(id, group);
+  group.editor = createEditor(group.monHost);
+  bindEditor(group.editor, id);
+  attachSmart(group.editor); attachFormat(group.editor);
+  return group;
+}
+let firstGroup = createEditorGroup('g1');
+editorLayoutTree = editorLayout.group(firstGroup.id);
+const activeGroup = () => groups.get(focusedGroupId) || firstGroup;
+const currentEditor = () => activeGroup().editor;
+const allTabs = () => [...groups.values()].flatMap((group) => group.tabs);
+const activeTab = (group = activeGroup()) => group?.tabs.find((tab) => tab.id === group.activeId);
+const focusedTab = activeTab;
+function focusEditorGroup(groupId) {
+  if (!groups.has(groupId) || focusedGroupId === groupId) return;
+  focusedGroupId = groupId;
+  renderTabs(); renderStatus(); renderCrumbs(); saveProjectState();
+}
+function groupForTab(id) { return [...groups.values()].find((group) => group.tabs.some((tab) => tab.id === id)); }
+const tabIdForPath = (path) => IMG.has(extOf(path)) ? 'i:' + path : 'f:' + path;
+function layoutEditors() { for (const group of groups.values()) group.editor.layout(); }
 
 /* ---------- Tema da interface inteira ---------- */
 const termTheme = (th) => ({ background: th.ui.bg, foreground: th.ui.ink, cursor: th.ui.acc2, cursorAccent: th.ui.bg, selectionBackground: th.ui.sel, ...(th.type === 'light' ? LIGHT_ANSI : DARK_ANSI) });
@@ -116,11 +164,11 @@ function applyTheme(id) {
 /* ---------- Estado ---------- */
 let P = null;
 const docs = new Map();      // caminho -> { rel, model, saved, dirty, timer }
-let tabs = [], activeId = null, previewId = null;
 const expanded = new Set(), loadedSkip = new Set();
 let sel = new Set(), focusP = null, anchorP = null, clip = null, editing = null, visible = [];
 let pyVersion = '', sideView = 'files';
-const terms = new Map(); let activeTerm = null;
+const terms = new Map(), pendingTermData = new Map(), pendingTermExit = new Set(), pendingTermError = new Map();
+let activeTerm = null, selectedPanel = 'terminal', terminalCreations = 0;
 
 /* ---------- Bordas que arrastam ---------- */
 function applyLayout() { document.documentElement.style.setProperty('--sw', SET.sw + 'px'); document.documentElement.style.setProperty('--ph', SET.ph + 'px'); }
@@ -142,16 +190,229 @@ $('#grip').addEventListener('dblclick', () => { SET.ph = 260; applyLayout(); sav
 const toggleSide = () => {
   document.body.classList.toggle('noside');
   requestAnimationFrame(() => {
-    $('#tabs .tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    fitTerm();
+    activeGroup().tabsEl.querySelector('.tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    layoutEditors();
+    requestAnimationFrame(fitTerm);
   });
 };
 const panelOpen = () => !document.body.classList.contains('nopanel');
+function selectPanel(id) {
+  if (!['problems', 'output', 'debug', 'terminal', 'ports'].includes(id)) return;
+  selectedPanel = id;
+  $$('.ptabs .pt[data-panel]').forEach((button) => {
+    const active = button.dataset.panel === id;
+    button.classList.toggle('on', active); button.setAttribute('aria-selected', String(active));
+  });
+  $$('.panel-view[data-panel-view]').forEach((view) => { view.hidden = view.dataset.panelView !== id; });
+  $('#panelActions').hidden = id !== 'terminal';
+  if (id === 'terminal') requestAnimationFrame(fitTerm);
+  if (id === 'ports') refreshPorts();
+  if (id === 'problems') renderProblems();
+  if (id === 'output') renderOutput();
+  if (id === 'debug') renderDebugState();
+  saveProjectState();
+}
+$('.ptabs').addEventListener('click', (event) => {
+  const tab = event.target.closest('[data-panel]');
+  if (tab) selectPanel(tab.dataset.panel);
+});
+const outputRecords = new Map();
+let activeOutputChannel = '';
+function logOutput(channel, message) {
+  const text = String(message ?? '');
+  if (!text) return;
+  const records = outputRecords.get(channel) || [];
+  records.push(text);
+  while (records.length > 1500 || records.reduce((sum, entry) => sum + entry.length, 0) > 250000) records.shift();
+  outputRecords.set(channel, records);
+  if (!activeOutputChannel) activeOutputChannel = channel;
+  renderOutput();
+}
+function renderOutput() {
+  const select = $('#outputChannel'), keys = [...outputRecords.keys()];
+  if (!keys.includes(activeOutputChannel)) activeOutputChannel = keys[0] || '';
+  select.innerHTML = keys.length
+    ? keys.map((key) => `<option value="${esc(key)}">${esc(t('output.' + key))}</option>`).join('')
+    : `<option value="">${esc(t('panel.noOutput'))}</option>`;
+  select.value = activeOutputChannel;
+  select.disabled = !keys.length;
+  const records = outputRecords.get(activeOutputChannel) || [];
+  $('#outputContent').textContent = records.join('') || t('panel.noOutput');
+  $('#outputContent').scrollTop = $('#outputContent').scrollHeight;
+}
+$('#outputChannel').addEventListener('change', (event) => { activeOutputChannel = event.target.value; renderOutput(); });
+let problemMarkers = [];
+function renderProblems() {
+  const list = $('#problemsList');
+  if (!list) return;
+  problemMarkers = monaco.editor.getModelMarkers({}).flatMap((marker) => {
+    const doc = [...docs.values()].find((item) => item.model.uri.toString() === marker.resource.toString());
+    return doc ? [{ marker, path: doc.rel }] : [];
+  }).sort((a, b) => a.path.localeCompare(b.path) || a.marker.startLineNumber - b.marker.startLineNumber);
+  list.innerHTML = problemMarkers.length ? problemMarkers.map(({ marker, path }, index) => {
+    const severity = marker.severity === monaco.MarkerSeverity.Error ? 'error' : marker.severity === monaco.MarkerSeverity.Warning ? 'warning' : 'info';
+    const symbol = severity === 'error' ? '×' : severity === 'warning' ? '!' : 'i';
+    return `<button class="problem-row ${severity}" data-problem="${index}"><span class="problem-severity">${symbol}</span><span>${esc(marker.message)}</span><span class="problem-loc">${esc(path)}:${marker.startLineNumber}:${marker.startColumn}</span></button>`;
+  }).join('') : `<div class="panel-empty">${esc(t('panel.noProblems'))}</div>`;
+}
+monaco.editor.onDidChangeMarkers(() => renderProblems());
+$('#problemsList').addEventListener('click', (event) => {
+  const row = event.target.closest('[data-problem]'), item = row && problemMarkers[+row.dataset.problem];
+  if (item) openPath(item.path, true, item.marker.startLineNumber, true, focusedGroupId).then(() => currentEditor().setPosition({ lineNumber: item.marker.startLineNumber, column: item.marker.startColumn }));
+});
+let portsBusy = false;
+async function refreshPorts() {
+  if (portsBusy || !nex.ports) return;
+  portsBusy = true;
+  try {
+    const ports = await nex.ports.list();
+    $('#portsList').innerHTML = ports.length ? ports.map((entry) => {
+      const host = entry.host === '0.0.0.0' || entry.host === '::' ? '127.0.0.1' : entry.host;
+      return `<div class="port-row"><span>${esc(entry.port)}</span><span>${esc(entry.process || t('panel.unknownProcess'))}</span><small>${esc(entry.protocol)} · PID ${esc(entry.pid)} · ${esc(entry.host)}</small><button class="btn sm" data-port="${entry.port}" data-host="${esc(host)}">${esc(t('panel.openPort'))}</button></div>`;
+    }).join('') : `<div class="panel-empty">${esc(t('panel.noPorts'))}</div>`;
+  } catch (err) {
+    $('#portsList').innerHTML = `<div class="panel-empty">${esc(errMsg(err))}</div>`;
+    logOutput('app', `${errMsg(err)}\n`);
+  } finally { portsBusy = false; }
+}
+$('#portsRefresh').addEventListener('click', refreshPorts);
+$('#portsList').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-port]');
+  if (!button) return;
+  const port = Number(button.dataset.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) { toast(t('panel.invalidPort'), 'err'); return; }
+  const host = button.dataset.host.includes(':') ? `[${button.dataset.host}]` : button.dataset.host;
+  nex.openUrl(`http://${host}:${port}`, SET.browser).catch((err) => toast(errMsg(err), 'err'));
+});
+setInterval(() => { if (panelOpen() && selectedPanel === 'ports') refreshPorts(); }, 5000);
+const debugBreakpoints = new Map(), debugMessages = [], pendingDebugEvents = [];
+let debugSessionId = null, debugStarting = false, debugStatusKey = 'debug.idle', debugStatusParams = {};
+function renderBreakpointDecorations(group) {
+  const tab = activeTab(group), lines = tab?.kind === 'file' ? [...(debugBreakpoints.get(tab.p) || [])] : [];
+  group.breakpointDecorations = group.editor.deltaDecorations(group.breakpointDecorations, lines.map((line) => ({
+    range: new monaco.Range(line, 1, line, 1),
+    options: { glyphMarginClassName: 'nex-breakpoint', glyphMarginHoverMessage: { value: t('debug.breakpoint', { file: tab.p, line }) } }
+  })));
+}
+function setBreakpointLines(rel, lines) {
+  const next = new Set([...lines].filter((line) => Number.isInteger(line) && line > 0));
+  if (next.size) debugBreakpoints.set(rel, next); else debugBreakpoints.delete(rel);
+  for (const group of groups.values()) if (activeTab(group)?.p === rel) renderBreakpointDecorations(group);
+  if (debugSessionId && P) nex.debug.setBreakpoints(debugSessionId, P.root, rel, [...next]).catch((err) => { toast(errMsg(err), 'err'); logOutput('debug', `${errMsg(err)}\n`); });
+}
+function toggleBreakpoint(groupId, line) {
+  const group = groups.get(groupId), tab = activeTab(group);
+  if (tab?.kind !== 'file' || !['js', 'cjs', 'mjs', 'ts', 'cts', 'mts'].includes(extOf(tab.p))) return;
+  const lines = new Set(debugBreakpoints.get(tab.p) || []);
+  if (lines.has(line)) lines.delete(line); else lines.add(line);
+  setBreakpointLines(tab.p, lines);
+}
+function renderDebugMessages() {
+  $('#debugMessages').innerHTML = debugMessages.map((entry) => `<div class="debug-message ${esc(entry.kind)}">${esc(entry.text)}</div>`).join('');
+  $('#debugMessages').scrollTop = $('#debugMessages').scrollHeight;
+}
+function appendDebugMessage(text, kind = '') {
+  if (!text) return;
+  debugMessages.push({ text: String(text), kind });
+  if (debugMessages.length > 1000) debugMessages.shift();
+  renderDebugMessages();
+  logOutput('debug', `${String(text)}\n`);
+}
+function renderDebugState() {
+  $('#debugState').textContent = t(debugStatusKey, debugStatusParams);
+  const paused = debugStatusKey === 'debug.paused';
+  $('#debugStart').disabled = debugStarting || debugSessionId != null;
+  $('#debugContinue').disabled = !debugSessionId || !paused;
+  $('#debugStep').disabled = !debugSessionId || !paused;
+  $('#debugStop').disabled = !debugSessionId;
+  $('#debugEvalForm button').disabled = !debugSessionId;
+}
+async function startDebug() {
+  const tab = focusedTab();
+  if (!P || tab?.kind !== 'file' || !['js', 'cjs', 'mjs', 'ts', 'cts', 'mts'].includes(extOf(tab.p))) {
+    toast(t('debug.openSupportedFile'), 'info'); return;
+  }
+  if (debugSessionId) await stopDebug();
+  await save(tab.p, true);
+  if (docs.get(tab.p)?.dirty) { toast(t('t.saveFail', { e: t('debug.saveBeforeStart') }), 'err'); return; }
+  selectPanel('debug'); showPanel();
+  debugMessages.length = 0; pendingDebugEvents.length = 0; renderDebugMessages();
+  debugStarting = true; debugStatusKey = 'debug.starting'; debugStatusParams = {}; renderDebugState();
+  try {
+    const breakpoints = [...debugBreakpoints].map(([file, lines]) => ({ file, lines: [...lines] }));
+    const session = await nex.debug.start({ root: P.root, file: tab.p, breakpoints });
+    debugSessionId = session.id; debugStarting = false;
+    for (const pending of pendingDebugEvents.splice(0)) if (pending.id === debugSessionId) handleDebugEvent(pending.id, pending.event);
+    if (debugStatusKey === 'debug.starting') debugStatusKey = 'debug.running';
+    renderDebugState();
+    logOutput('app', `Depuração Node.js iniciada: ${tab.p}\n`);
+  } catch (err) {
+    debugStarting = false;
+    const message = errMsg(err) === 'NEXCODE_DEBUG_TYPESCRIPT_UNSUPPORTED' ? t('debug.tsUnsupported') : errMsg(err);
+    debugStatusKey = 'debug.idle'; debugStatusParams = {};
+    appendDebugMessage(message, 'error'); renderDebugState(); toast(message, 'err');
+  }
+}
+async function debugControl(action) {
+  if (!debugSessionId) { toast(t('debug.noSession'), 'info'); return; }
+  try {
+    await nex.debug.control(debugSessionId, action);
+    debugStatusKey = 'debug.running'; debugStatusParams = {}; renderDebugState();
+  } catch (err) { appendDebugMessage(errMsg(err), 'error'); toast(errMsg(err), 'err'); }
+}
+async function stopDebug() {
+  if (!debugSessionId) return;
+  const id = debugSessionId; debugSessionId = null;
+  try { await nex.debug.stop(id); }
+  catch (err) { appendDebugMessage(errMsg(err), 'error'); toast(errMsg(err), 'err'); }
+  debugStatusKey = 'debug.idle'; debugStatusParams = {}; renderDebugState();
+}
+function handleDebugEvent(id, event) {
+  if (debugStarting && debugSessionId == null) { pendingDebugEvents.push({ id, event }); return; }
+  if (id !== debugSessionId) return;
+  if (event.type === 'paused') {
+    debugStatusKey = 'debug.paused'; debugStatusParams = { file: event.file || 'Node.js', line: event.line };
+    appendDebugMessage(`Pausado: ${event.reason || 'ponto de interrupção'}${event.file ? ` · ${event.file}:${event.line}` : ''}`);
+    if (event.file && P?.files.some((file) => file.p === event.file && !file.dir)) {
+      const target = groupForTab(tabIdForPath(event.file)) || activeGroup();
+      openPath(event.file, true, event.line, true, target.id).catch((err) => { appendDebugMessage(errMsg(err), 'error'); toast(errMsg(err), 'err'); });
+    }
+  } else if (event.type === 'running') {
+    debugStatusKey = 'debug.running'; debugStatusParams = {};
+  } else if (event.type === 'console') appendDebugMessage(event.text, event.level === 'error' ? 'error' : '');
+  else if (event.type === 'exception') appendDebugMessage(`${event.text}${event.file ? ` · ${event.file}:${event.line}` : ''}`, 'error');
+  else if (event.type === 'output') appendDebugMessage(event.text, event.stream === 'stderr' ? 'error' : '');
+  else if (event.type === 'executionEnd') appendDebugMessage('Execução do arquivo concluída.');
+  else if (event.type === 'exit') {
+    appendDebugMessage(t('debug.exited'));
+    debugSessionId = null; debugStarting = false; debugStatusKey = 'debug.idle'; debugStatusParams = {};
+  }
+  renderDebugState();
+}
+nex.debug.onEvent((id, event) => {
+  if (debugStarting && debugSessionId == null) pendingDebugEvents.push({ id, event });
+  else handleDebugEvent(id, event);
+});
+$('#debugStart').addEventListener('click', startDebug);
+$('#debugContinue').addEventListener('click', () => debugControl('continue'));
+$('#debugStep').addEventListener('click', () => debugControl('step'));
+$('#debugStop').addEventListener('click', stopDebug);
+$('#debugEvalForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!debugSessionId) { toast(t('debug.noSession'), 'info'); return; }
+  const input = $('#debugEval'), expression = input.value.trim();
+  if (!expression) return;
+  input.value = '';
+  try { appendDebugMessage(`> ${expression}`); appendDebugMessage(String(await nex.debug.evaluate(debugSessionId, expression)), 'result'); }
+  catch (err) { appendDebugMessage(errMsg(err), 'error'); }
+});
 function showPanel() { if (!panelOpen()) { document.body.classList.remove('nopanel'); setTimeout(fitTerm, 30); saveProjectState(); } }
 function hidePanel() { document.body.classList.add('nopanel'); saveProjectState(); }
 async function togglePanel() {
   if (panelOpen()) { hidePanel(); currentEditor().focus(); return; }
-  showPanel(); if (!terms.size) await newTerminal(); else terms.get(activeTerm)?.xt.focus();
+  showPanel(); selectPanel(selectedPanel);
+  if (selectedPanel === 'terminal') { if (!terms.size) await newTerminal(); else terms.get(activeTerm)?.xt.focus(); }
+  else if (selectedPanel === 'debug') $('#debugEval').focus();
 }
 let maxed = false, phBefore = 260;
 $('#tMax').addEventListener('click', () => { if (maxed) SET.ph = phBefore; else { phBefore = SET.ph; SET.ph = $('#work').clientHeight - 90; } maxed = !maxed; $('#tMax svg').style.transform = maxed ? 'rotate(180deg)' : ''; applyLayout(); setTimeout(fitTerm, 30); });
@@ -183,7 +444,8 @@ function renderTree() {
       const name = baseName(f.p);
       if (editing?.mode === 'rename' && editing.p === f.p) { h += inputRow(d, f.dir, name); if (f.dir && expanded.has(f.p)) walk(f.p, d + 1); continue; }
       visible.push(f.p);
-      const cls = `row${sel.has(f.p) ? ' sel' : ''}${focusP === f.p ? ' focus' : ''}${clip?.mode === 'cut' && clip.paths.includes(f.p) ? ' cut' : ''}${'f:' + f.p === activeId || 'i:' + f.p === activeId ? ' on' : ''}`;
+      const activePath = activeTab()?.p;
+      const cls = `row${sel.has(f.p) ? ' sel' : ''}${focusP === f.p ? ' focus' : ''}${clip?.mode === 'cut' && clip.paths.includes(f.p) ? ' cut' : ''}${allTabs().some((tab) => tab.p === f.p) ? ' open' : ''}${activePath === f.p ? ' on' : ''}`;
       if (f.dir) {
         const open = expanded.has(f.p);
         h += `<div class="${cls} dir${f.skip ? ' dim' : ''}" data-p="${esc(f.p)}" data-dir="1" draggable="true" role="treeitem" aria-expanded="${open}" style="--d:${d}" title="${esc(f.p)}">${open ? CHEV_OPEN : CHEV}${folderIcon(name, open)}<span>${esc(name)}</span></div>`;
@@ -224,7 +486,8 @@ function markSel() {
   $$('#tree .row[data-p]').forEach((r) => {
     const p = r.dataset.p;
     r.classList.toggle('sel', sel.has(p)); r.classList.toggle('focus', focusP === p);
-    r.classList.toggle('on', 'f:' + p === activeId || 'i:' + p === activeId);
+    r.classList.toggle('open', allTabs().some((tab) => tab.p === p));
+    r.classList.toggle('on', activeTab()?.p === p);
     r.classList.toggle('cut', clip?.mode === 'cut' && clip.paths.includes(p));
   });
   $('#tree .row.focus')?.scrollIntoView({ block: 'nearest' });
@@ -280,13 +543,25 @@ function copyPath(rel) { const paths = sel.size ? [...sel] : [focusP]; navigator
 function remap(oldP, newP) {
   const map = (p) => (p === oldP ? newP : p.startsWith(oldP + '/') ? newP + p.slice(oldP.length) : null);
   for (const [k, d] of [...docs]) { const n = map(k); if (n) { docs.delete(k); d.rel = n; docs.set(n, d); if (extOf(k) !== extOf(n)) { const lang = monaco.languages.getLanguages().find((l) => l.extensions?.includes('.' + extOf(n)))?.id || 'plaintext'; monaco.editor.setModelLanguage(d.model, lang); } } }
-  for (const tb of tabs) if (tb.p) { const n = map(tb.p); if (n) { const old = tb.id; tb.p = n; tb.id = (tb.kind === 'image' ? 'i:' : 'f:') + n; if (activeId === old) activeId = tb.id; if (previewId === old) previewId = tb.id; } }
+  for (const group of groups.values()) for (const tb of group.tabs) if (tb.p) {
+    const n = map(tb.p);
+    if (n) {
+      const old = tb.id; tb.p = n; tb.id = (tb.kind === 'image' ? 'i:' : 'f:') + n;
+      if (group.activeId === old) group.activeId = tb.id;
+      if (group.previewId === old) group.previewId = tb.id;
+    }
+  }
   for (const e of [...expanded]) { const n = map(e); if (n) { expanded.delete(e); expanded.add(n); } }
   sel = new Set([...sel].map((p) => map(p) || p)); if (focusP && map(focusP)) focusP = map(focusP);
   renderTabs(); renderCrumbs(); saveProjectState();
 }
 function closeTabsUnder(p) {
-  for (const tb of [...tabs]) if (tb.p && (tb.p === p || tb.p.startsWith(p + '/'))) { const d = docs.get(tb.p); if (d) { d.dirty = false; } closeTab(tb.id, true); }
+  for (const group of groups.values()) for (const tb of [...group.tabs]) {
+    if (tb.p && (tb.p === p || tb.p.startsWith(p + '/'))) {
+      const d = docs.get(tb.p); if (d) d.dirty = false;
+      closeTab(tb.id, true, group.id);
+    }
+  }
 }
 
 tree.addEventListener('click', async (e) => {
@@ -343,7 +618,7 @@ function markDrop(dir) {
 tree.addEventListener('dragstart', (e) => {
   const row = e.target.closest('.row[data-p]'); if (!row) return;
   const p = row.dataset.p; if (!sel.has(p)) { sel = new Set([p]); focusP = p; markSel(); }
-  dragPaths = [...sel]; e.dataTransfer.setData('text/plain', dragPaths.map(absOf).join('\n')); e.dataTransfer.effectAllowed = 'copyMove';
+  dragPaths = [...sel]; e.dataTransfer.setData('application/x-nexcode-paths', JSON.stringify(dragPaths)); e.dataTransfer.setData('text/plain', dragPaths.map(absOf).join('\n')); e.dataTransfer.effectAllowed = 'copyMove';
   const tip = $('#dragTip'); tip.textContent = dragPaths.length > 1 ? `${dragPaths.length} itens` : baseName(p);
 });
 tree.addEventListener('dragover', (e) => {
@@ -383,8 +658,9 @@ $('#eCollapse').addEventListener('click', (e) => { e.stopPropagation(); expanded
 $('#pname').addEventListener('click', () => { sel.clear(); focusP = null; markSel(); tree.focus(); });
 
 /* ================= Abas, documentos e imagens ================= */
-async function openPath(rel, pin = false, line = null, focus = false) {
+async function openPath(rel, pin = false, line = null, focus = false, groupId = focusedGroupId) {
   if (!P) return;
+  const group = groups.get(groupId) || activeGroup();
   const image = IMG.has(extOf(rel));
   const id = (image ? 'i:' : 'f:') + rel;
   if (!image && !docs.get(rel)) {
@@ -399,144 +675,372 @@ async function openPath(rel, pin = false, line = null, focus = false) {
       docs.set(rel, doc);
     }
   }
-  if (!tabs.some((x) => x.id === id)) {
+  if (!group.tabs.some((x) => x.id === id)) {
     const tab = { id, kind: image ? 'image' : 'file', p: rel };
-    const pv = tabs.findIndex((x) => x.id === previewId);
-    if (!pin && pv >= 0) { const old = tabs[pv]; tabs[pv] = tab; dropDoc(old); }
-    else { const ai = tabs.findIndex((x) => x.id === activeId); tabs.splice(ai >= 0 ? ai + 1 : tabs.length, 0, tab); }
-    if (!pin) previewId = id;
-  } else if (pin && previewId === id) previewId = null;
-  activate(id, focus);
-  if (line) { const editor = currentEditor(); editor.setPosition({ lineNumber: line, column: 1 }); editor.revealLineInCenter(line); editor.focus(); }
+    const pv = group.tabs.findIndex((x) => x.id === group.previewId);
+    if (!pin && pv >= 0) { const old = group.tabs[pv]; group.tabs[pv] = tab; dropDoc(old); }
+    else { const ai = group.tabs.findIndex((x) => x.id === group.activeId); group.tabs.splice(ai >= 0 ? ai + 1 : group.tabs.length, 0, tab); }
+    if (!pin) group.previewId = id;
+  } else if (pin && group.previewId === id) group.previewId = null;
+  activate(id, focus, group.id);
+  if (line) { const editor = group.editor; editor.setPosition({ lineNumber: line, column: 1 }); editor.revealLineInCenter(line); editor.focus(); }
 }
-function dropDoc(tab) { if (tab?.kind !== 'file') return; const d = docs.get(tab.p); if (d && !d.dirty) { d.model.dispose(); docs.delete(tab.p); } }
+function dropDoc(tab) {
+  if (tab?.kind !== 'file' || allTabs().some((open) => open.p === tab.p)) return;
+  const d = docs.get(tab.p); if (d && !d.dirty) { d.model.dispose(); docs.delete(tab.p); }
+}
 function onEdit(doc) {
   const was = doc.dirty;
   doc.dirty = doc.model.getAlternativeVersionId() !== doc.saved;
   let redraw = was !== doc.dirty;
-  if (previewId === 'f:' + doc.rel) { previewId = null; redraw = true; saveProjectState(); }
+  for (const group of groups.values()) if (group.previewId === 'f:' + doc.rel) { group.previewId = null; redraw = true; }
+  if (redraw) saveProjectState();
   if (redraw) renderTabs();
   if (SET.autosave && doc.dirty) { clearTimeout(doc.timer); doc.timer = setTimeout(() => save(doc.rel), SET.autosaveDelay); }
 }
 async function save(rel, manual = false) {
-  const d = docs.get(rel); if (!d || !P) return;
+  const d = docs.get(rel); if (!d || !P) return false;
   clearTimeout(d.timer);
-  if (manual && SET.formatOnSave && currentEditor().getModel() === d.model) { try { await currentEditor().getAction('editor.action.formatDocument')?.run(); } catch {} }
+  const editor = [...groups.values()].map((group) => group.editor).find((candidate) => candidate.getModel() === d.model);
+  if (manual && SET.formatOnSave && editor) { try { await editor.getAction('editor.action.formatDocument')?.run(); } catch {} }
   const v = d.model.getAlternativeVersionId();
-  try { await nex.write(P.root, d.rel, d.model.getValue()); d.saved = v; d.dirty = d.model.getAlternativeVersionId() !== v; renderTabs(); if (sideView === 'scm') refreshScm(); }
-  catch (err) { toast(t('t.saveFail', { e: errMsg(err) }), 'err'); }
+  try { await nex.write(P.root, d.rel, d.model.getValue()); d.saved = v; d.dirty = d.model.getAlternativeVersionId() !== v; renderTabs(); if (sideView === 'scm') refreshScm(); return !d.dirty; }
+  catch (err) { toast(t('t.saveFail', { e: errMsg(err) }), 'err'); return false; }
 }
-const activeTab = () => tabs.find((x) => x.id === activeId);
-const saveActive = () => { const tb = activeTab(); if (tb?.kind === 'file') save(tb.p, true); };
+const saveActive = () => { const tb = focusedTab(); if (tb?.kind === 'file') save(tb.p, true); };
 const saveAll = async () => { for (const [rel, d] of docs) if (d.dirty) await save(rel); };
-function activate(id, focus = false) {
-  activeId = id;
-  const tb = tabs.find((x) => x.id === id), view = $('#view');
+function renderGroup(group) {
+  const tb = activeTab(group), view = group.view;
+  group.element.classList.toggle('focused', group.id === focusedGroupId);
   if (!tb) {
-    ed.setModel(null); splitEd?.setModel(null);
-    $('#mon').hidden = true; $('#splitMonHost').hidden = true; view.hidden = false; renderEmpty();
+    group.editor.setModel(null); group.monHost.hidden = true; view.hidden = false; renderEmpty(group);
   } else if (tb.kind === 'file') {
-    const model = docs.get(tb.p).model;
-    $('#mon').hidden = false; $('#splitMonHost').hidden = !splitEd; view.hidden = true;
-    ed.setModel(model); splitEd?.setModel(model);
-    if (focus) currentEditor().focus();
+    const doc = docs.get(tb.p);
+    if (!doc) { group.tabs = group.tabs.filter((tab) => tab.id !== tb.id); group.activeId = null; return renderGroup(group); }
+    group.editor.setModel(doc.model); group.monHost.hidden = false; view.hidden = true;
+    renderBreakpointDecorations(group);
   } else {
-    $('#mon').hidden = true; $('#splitMonHost').hidden = true; view.hidden = false;
-    if (tb.kind === 'welcome') renderWelcome(); else if (tb.kind === 'settings') renderSettings(tb.section); else if (tb.kind === 'extension') renderExtDetails(tb.extId); else renderImage(tb.p);
+    group.editor.setModel(null); group.monHost.hidden = true; view.hidden = false;
+    if (tb.kind === 'welcome') renderWelcome(group);
+    else if (tb.kind === 'settings') renderSettings(tb.section, group);
+    else if (tb.kind === 'extension') renderExtDetails(tb.extId, group);
+    else if (tb.kind === 'image') renderImage(tb.p, group);
+    else renderEmpty(group);
   }
-  renderTabs(); markSel(); renderStatus(); renderCrumbs(); saveProjectState();
+  renderGroupTabs(group);
 }
-function toggleSplitEditor() {
-  if (splitEd) {
-    splitEd.dispose(); splitEd = null;
-    $('#splitMonHost').hidden = true; $('#ed').classList.remove('editor-split');
-    $('#bSplit').setAttribute('aria-pressed', 'false');
-    if (activeEditor !== ed) { activeEditor = ed; if (activeTab()?.kind === 'file') ed.focus(); }
-    return;
-  }
-  const tb = activeTab();
-  if (tb?.kind !== 'file') { toast(t('pal.noFile'), 'info'); return; }
-  const host = $('#splitMonHost');
-  host.hidden = false; $('#ed').classList.add('editor-split');
-  let editor;
-  try {
-    editor = createEditor($('#splitMon'));
-    splitEd = editor;
-    splitEd.setModel(docs.get(tb.p).model);
-    bindEditor(splitEd); attachSmart(splitEd); attachFormat(splitEd);
-    $('#bSplit').setAttribute('aria-pressed', 'true');
-    splitEd.focus();
-  } catch (err) {
-    editor?.dispose(); splitEd = null;
-    host.hidden = true; $('#ed').classList.remove('editor-split');
-    $('#bSplit').setAttribute('aria-pressed', 'false');
-    toast(errMsg(err), 'err');
-  }
+function activate(id, focus = false, groupId = focusedGroupId) {
+  const group = groups.get(groupId);
+  if (!group) return;
+  focusedGroupId = groupId;
+  group.activeId = group.tabs.some((tab) => tab.id === id) ? id : null;
+  renderGroup(group); renderTabs(); markSel(); renderStatus(); renderCrumbs(); layoutEditors(); saveProjectState();
+  if (focus && group.activeId) group.editor.focus();
 }
-async function closeTab(id, noSave = false) {
-  const i = tabs.findIndex((x) => x.id === id); if (i < 0) return;
-  const tb = tabs[i];
-  if (tb.kind === 'file') { const d = docs.get(tb.p); if (d?.dirty && !noSave) await save(tb.p); if (d) { d.model.dispose(); docs.delete(tb.p); } }
-  tabs.splice(i, 1); if (previewId === id) previewId = null;
-  if (activeId === id) activate((tabs[i] || tabs[i - 1])?.id || null); else { renderTabs(); saveProjectState(); }
-}
-const SPECIAL_ICON = { welcome: '<svg class="fi" width="16" height="16" viewBox="0 0 64 64"><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" fill="none" stroke="#06B6D4" stroke-width="5"/><path d="M23 42V22l18 20V22" fill="none" stroke="#2563EB" stroke-width="6" stroke-linecap="round"/></svg>', settings: '<svg class="fi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg>', extension: '<svg class="fi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M6 2h2a1.5 1.5 0 1 1 3 0h2v4h1a1.5 1.5 0 1 1 0 3h-1v5H8v-1a1.5 1.5 0 1 0-3 0v1H2V9h1a1.5 1.5 0 1 0 0-3H2V2h4z"/></svg>' };
-function renderTabs() {
-  $('.tabbar .acts').hidden = activeTab()?.kind !== 'file';
-  $('#tabs').innerHTML = tabs.map((tb) => {
+function renderGroupTabs(group) {
+  const tab = activeTab(group);
+  group.actions.querySelector('[data-group-action="run"]').hidden = tab?.kind !== 'file';
+  group.actions.querySelector('[data-group-action="stop"]').hidden = tab?.kind !== 'file';
+  group.actions.querySelector('[data-group-action="closeGroup"]').hidden = groups.size < 2;
+  group.actions.querySelector('[data-group-action="split"]').setAttribute('aria-pressed', String(groups.size > 1));
+  group.tabsEl.innerHTML = group.tabs.map((tb) => {
     const name = tb.p ? baseName(tb.p) : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
     const dirty = tb.kind === 'file' && docs.get(tb.p)?.dirty;
     const ic = tb.p ? fileIcon(tb.p) : SPECIAL_ICON[tb.kind] || '';
-    const title = tb.p ? tb.p + (tb.id === previewId ? ` (${t('tab.preview')})` : '') : name;
-    return `<div class="tab${tb.id === activeId ? ' on' : ''}${tb.id === previewId ? ' preview' : ''}${dirty ? ' dirty' : ''}" role="tab" aria-selected="${tb.id === activeId}" data-id="${esc(tb.id)}" title="${esc(title)}">${ic}<span class="tn">${esc(name)}</span><button class="tx" data-x="${esc(tb.id)}" aria-label="${esc(t('tab.close'))}"><span>×</span></button></div>`;
+    const title = tb.p ? tb.p + (tb.id === group.previewId ? ` (${t('tab.preview')})` : '') : name;
+    return `<div class="tab${tb.id === group.activeId ? ' on' : ''}${tb.id === group.previewId ? ' preview' : ''}${dirty ? ' dirty' : ''}" role="tab" aria-selected="${tb.id === group.activeId}" data-id="${esc(tb.id)}" title="${esc(title)}" draggable="${tb.p ? 'true' : 'false'}">${ic}<span class="tn">${esc(name)}</span><button class="tx" data-x="${esc(tb.id)}" aria-label="${esc(t('tab.close'))}"><span>×</span></button></div>`;
   }).join('');
-  $('#tabs .tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  group.tabsEl.querySelector('.tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
-$('#tabs').addEventListener('click', (e) => {
-  const x = e.target.closest('[data-x]'); if (x) { e.stopPropagation(); closeTab(x.dataset.x); return; }
-  const tb = e.target.closest('[data-id]'); if (tb && tb.dataset.id !== activeId) activate(tb.dataset.id, true);
+function renderTabs() {
+  for (const group of groups.values()) {
+    group.element.classList.toggle('focused', group.id === focusedGroupId);
+    renderGroupTabs(group);
+  }
+}
+async function closeTab(id, noSave = false, groupId = focusedGroupId) {
+  const group = groups.get(groupId); if (!group) return;
+  const i = group.tabs.findIndex((tab) => tab.id === id); if (i < 0) return;
+  const tb = group.tabs[i], wasActive = group.activeId === id;
+  if (tb.kind === 'file') {
+    const doc = docs.get(tb.p);
+    if (doc?.dirty && !noSave && !(await save(tb.p))) return;
+  }
+  group.tabs.splice(i, 1);
+  if (group.previewId === id) group.previewId = null;
+  if (wasActive) group.activeId = (group.tabs[i] || group.tabs[i - 1])?.id || null;
+  if (tb.kind === 'file' && !allTabs().some((tab) => tab.p === tb.p)) {
+    const doc = docs.get(tb.p);
+    if (doc && !doc.dirty) { doc.model.dispose(); docs.delete(tb.p); }
+  }
+  if (!group.tabs.length && groups.size > 1 && removeEmptyEditorGroup(group.id)) return;
+  renderGroup(group); renderTabs(); renderStatus(); renderCrumbs(); markSel(); saveProjectState();
+}
+function removeEmptyEditorGroup(groupId) {
+  if (groups.size < 2) return false;
+  const group = groups.get(groupId);
+  if (!group || group.tabs.length) return false;
+  const nextId = editorLayout.groupIds(editorLayoutTree).find((id) => id !== groupId);
+  group.editor.dispose(); group.element.remove(); groups.delete(groupId);
+  if (firstGroup.id === groupId) firstGroup = groups.get(nextId);
+  editorLayoutTree = editorLayout.removeGroup(editorLayoutTree, groupId);
+  focusedGroupId = nextId || groups.keys().next().value;
+  renderEditorLayout(); renderTabs(); renderStatus(); renderCrumbs(); saveProjectState();
+  return true;
+}
+async function closeEditorGroup(groupId) {
+  if (groups.size < 2) return;
+  const group = groups.get(groupId); if (!group) return;
+  for (const tab of [...group.tabs]) await closeTab(tab.id, false, groupId);
+}
+function createEditorSplit(targetGroupId = focusedGroupId, axis = 'horizontal', before = false, move = null) {
+  const source = groups.get(targetGroupId), tab = move?.empty ? null : move?.tab || activeTab(source);
+  if (!source || (!tab && !move?.empty)) { toast(t('ed.splitNeedsFile'), 'info'); return null; }
+  const id = 'g' + (++groupSequence), group = createEditorGroup(id);
+  try { editorLayoutTree = editorLayout.splitGroup(editorLayoutTree, targetGroupId, id, axis, before, 's' + (++splitSequence)); }
+  catch (err) { group.editor.dispose(); group.element.remove(); groups.delete(id); toast(errMsg(err), 'err'); return null; }
+  if (tab) {
+    if (move?.move) {
+      const origin = groups.get(move.originGroupId);
+      if (origin) {
+        const index = origin.tabs.findIndex((item) => item.id === tab.id);
+        if (index >= 0) origin.tabs.splice(index, 1);
+        if (origin.previewId === tab.id) origin.previewId = null;
+        if (origin.activeId === tab.id) origin.activeId = origin.tabs[Math.min(index, origin.tabs.length - 1)]?.id || origin.tabs.at(-1)?.id || null;
+        renderGroup(origin);
+      }
+    }
+    group.tabs.push({ ...tab }); group.activeId = tab.id;
+    if (tab.id === source.previewId && !move?.move) group.previewId = tab.id;
+  }
+  focusedGroupId = id; renderEditorLayout(); renderGroup(group); renderTabs(); renderCrumbs(); renderStatus(); saveProjectState();
+  if (group.activeId && group.tabs.find((item) => item.id === group.activeId)?.kind === 'file') group.editor.focus();
+  return group;
+}
+function toggleSplitEditor(axis = 'horizontal', targetGroupId = focusedGroupId) {
+  createEditorSplit(targetGroupId, axis);
+}
+function openSplitMenuForGroup(groupId, anchor) {
+  const at = anchor || groups.get(groupId)?.actions.querySelector('[data-group-action="split"]');
+  if (!at) return;
+  at.dataset.menuOverflow = 'true';
+  showMenu([
+    { t: t('ed.splitRight'), run: () => createEditorSplit(groupId, 'horizontal', false) },
+    { t: t('ed.splitLeft'), run: () => createEditorSplit(groupId, 'horizontal', true) },
+    { t: t('ed.splitDown'), run: () => createEditorSplit(groupId, 'vertical', false) },
+    { t: t('ed.splitUp'), run: () => createEditorSplit(groupId, 'vertical', true) }
+  ], at);
+}
+function renderLayoutNode(node) {
+  if (node.type === 'group') return groups.get(node.groupId).element;
+  const split = document.createElement('div'), first = document.createElement('div'), second = document.createElement('div'), sash = document.createElement('div');
+  split.className = `editor-layout-split ${node.axis}`; split.dataset.splitId = node.id;
+  first.className = second.className = 'editor-layout-pane';
+  sash.className = `editor-layout-sash ${node.axis}`; sash.tabIndex = 0; sash.setAttribute('role', 'separator');
+  sash.setAttribute('aria-orientation', node.axis === 'horizontal' ? 'vertical' : 'horizontal');
+  sash.setAttribute('aria-label', t('ed.resizeSplit'));
+  first.appendChild(renderLayoutNode(node.first)); second.appendChild(renderLayoutNode(node.second));
+  split.append(first, sash, second);
+  const applyRatio = () => {
+    const ratio = Math.min(0.85, Math.max(0.15, node.ratio || 0.5));
+    split.style.gridTemplateColumns = node.axis === 'horizontal' ? `minmax(0,${ratio}fr) 5px minmax(0,${1 - ratio}fr)` : '';
+    split.style.gridTemplateRows = node.axis === 'vertical' ? `minmax(0,${ratio}fr) 5px minmax(0,${1 - ratio}fr)` : '';
+  };
+  applyRatio();
+  sash.addEventListener('pointerdown', (event) => {
+    event.preventDefault(); sash.setPointerCapture(event.pointerId); sash.classList.add('drag');
+    const rect = split.getBoundingClientRect(), start = node.axis === 'horizontal' ? event.clientX : event.clientY;
+    const size = node.axis === 'horizontal' ? rect.width : rect.height, origin = node.ratio || 0.5;
+    const move = (e) => { node.ratio = Math.min(0.85, Math.max(0.15, origin + ((node.axis === 'horizontal' ? e.clientX : e.clientY) - start) / size)); applyRatio(); layoutEditors(); };
+    const up = () => { sash.classList.remove('drag'); sash.removeEventListener('pointermove', move); sash.removeEventListener('pointerup', up); saveProjectState(); };
+    sash.addEventListener('pointermove', move); sash.addEventListener('pointerup', up);
+  });
+  sash.addEventListener('keydown', (event) => {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault(); node.ratio = Math.min(0.85, Math.max(0.15, (node.ratio || 0.5) + (['ArrowRight', 'ArrowDown'].includes(event.key) ? 0.05 : -0.05))); applyRatio(); layoutEditors(); saveProjectState();
+  });
+  return split;
+}
+function renderEditorLayout() { groupLayoutEl.replaceChildren(renderLayoutNode(editorLayoutTree)); requestAnimationFrame(layoutEditors); renderTabs(); }
+function dropZone(group, event) {
+  const rect = group.element.getBoundingClientRect(), x = (event.clientX - rect.left) / rect.width, y = (event.clientY - rect.top) / rect.height;
+  const edge = 0.22;
+  if (x < edge) return { axis: 'horizontal', before: true, zone: 'left' };
+  if (x > 1 - edge) return { axis: 'horizontal', before: false, zone: 'right' };
+  if (y < edge) return { axis: 'vertical', before: true, zone: 'top' };
+  if (y > 1 - edge) return { axis: 'vertical', before: false, zone: 'bottom' };
+  return { zone: 'center' };
+}
+function transferPaths(dataTransfer) {
+  if (dragPaths?.length) return [...dragPaths];
+  try { const paths = JSON.parse(dataTransfer.getData('application/x-nexcode-paths') || '[]'); return Array.isArray(paths) ? paths.filter((path) => typeof path === 'string') : []; }
+  catch { return []; }
+}
+async function dropExternalFiles(event, targetGroupId) {
+  if (!P) { toast(t('ex.openProjectFirst'), 'info'); return; }
+  let paths = transferPaths(event.dataTransfer).filter((path) => P.files.some((file) => file.p === path && !file.dir)), imported = [];
+  if (!paths.length) {
+    const external = [...(event.dataTransfer.files || [])].map((file) => nex.pathForFile(file)).filter(Boolean);
+    const root = P.root.replace(/[\\/]+$/, '').replace(/\\/g, '/'), inProject = [], outside = [];
+    for (const path of external) {
+      const normalized = path.replace(/\\/g, '/');
+      if (normalized.toLowerCase().startsWith(root.toLowerCase() + '/')) inProject.push(normalized.slice(root.length + 1));
+      else outside.push(path);
+    }
+    paths = inProject;
+    if (outside.length) {
+      if (!await ask(t('ed.importTitle'), t('ed.importOutside'), t('ed.importTitle'))) return;
+      try { imported = await nex.importPaths(P.root, outside, ''); }
+      catch (err) { toast(errMsg(err), 'err'); return; }
+    }
+    paths.push(...imported);
+  }
+  paths = [...new Set(paths)];
+  if (!paths.length) return;
+  if (imported.length) await refreshFiles();
+  for (const path of paths) await openPath(path, true, null, true, targetGroupId);
+}
+groupLayoutEl.addEventListener('pointerdown', (event) => {
+  const element = event.target.closest?.('.editor-group'), group = groups.get(element?.dataset.groupId);
+  if (group) focusEditorGroup(group.id);
 });
-$('#tabs').addEventListener('auxclick', (e) => { const tb = e.target.closest('[data-id]'); if (tb && e.button === 1) closeTab(tb.dataset.id); });
+groupLayoutEl.addEventListener('click', (event) => {
+  const groupElement = event.target.closest('.editor-group'), group = groups.get(groupElement?.dataset.groupId);
+  if (!group) return;
+  focusEditorGroup(group.id);
+  const welcomeCommand = event.target.closest('[data-w]');
+  if (welcomeCommand) { runCmd(welcomeCommand.dataset.w); return; }
+  const recentProject = event.target.closest('[data-r]');
+  if (recentProject) { openProject(recentProject.dataset.r, { openMain: true }); return; }
+  const extensionAction = event.target.closest('[data-ext-action]');
+  if (extensionAction) { setProjectExtension(extensionAction.dataset.extId, extensionAction.dataset.extAction); return; }
+  const section = event.target.closest('[data-sec]');
+  if (section) { group.view.querySelector('#sec-' + section.dataset.sec)?.scrollIntoView({ block: 'start' }); return; }
+  const keyButton = event.target.closest('[data-kb]');
+  if (keyButton) { recordKey(keyButton, group); return; }
+  const keyReset = event.target.closest('[data-kbreset]');
+  if (keyReset) {
+    if (keyReset.dataset.kbreset === '*') SET.keys = {}; else delete SET.keys[keyReset.dataset.kbreset];
+    saveSettings(); buildKeymap(); drawSettings(group); return;
+  }
+  if (event.target.closest('#cuAdd')) { (SET.custom ||= []).push({ id: Date.now().toString(36), name: '', cmd: '', key: '' }); saveSettings(); drawSettings(group); setTimeout(() => group.view.querySelector('.crow input[data-cf="name"]:last-of-type')?.focus(), 20); return; }
+  const customRemove = event.target.closest('[data-curm]');
+  if (customRemove) { SET.custom = SET.custom.filter((item) => item.id !== customRemove.dataset.curm); saveSettings(); buildKeymap(); buildMenus(); drawSettings(group); return; }
+  const settingButton = event.target.closest('button[data-k]');
+  if (settingButton) { setSetting(settingButton.dataset.k, settingButton.dataset.v); if (settingButton.dataset.k !== 'theme') settingButton.parentElement.querySelectorAll('button').forEach((button) => button.setAttribute('aria-pressed', button === settingButton)); return; }
+  const pick = event.target.closest('[data-pick]');
+  if (pick) { nex.pickFolder({ title: t('set.base'), defaultPath: SET[pick.dataset.pick] }).then((dir) => { if (dir) { setSetting(pick.dataset.pick, dir); drawSettings(group); } }).catch((err) => toast(errMsg(err), 'err')); return; }
+  const action = event.target.closest('[data-group-action]')?.dataset.groupAction;
+  if (action) {
+    focusedGroupId = group.id;
+    if (action === 'run') run();
+    else if (action === 'stop') stop();
+    else if (action === 'split') openSplitMenuForGroup(group.id);
+    else if (action === 'more') openEditorActionsMenu(event.target.closest('button'));
+    else if (action === 'closeGroup') closeEditorGroup(group.id);
+    return;
+  }
+  const close = event.target.closest('[data-x]');
+  if (close) { event.stopPropagation(); closeTab(close.dataset.x, false, group.id); return; }
+  const tab = event.target.closest('.tab[data-id]');
+  if (tab) { activate(tab.dataset.id, true, group.id); return; }
+  const dir = event.target.closest('[data-cd]');
+  if (dir) { const path = dir.dataset.cd; showSide('files'); let acc = ''; for (const part of path.split('/')) { acc = acc ? acc + '/' + part : part; expanded.add(acc); } renderTree(); selectOnly(path); const item = P.files.find((file) => file.p === path); if (item?.skip) loadSkip(path); return; }
+  const file = event.target.closest('[data-cf]');
+  if (file) { const path = activeTab(group)?.p; if (path) { showSide('files'); let acc = ''; for (const part of path.split('/').slice(0, -1)) { acc = acc ? acc + '/' + part : part; expanded.add(acc); } renderTree(); selectOnly(path); } group.editor.focus(); return; }
+  const symbol = event.target.closest('[data-cl]');
+  if (symbol) { group.editor.setPosition({ lineNumber: +symbol.dataset.cl, column: 1 }); group.editor.revealLineInCenter(+symbol.dataset.cl); group.editor.focus(); }
+});
+groupLayoutEl.addEventListener('auxclick', (event) => { const tab = event.target.closest('.tab[data-id]'), group = groups.get(tab?.closest('.editor-group')?.dataset.groupId); if (tab && event.button === 1 && group) closeTab(tab.dataset.id, false, group.id); });
+groupLayoutEl.addEventListener('dragstart', (event) => {
+  const tab = event.target.closest('.tab[data-id][draggable="true"]');
+  if (!tab) return;
+  const group = groups.get(tab.closest('.editor-group').dataset.groupId);
+  event.dataTransfer.setData('application/x-nexcode-tab', tab.dataset.id);
+  event.dataTransfer.setData('application/x-nexcode-group', group.id);
+  event.dataTransfer.effectAllowed = 'move';
+});
+groupLayoutEl.addEventListener('dragover', (event) => {
+  const types = [...(event.dataTransfer?.types || [])];
+  if (!types.some((type) => ['Files', 'application/x-nexcode-paths', 'application/x-nexcode-tab'].includes(type))) return;
+  const element = event.target.closest('.editor-group'), group = groups.get(element?.dataset.groupId);
+  if (!group) return;
+  event.preventDefault();
+  groupLayoutEl.querySelectorAll('.editor-group').forEach((el) => el.classList.remove('drop-left', 'drop-right', 'drop-top', 'drop-bottom', 'drag-target'));
+  const zone = event.target.closest('.group-tabs') ? { zone: 'center' } : dropZone(group, event);
+  group.element.classList.add(zone.zone === 'center' ? 'drag-target' : `drop-${zone.zone}`);
+  event.dataTransfer.dropEffect = event.dataTransfer.types.includes('application/x-nexcode-tab') ? 'move' : 'copy';
+});
+groupLayoutEl.addEventListener('dragleave', (event) => {
+  if (groupLayoutEl.contains(event.relatedTarget)) return;
+  groupLayoutEl.querySelectorAll('.editor-group').forEach((el) => el.classList.remove('drop-left', 'drop-right', 'drop-top', 'drop-bottom', 'drag-target'));
+});
+groupLayoutEl.addEventListener('drop', async (event) => {
+  const types = [...(event.dataTransfer?.types || [])];
+  if (!types.some((type) => ['Files', 'application/x-nexcode-paths', 'application/x-nexcode-tab'].includes(type))) return;
+  const targetElement = event.target.closest('.editor-group'), target = groups.get(targetElement?.dataset.groupId);
+  if (!target) return;
+  event.preventDefault(); event.stopPropagation();
+  groupLayoutEl.querySelectorAll('.editor-group').forEach((el) => el.classList.remove('drop-left', 'drop-right', 'drop-top', 'drop-bottom', 'drag-target'));
+  const zone = event.target.closest('.group-tabs') ? { zone: 'center' } : dropZone(target, event);
+  const tabId = event.dataTransfer.getData('application/x-nexcode-tab');
+  const originId = event.dataTransfer.getData('application/x-nexcode-group'), origin = groups.get(originId);
+  const tab = origin?.tabs.find((item) => item.id === tabId);
+  let destination = target;
+  if (zone.zone !== 'center') destination = createEditorSplit(target.id, zone.axis, zone.before, tab ? { tab, originGroupId: originId, move: true } : { empty: true });
+  else if (tab && origin && origin.id !== target.id) {
+    origin.tabs.splice(origin.tabs.indexOf(tab), 1);
+    if (origin.previewId === tab.id) origin.previewId = null;
+    if (origin.activeId === tab.id) origin.activeId = origin.tabs.at(-1)?.id || null;
+    if (!target.tabs.some((item) => item.id === tab.id)) target.tabs.push(tab);
+    target.activeId = tab.id; focusedGroupId = target.id; renderGroup(origin); renderGroup(target); renderTabs(); renderStatus(); renderCrumbs(); saveProjectState();
+  } else if (tab) { activate(tab.id, true, target.id); return; }
+  if (destination && !tab) await dropExternalFiles(event, destination.id);
+  dragPaths = null;
+});
 function openSpecial(kind, section) {
-  if (!tabs.some((x) => x.id === kind)) tabs.push({ id: kind, kind });
-  tabs.find((x) => x.id === kind).section = section;
-  activate(kind);
+  const group = activeGroup();
+  if (!group.tabs.some((tab) => tab.id === kind)) group.tabs.push({ id: kind, kind });
+  group.tabs.find((tab) => tab.id === kind).section = section;
+  activate(kind, false, group.id);
 }
 function openExtDetails(id) {
-  const tabId = 'extension:' + id;
-  if (!tabs.some((x) => x.id === tabId)) tabs.push({ id: tabId, kind: 'extension', extId: id });
-  activate(tabId);
+  const group = activeGroup(), tabId = 'extension:' + id;
+  if (!group.tabs.some((tab) => tab.id === tabId)) group.tabs.push({ id: tabId, kind: 'extension', extId: id });
+  activate(tabId, false, group.id);
 }
-function renderEmpty() {
+function renderEmpty(group) {
   const k = (id) => esc(keyFor(id) || '');
-  $('#view').innerHTML = `<div style="height:100%;display:grid;place-items:center;text-align:center;color:var(--mute)"><div><svg width="120" height="120" viewBox="0 0 64 64" style="opacity:.14"><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" fill="none" stroke="var(--acc2)" stroke-width="3"/><path d="M23 42V22l18 20V22" fill="none" stroke="var(--acc)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg><div class="keys" style="margin-top:18px;text-align:left"><kbd>${k('go.file')}</kbd><span>${esc(t('cmd.goFile'))}</span><kbd>${k('view.palette')}</kbd><span>${esc(t('cmd.palette'))}</span><kbd>${k('project.new')}</kbd><span>${esc(t('cmd.newProject'))}</span><kbd>${k('run.run')}</kbd><span>${esc(t('cmd.run'))}</span></div></div></div>`;
+  group.view.innerHTML = `<div style="height:100%;display:grid;place-items:center;text-align:center;color:var(--mute)"><div><svg width="120" height="120" viewBox="0 0 64 64" style="opacity:.14"><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" fill="none" stroke="var(--acc2)" stroke-width="3"/><path d="M23 42V22l18 20V22" fill="none" stroke="var(--acc)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg><div class="keys" style="margin-top:18px;text-align:left"><kbd>${k('go.file')}</kbd><span>${esc(t('cmd.goFile'))}</span><kbd>${k('view.palette')}</kbd><span>${esc(t('cmd.palette'))}</span><kbd>${k('project.new')}</kbd><span>${esc(t('cmd.newProject'))}</span><kbd>${k('run.run')}</kbd><span>${esc(t('cmd.run'))}</span></div></div></div>`;
 }
-async function renderImage(rel) {
-  const view = $('#view');
-  view.innerHTML = `<div class="imgv"><div class="stage fit" id="imgStage"></div><div class="bar2"><span>${esc(rel)}</span><span id="imgInfo"></span></div></div>`;
+async function renderImage(rel, group) {
+  const view = group.view, token = group.renderToken = (group.renderToken || 0) + 1;
+  view.innerHTML = `<div class="imgv"><div class="stage fit" data-img-stage></div><div class="bar2"><span>${esc(rel)}</span><span data-img-info></span></div></div>`;
   try {
     const url = await nex.dataUrl(P.root, rel);
-    if (activeId !== 'i:' + rel) return;
+    if (group.renderToken !== token || activeTab(group)?.id !== 'i:' + rel) return;
     const img = new Image(); img.src = url; img.alt = baseName(rel);
-    img.onload = () => { $('#imgInfo').textContent = `${img.naturalWidth} × ${img.naturalHeight} px · ${Math.round((url.length * 0.75) / 1024)} KB`; };
-    $('#imgStage').appendChild(img);
-    $('#imgStage').addEventListener('click', (e) => e.currentTarget.classList.toggle('fit'));
-  } catch (err) { $('#imgStage').textContent = errMsg(err); }
+    img.onload = () => { if (group.renderToken === token) view.querySelector('[data-img-info]').textContent = `${img.naturalWidth} × ${img.naturalHeight} px · ${Math.round((url.length * 0.75) / 1024)} KB`; };
+    view.querySelector('[data-img-stage]').appendChild(img);
+    view.querySelector('[data-img-stage]').addEventListener('click', (e) => e.currentTarget.classList.toggle('fit'));
+  } catch (err) { if (group.renderToken === token) view.querySelector('[data-img-stage]').textContent = errMsg(err); }
 }
-
+const SPECIAL_ICON = { welcome: '<svg class="fi" width="16" height="16" viewBox="0 0 64 64"><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" fill="none" stroke="#06B6D4" stroke-width="5"/><path d="M23 42V22l18 20V22" fill="none" stroke="#2563EB" stroke-width="6" stroke-linecap="round"/></svg>', settings: '<svg class="fi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg>', extension: '<svg class="fi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M6 2h2a1.5 1.5 0 1 1 3 0h2v4h1a1.5 1.5 0 1 1 0 3h-1v5H8v-1a1.5 1.5 0 1 0-3 0v1H2V9h1a1.5 1.5 0 1 0 0-3H2V2h4z"/></svg>' };
 /* ---------- Caminho embaixo das abas (breadcrumbs) ---------- */
 const SYM_ICON = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M8 1.8l5.5 3.1v6.2L8 14.2 2.5 11.1V4.9z"/><path d="M2.5 4.9L8 8l5.5-3.1M8 8v6.2"/></svg>';
 const TAG_ICON = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M5.5 4L1.5 8l4 4M10.5 4l4 4-4 4"/></svg>';
 const SEP = '<svg class="sep" width="12" height="12" viewBox="0 0 16 16"><path d="M6 3.5l4.5 4.5L6 12.5" stroke="currentColor" stroke-width="1.4" fill="none"/></svg>';
-let symChain = [];
 function renderCrumbs() {
-  const tb = activeTab(), el = $('#crumbs');
+  for (const group of groups.values()) renderGroupCrumbs(group);
+}
+function renderGroupCrumbs(group) {
+  const tb = activeTab(group), el = group.crumbs;
   if (!tb?.p) { el.innerHTML = ''; return; }
   const parts = tb.p.split('/');
   let h = '', acc = '';
   parts.slice(0, -1).forEach((s) => { acc = acc ? acc + '/' + s : s; h += `<button data-cd="${esc(acc)}">${esc(s)}</button>${SEP}`; });
   h += `<button data-cf="1">${fileIcon(tb.p)}${esc(parts.at(-1))}</button>`;
-  for (const s of symChain) h += `${SEP}<button class="sym" data-cl="${s.line}">${s.tag ? TAG_ICON : SYM_ICON}${esc(s.n)}</button>`;
+  for (const s of group.symChain || []) h += `${SEP}<button class="sym" data-cl="${s.line}">${s.tag ? TAG_ICON : SYM_ICON}${esc(s.n)}</button>`;
   el.innerHTML = h;
 }
 function computeSyms() {
@@ -575,18 +1079,16 @@ function computeSyms() {
   }
   return out;
 }
-const crumbSyms = debounce(() => { const next = computeSyms(); if (JSON.stringify(next) !== JSON.stringify(symChain)) { symChain = next; renderCrumbs(); } }, 120);
-$('#crumbs').addEventListener('click', (e) => {
-  const d = e.target.closest('[data-cd]'); if (d) { showSide('files'); let acc = ''; for (const s of d.dataset.cd.split('/')) { acc = acc ? acc + '/' + s : s; expanded.add(acc); } selectOnly(d.dataset.cd); return; }
-  const f = e.target.closest('[data-cf]'); if (f) { const p = activeTab()?.p; if (p) { showSide('files'); let acc = ''; for (const s of p.split('/').slice(0, -1)) { acc = acc ? acc + '/' + s : s; expanded.add(acc); } selectOnly(p); } return; }
-  const l = e.target.closest('[data-cl]'); if (l) { const editor = currentEditor(), ln = +l.dataset.cl; editor.setPosition({ lineNumber: ln, column: 1 }); editor.revealLineInCenter(ln); editor.focus(); }
-});
+const crumbSyms = debounce(() => {
+  const group = activeGroup(), next = computeSyms();
+  if (JSON.stringify(next) !== JSON.stringify(group.symChain || [])) { group.symChain = next; renderGroupCrumbs(group); }
+}, 120);
 
 /* ---------- Barra de status ---------- */
 function renderStatus() {
   document.body.classList.toggle('noproj', !P);
   $('#stProj').textContent = P ? P.name : t('st.noFolder');
-  const tb = activeTab(); const model = tb?.kind === 'file' ? docs.get(tb.p)?.model : null;
+  const tb = focusedTab(); const model = tb?.kind === 'file' ? docs.get(tb.p)?.model : null;
   const lang = model?.getLanguageId();
   $('#stLang').textContent = lang ? (monaco.languages.getLanguages().find((l) => l.id === lang)?.aliases?.[0] || lang) : '';
   $('#stIndent').textContent = model ? t('st.spaces', { n: model.getOptions().tabSize }) : '';
@@ -615,11 +1117,59 @@ async function openProject(root, { openMain = false } = {}) {
   if (P.files.some((f) => /\.py$/.test(f.p))) nex.checkRuntime('python --version', 'Python 3').then((v) => { pyVersion = v.ok ? v.version.replace('Python ', '') : ''; renderStatus(); });
   // Volta como estava: abas, terminal aberto ou fechado
   restoring = true;
-  if (ps?.tabs?.length) { for (const tb of ps.tabs) if (P.files.some((f) => f.p === tb.p)) await openPath(tb.p, !tb.pv); if (ps.active && tabs.some((x) => x.p === ps.active)) activate(tabs.find((x) => x.p === ps.active).id); }
-  else if (openMain) { const m = mainFile(P.files.filter((f) => !f.dir).map((f) => f.p)); if (m) await openPath(m, true, null, true); }
-  else activate(tabs[0]?.id || null);
-  if (ps?.panel) { document.body.classList.remove('nopanel'); for (let i = 0; i < Math.max(1, Math.min(ps.terms || 1, 4)); i++) await newTerminal(); }
+  if (Array.isArray(ps?.groups) && ps.groups.length) {
+    const idMap = new Map(), savedGroups = ps.groups.filter((group) => group && Array.isArray(group.tabs));
+    if (savedGroups.length) {
+      idMap.set(savedGroups[0].id, firstGroup.id);
+      for (const saved of savedGroups.slice(1)) {
+        const id = 'g' + (++groupSequence);
+        idMap.set(saved.id, id); createEditorGroup(id);
+      }
+      const restoreNode = (node) => {
+        if (!node || typeof node !== 'object') return null;
+        if (node.type === 'group') return idMap.has(node.groupId) ? editorLayout.group(idMap.get(node.groupId)) : null;
+        if (node.type !== 'split' || !['horizontal', 'vertical'].includes(node.axis)) return null;
+        const first = restoreNode(node.first), second = restoreNode(node.second);
+        if (!first) return second;
+        if (!second) return first;
+        return { type: 'split', id: 's' + (++splitSequence), axis: node.axis, ratio: Math.min(0.85, Math.max(0.15, Number(node.ratio) || 0.5)), first, second };
+      };
+      const restoredTree = restoreNode(ps.layout);
+      editorLayoutTree = restoredTree || editorLayout.group(firstGroup.id);
+      for (const saved of savedGroups) {
+        const group = groups.get(idMap.get(saved.id)); if (!group) continue;
+        for (const tab of saved.tabs) {
+          if (P.files.some((file) => file.p === tab.p && !file.dir)) await openPath(tab.p, !tab.pv, null, false, group.id);
+        }
+        if (saved.active && group.tabs.some((tab) => tab.p === saved.active)) group.activeId = tabIdForPath(saved.active);
+      }
+      for (const id of idMap.values()) if (!editorLayout.groupIds(editorLayoutTree).includes(id)) {
+        const extra = editorLayout.group(id);
+        editorLayoutTree = editorLayoutTree ? editorLayout.splitGroup(editorLayoutTree, editorLayout.groupIds(editorLayoutTree).at(-1), id, 'horizontal', false, 's' + (++splitSequence)) : extra;
+      }
+      focusedGroupId = idMap.get(ps.focusedGroup) || idMap.values().next().value || firstGroup.id;
+      renderEditorLayout();
+      const restoredActive = activeTab();
+      if (restoredActive) renderGroup(activeGroup());
+    }
+  } else if (ps?.tabs?.length) {
+    for (const tab of ps.tabs) if (P.files.some((file) => file.p === tab.p && !file.dir)) await openPath(tab.p, !tab.pv, null, false, firstGroup.id);
+    if (ps.active && firstGroup.tabs.some((tab) => tab.p === ps.active)) firstGroup.activeId = tabIdForPath(ps.active);
+    if (ps.split && P.files.some((file) => file.p === ps.split && !file.dir)) {
+      const split = createEditorSplit(firstGroup.id, 'horizontal', false);
+      if (split) await openPath(ps.split, true, null, false, split.id);
+    }
+    activate(firstGroup.activeId, false, firstGroup.id);
+  } else if (openMain) {
+    const main = mainFile(P.files.filter((file) => !file.dir).map((file) => file.p));
+    if (main) await openPath(main, true, null, true, firstGroup.id); else activate(null, false, firstGroup.id);
+  } else activate(firstGroup.tabs[0]?.id || null, false, firstGroup.id);
+  if (ps?.panel) {
+    document.body.classList.remove('nopanel');
+    for (let i = 0; i < Math.max(0, Math.min(ps.terms || 0, 4)); i++) await newTerminal();
+  }
   else hidePanelSilent();
+  if (ps?.panelView) selectPanel(ps.panelView);
   if (ps?.side) showSide(ps.side);
   restoring = false; saveProjectState();
   return true;
@@ -628,14 +1178,22 @@ let restoring = false;
 function hidePanelSilent() { document.body.classList.add('nopanel'); }
 async function closeProjectQuiet() {
   for (const [rel, d] of docs) if (d.dirty) await save(rel);
+  for (const group of groups.values()) group.editor.setModel(null);
   for (const d of docs.values()) d.model.dispose();
-  docs.clear(); tabs = tabs.filter((x) => !x.p); previewId = null; activeId = tabs[0]?.id || null;
+  const preserved = [...new Map(allTabs().filter((tab) => !tab.p).map((tab) => [tab.id, tab])).values()];
+  for (const group of [...groups.values()]) {
+    if (group !== firstGroup) { group.editor.dispose(); group.element.remove(); groups.delete(group.id); }
+    else { group.tabs = []; group.activeId = null; group.previewId = null; }
+  }
+  firstGroup.tabs = preserved; firstGroup.activeId = preserved[0]?.id || null; firstGroup.previewId = null;
+  focusedGroupId = firstGroup.id; editorLayoutTree = editorLayout.group(firstGroup.id);
+  docs.clear(); renderEditorLayout(); renderGroup(firstGroup); renderTabs();
   killAllTerms();
 }
 async function closeFolder() {
   saveProjectState(true);
   await closeProjectQuiet(); P = null; document.title = 'NEXCODE';
-  hidePanelSilent(); renderTree(); renderStatus(); activate(activeId); buildMenus(); if (sideView === 'scm') refreshScm();
+  hidePanelSilent(); renderTree(); renderStatus(); activate(firstGroup.activeId, false, firstGroup.id); buildMenus(); if (sideView === 'scm') refreshScm();
 }
 function mainFile(list) {
   const order = ['index.html', 'templates/index.html', 'src/index.js', 'src/app.ts', 'src/main.py', 'main.py', 'manage.py', 'lib/main.dart', 'src/Main.kt', 'src/Main.java', 'Program.cs', 'src/main.cpp', 'src/main.rs', 'main.go', 'index.php'];
@@ -644,7 +1202,11 @@ function mainFile(list) {
 async function openFolder() { const dir = await nex.pickFolder({ title: t('cmd.openFolder'), defaultPath: SET.base }); if (dir) openProject(dir); }
 function saveProjectState(now) {
   if (!P || restoring) return;
-  pstate[P.root] = { tabs: tabs.filter((x) => x.p).map((x) => ({ p: x.p, pv: x.id === previewId })), active: activeTab()?.p || null, panel: panelOpen() && terms.size > 0, terms: terms.size, expanded: [...expanded], side: sideView };
+  pstate[P.root] = {
+    groups: [...groups.values()].map((group) => ({ id: group.id, tabs: group.tabs.filter((tab) => tab.p).map((tab) => ({ p: tab.p, pv: tab.id === group.previewId })), active: activeTab(group)?.p || null })),
+    layout: editorLayout.serialize(editorLayoutTree), focusedGroup: focusedGroupId,
+    panel: panelOpen(), panelView: selectedPanel, terms: terms.size, expanded: [...expanded], side: sideView
+  };
   const keys = Object.keys(pstate); if (keys.length > 30) delete pstate[keys[0]];
   now ? nex.store.set({ projects: pstate }) : persistState();
 }
@@ -653,12 +1215,16 @@ const persistState = debounce(() => nex.store.set({ projects: pstate }), 500);
 /* ================= Terminais ================= */
 const SHELL_NAME = { powershell: 'PowerShell', cmd: 'Prompt de Comando', bash: 'Git Bash' };
 async function newTerminal(kind = SET.shell, cwd) {
-  document.body.classList.remove('nopanel');
+  document.body.classList.remove('nopanel'); selectPanel('terminal');
   let el, xt, id;
   try {
     el = document.createElement('div'); el.className = 'xt'; $('#terms').appendChild(el);
     xt = new Terminal({ fontFamily: FONTS[SET.fontFamily], fontSize: SET.termFontSize, cursorBlink: SET.termCursorBlink, theme: termTheme(T[SET.theme] || T.nexcode), scrollback: 5000, allowTransparency: true });
     const fit = new FitAddon.FitAddon(); xt.loadAddon(fit); xt.open(el);
+    try {
+      const initialSize = fit.proposeDimensions();
+      if (initialSize?.cols > 0 && initialSize?.rows > 0) fit.fit();
+    } catch (err) { console.error('Não foi possível calcular o tamanho inicial do terminal.', err); }
     xt.attachCustomKeyEventHandler((e) => {
       if (e.type !== 'keydown' || !(e.ctrlKey || e.metaKey)) return true;
       const key = e.key.toLowerCase();
@@ -674,18 +1240,37 @@ async function newTerminal(kind = SET.shell, cwd) {
       }
       return true;
     });
-    const r = await nex.term.create({ cwd: cwd || P?.root, shell: kind, cols: xt.cols, rows: xt.rows, venv: SET.venv && !!P?.venv });
+    terminalCreations++;
+    let r;
+    try { r = await nex.term.create({ cwd: cwd || P?.root, shell: kind, cols: xt.cols, rows: xt.rows, venv: SET.venv && !!P?.venv }); }
+    finally { terminalCreations--; }
     id = r.id;
     const n = [...terms.values()].filter((x) => x.name === r.name).length;
-    const tm = { id: r.id, xt, fit, el, name: r.name, label: r.name + (n ? ' ' + (n + 1) : ''), mode: r.mode, buf: '', cursor: 0, history: [], historyIndex: 0, inputPending: '' };
+    const tm = { id: r.id, xt, fit, el, name: r.name, label: r.name + (n ? ' ' + (n + 1) : ''), mode: r.mode, cols: xt.cols, rows: xt.rows, buf: '', cursor: 0, history: [], historyIndex: 0, inputPending: '' };
+    tm.resize = (cols, rows) => {
+      if (!Number.isInteger(cols) || cols < 2 || !Number.isInteger(rows) || rows < 1) return;
+      if (tm.cols === cols && tm.rows === rows) return;
+      tm.cols = cols; tm.rows = rows;
+      nex.term.resize(tm.id, cols, rows);
+    };
     terms.set(r.id, tm);
     xt.onData((d) => (tm.mode === 'pty' ? nex.term.write(tm.id, d) : pipeInput(tm, d)));
-    xt.onResize(({ cols, rows }) => nex.term.resize(tm.id, cols, rows));
+    xt.onResize(({ cols, rows }) => tm.resize(cols, rows));
+    if (pendingTermError.has(r.id)) throw new Error(pendingTermError.get(r.id));
+    pendingTermError.delete(r.id);
+    for (const data of pendingTermData.get(r.id) || []) xt.write(data);
+    pendingTermData.delete(r.id);
+    if (pendingTermExit.delete(r.id)) { removeTerm(r.id); return tm; }
     if (tm.mode === 'pipe') xt.write(`\x1b[90mNEXCODE · ${r.name} — ${r.cwd}\x1b[0m\r\n`);
     selectTerm(r.id); saveProjectState();
+    requestAnimationFrame(() => {
+      if (terms.get(r.id) !== tm) return;
+      try { tm.fit.fit(); tm.resize(tm.xt.cols, tm.xt.rows); }
+      catch (err) { console.error('Não foi possível sincronizar o tamanho inicial do terminal.', err); }
+    });
     return tm;
   } catch (err) {
-    if (id != null) { terms.delete(id); nex.term.kill(id); }
+    if (id != null) { terms.delete(id); pendingTermData.delete(id); pendingTermExit.delete(id); pendingTermError.delete(id); nex.term.kill(id); }
     xt?.dispose(); el?.remove();
     if (!terms.size) hidePanelSilent();
     toast(errMsg(err), 'err');
@@ -768,13 +1353,25 @@ function pipeInput(tm, d) {
     }
   }
 }
-nex.term.onData((id, d) => terms.get(id)?.xt.write(d));
-nex.term.onExit((id) => removeTerm(id));
+nex.term.onData((id, data) => {
+  const tm = terms.get(id);
+  if (tm) tm.xt.write(data);
+  else if (terminalCreations) pendingTermData.set(id, [...(pendingTermData.get(id) || []), data]);
+});
+nex.term.onExit((id) => {
+  if (terms.has(id)) removeTerm(id);
+  else if (terminalCreations) pendingTermExit.add(id);
+});
+nex.term.onError((id, message) => {
+  if (terms.has(id)) { removeTerm(id); toast(errMsg(message), 'err'); }
+  else if (terminalCreations) pendingTermError.set(id, message);
+});
 function selectTerm(id) { activeTerm = id; for (const tm of terms.values()) tm.el.hidden = tm.id !== id; renderTermList(); fitTerm(); terms.get(id)?.xt.focus(); }
 function removeTerm(id) {
   const tm = terms.get(id); if (!tm) return;
   tm.xt.dispose(); tm.el.remove(); terms.delete(id);
-  if (activeTerm === id) { const next = [...terms.keys()].pop(); if (next) selectTerm(next); else { activeTerm = null; renderTermList(); hidePanelSilent(); } } else renderTermList();
+  pendingTermData.delete(id); pendingTermExit.delete(id); pendingTermError.delete(id);
+  if (activeTerm === id) { const next = [...terms.keys()].pop(); if (next) selectTerm(next); else { activeTerm = null; renderTermList(); if (selectedPanel === 'terminal') hidePanelSilent(); } } else renderTermList();
   saveProjectState();
 }
 function killTerm(id) { if (id == null) return; nex.term.kill(id); removeTerm(id); }
@@ -790,14 +1387,17 @@ const fitTerm = debounce(() => {
   if (!tm || tm.el.hidden || !tm.el.isConnected) return;
   const { width, height } = tm.el.getBoundingClientRect();
   if (width < 2 || height < 2) return;
-  try { tm.fit.fit(); } catch (err) { console.error('Não foi possível ajustar o tamanho do terminal.', err); }
-}, 60);
-new ResizeObserver(fitTerm).observe($('#terms'));
+  try { tm.fit.fit(); tm.resize(tm.xt.cols, tm.xt.rows); }
+  catch (err) { console.error('Não foi possível ajustar o tamanho do terminal.', err); }
+}, 25);
+const termResizeObserver = new ResizeObserver(fitTerm);
+for (const el of [$('#terms'), $('#panel'), $('#work')]) termResizeObserver.observe(el);
+window.addEventListener('resize', fitTerm);
 $('#tNew').addEventListener('click', () => newTerminal());
 $('#tKill').addEventListener('click', () => killTerm(activeTerm));
 $('#tNewMenu').addEventListener('click', (e) => showMenu(shellItems(), e.currentTarget));
 const shellItems = () => Object.entries(SHELL_NAME).filter(([k]) => WIN || k === 'bash').map(([k, n]) => ({ t: n, run: () => newTerminal(k) }));
-const ensureTerm = async () => { showPanel(); return terms.get(activeTerm) || newTerminal(); };
+const ensureTerm = async () => { showPanel(); selectPanel('terminal'); return terms.get(activeTerm) || newTerminal(); };
 
 /* ================= Executar ================= */
 const isDjango = () => P && (P.config?.linguagens?.includes('django') || P.files.some((f) => f.p === 'manage.py'));
@@ -806,19 +1406,21 @@ async function openSite(page) {
   try {
     const port = await nex.startServer(P.root, SET.port);
     const url = `http://127.0.0.1:${port}/${page.split('/').map(encodeURIComponent).join('/')}`;
+    logOutput('runtime', `Servidor de pré-visualização iniciado: ${url}\n`);
     await nex.openUrl(url, SET.browser);
     const tm = await ensureTerm();
     tm.xt.write(`\r\n\x1b[36m● ${t('term.site', { u: url })}\x1b[0m \x1b[90m${t('term.reload')}\x1b[0m\r\n`);
     toast(t('t.opening', { u: url }), 'info');
-  } catch (err) { toast(t('t.siteFail', { e: errMsg(err) }), 'err'); }
+  } catch (err) { logOutput('runtime', `${errMsg(err)}\n`); toast(t('t.siteFail', { e: errMsg(err) }), 'err'); }
 }
 async function run() {
   if (!P) { toast(t('t.noProject'), 'info'); return; }
-  const tb = activeTab(); const rel = tb?.kind === 'file' ? tb.p : null; const ext = rel ? extOf(rel) : '';
+  const tb = focusedTab(); const rel = tb?.kind === 'file' ? tb.p : null; const ext = rel ? extOf(rel) : '';
   if (SET.saveBeforeRun) await saveAll();
   if (isDjango() && (!rel || ['py', 'html', 'css', 'js'].includes(ext))) {
     const tm = await ensureTerm();
     const cmd = `${WIN && tm.name === 'powershell' ? '& ' : ''}${venvPy()} manage.py runserver`;
+    logOutput('runtime', `Executando: ${cmd}\n`);
     if (tm.mode === 'pipe') tm.xt.write(cmd + '\r\n');
     nex.term.write(tm.id, cmd + '\r');
     setTimeout(() => nex.openUrl('http://127.0.0.1:8000/', SET.browser).catch(() => {}), 3000);
@@ -835,17 +1437,22 @@ async function run() {
   const tm = await ensureTerm();
   const f = WIN ? rel.replace(/\//g, '\\') : rel;
   const cmd = fn(f, tm.name === 'powershell' ? ';' : '&&', tm.name);
+  logOutput('runtime', `Executando ${rel}: ${cmd}\n`);
   if (SET.clearOnRun) tm.xt.clear();
   if (tm.mode === 'pipe') tm.xt.write(cmd + '\r\n');
   nex.term.write(tm.id, cmd + '\r'); tm.xt.focus();
 }
-const stop = () => { if (activeTerm != null) nex.term.write(activeTerm, '\x03'); };
-$('#bRun2').addEventListener('click', run); $('#bStop2').addEventListener('click', stop);
+const stop = () => {
+  if (activeTerm == null) return;
+  logOutput('runtime', 'Interrupção enviada ao terminal ativo.\n');
+  nex.term.write(activeTerm, '\x03');
+};
 async function runCustom(c) {
   if (!c.cmd) return;
-  const tb = activeTab();
+  const tb = focusedTab();
   const vars = { file: tb?.p && P ? absOf(tb.p) : '', fileName: tb?.p ? baseName(tb.p) : '', fileDir: tb?.p && P ? absOf(parentOf(tb.p)) : P?.root || '', project: P?.root || '' };
   const cmd = c.cmd.replace(/\$\{(\w+)\}/g, (m, k) => vars[k] ?? m);
+  logOutput('runtime', `Executando comando personalizado: ${cmd}\n`);
   const tm = await ensureTerm(); if (tm.mode === 'pipe') tm.xt.write(cmd + '\r\n'); nex.term.write(tm.id, cmd + '\r'); tm.xt.focus();
 }
 
@@ -855,6 +1462,7 @@ function showSide(v) {
   sideView = v; document.body.classList.remove('noside');
   $$('.act [data-v]').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
   $('#vFiles').hidden = v !== 'files'; $('#vSearch').hidden = v !== 'search'; $('#vExt').hidden = v !== 'ext'; $('#vScm').hidden = v !== 'scm';
+  requestAnimationFrame(() => { layoutEditors(); fitTerm(); });
   if (v === 'search') setTimeout(() => $('#sIn').focus(), 20);
   if (v === 'scm') refreshScm();
   saveProjectState();
@@ -898,8 +1506,9 @@ async function setProjectExtension(id, action) {
     if (P?.root === root) {
       P.config = config;
       renderExtList();
-      if (activeTab()?.kind === 'extension' && activeTab()?.extId === id) renderExtDetails(id);
+      for (const group of groups.values()) if (activeTab(group)?.kind === 'extension' && activeTab(group)?.extId === id) renderExtDetails(id, group);
     }
+    logOutput('extensions', `${action === 'remove' ? 'Extensão removida' : action === 'update' ? 'Extensão atualizada' : 'Extensão instalada'}: ${ext.n} ${VERSION}\n`);
     toast(t(action === 'remove' ? 'ext.removed' : action === 'update' ? 'ext.updated' : 'ext.installed', { n: ext.n, v: VERSION }), 'ok');
   } catch (err) { toast(errMsg(err), 'err'); }
 }
@@ -907,23 +1516,27 @@ function renderExtList() {
   const installed = new Set(P?.config?.extensoes || []);
   const q = norm(extQuery);
   const matches = EXTS.filter((ext) => !q || norm(ext.n + ' ' + ext.d + ' ' + ext.id).includes(q));
+  const installedMatches = matches.filter((ext) => installed.has(ext.id));
+  const availableMatches = matches.filter((ext) => !installed.has(ext.id));
+  const rows = (items) => items.map((ext) => {
+    const action = extensionAction(ext.id);
+    const label = action === 'install' ? t('ext.install') : action === 'update' ? t('ext.update') : t('ext.remove');
+    return `<div class="xrow"><button class="xinfo" data-ext-details="${ext.id}" title="${esc(t('ext.details'))}"><i class="xic" style="background:${ext.c}">${esc(ext.n[0])}</i><span><b>${esc(ext.n)}</b><small>${esc(ext.d)}</small></span></button><button class="xb${installed.has(ext.id) ? ' in' : ''}" data-ext-action="${action}" data-ext-id="${ext.id}"${P ? '' : ' disabled'}>${esc(label)}</button></div>`;
+  }).join('');
   $('#extList').innerHTML = `<div class="sh"><span>${esc(t('ext.title'))}</span><span style="padding-right:10px">${P ? esc(t('ext.inProject', { n: installed.size })) : ''}</span></div>
     <div class="ext-tools"><input class="t" id="extSearch" value="${esc(extQuery)}" placeholder="${esc(t('ext.search'))}" aria-label="${esc(t('ext.search'))}"></div>
-    <div class="sbody">${matches.length ? matches.map((ext) => {
-      const action = extensionAction(ext.id);
-      const label = action === 'install' ? t('ext.install') : action === 'update' ? t('ext.update') : t('ext.remove');
-      return `<div class="xrow"><button class="xinfo" data-ext-details="${ext.id}" title="${esc(t('ext.details'))}"><i class="xic" style="background:${ext.c}">${esc(ext.n[0])}</i><span><b>${esc(ext.n)}</b><small>${esc(ext.d)}</small></span></button><button class="xb${installed.has(ext.id) ? ' in' : ''}" data-ext-action="${action}" data-ext-id="${ext.id}"${P ? '' : ' disabled'}>${esc(label)}</button></div>`;
-    }).join('') : `<div class="empty-side">${esc(t('ext.noResults'))}</div>`}</div>`;
+    <div class="sbody">${matches.length ? `${installedMatches.length ? `<div class="ext-section-head">${esc(t('ext.installedSection'))} · ${installedMatches.length}</div>${rows(installedMatches)}` : ''}${availableMatches.length ? `<div class="ext-section-head">${esc(t('ext.availableSection'))} · ${availableMatches.length}</div>${rows(availableMatches)}` : ''}` : `<div class="empty-side">${esc(t('ext.noResults'))}</div>`}</div>`;
 }
-function renderExtDetails(id) {
+function renderExtDetails(id, group = activeGroup()) {
+  const view = group.view;
   const ext = X[id];
-  if (!ext) { $('#view').innerHTML = `<div class="empty-side">${esc(t('ext.noResults'))}</div>`; return; }
+  if (!ext) { view.innerHTML = `<div class="empty-side">${esc(t('ext.noResults'))}</div>`; return; }
   const installed = new Set(P?.config?.extensoes || []).has(id);
   const action = extensionAction(id);
   const actionLabel = action === 'install' ? t('ext.install') : action === 'update' ? t('ext.update') : t('ext.remove');
   const currentVersion = extensionVersions()[id] || '0.0.0';
   const supported = ext.f === '*' ? t('ext.allLanguages') : Array.isArray(ext.f) && ext.f.length ? ext.f.map((l) => L[l]?.name || l).join(', ') : t('ext.general');
-  $('#view').innerHTML = `<article class="ext-detail"><header class="ext-detail-head"><i class="xic" style="background:${ext.c}">${esc(ext.n[0])}</i><div><h1>${esc(ext.n)}</h1><span class="publisher">NEXCODE · ${esc(t('ext.details'))}</span></div></header>
+  view.innerHTML = `<article class="ext-detail"><header class="ext-detail-head"><i class="xic" style="background:${ext.c}">${esc(ext.n[0])}</i><div><h1>${esc(ext.n)}</h1><span class="publisher">NEXCODE · ${esc(t('ext.details'))}</span></div></header>
     <p class="description">${esc(ext.d)}</p><div class="actions"><button class="btn pri" data-ext-action="${action}" data-ext-id="${ext.id}"${P ? '' : ' disabled'}>${esc(actionLabel)}</button></div>
     <div class="version-info">${installed ? `<span>${esc(t('ext.installedVersion', { v: currentVersion }))}</span>` : ''}<span>${esc(t('ext.availableVersion', { v: VERSION }))}</span><span>${esc(t('ext.supported'))}: ${esc(supported)}</span></div>
     <p class="notice">${esc(t('ext.bundledNote'))}</p></article>`;
@@ -1054,7 +1667,7 @@ function openLayoutMenu(anchor = $('#aLayout')) {
   ], anchor);
 }
 function copyActivePath(relative) {
-  const p = activeTab()?.p;
+  const p = focusedTab()?.p;
   if (!p) return;
   const clipboard = navigator.clipboard;
   if (!clipboard?.writeText) { toast(t('ex.clipboardUnavailable'), 'err'); return; }
@@ -1062,21 +1675,19 @@ function copyActivePath(relative) {
     .then(() => toast(t('ex.pathCopied'), 'info'))
     .catch((err) => toast(errMsg(err), 'err'));
 }
-function openEditorActionsMenu(anchor = $('#bMore')) {
-  const hasFile = !!activeTab()?.p;
+function openEditorActionsMenu(anchor = activeGroup().actions.querySelector('[data-group-action="more"]')) {
+  const hasFile = !!focusedTab()?.p;
   showMenu([
     cmdItem('run.run'), cmdItem('run.stop'), '-',
     cmdItem('view.splitEditor'), '-',
-    { ...cmdItem('file.closeTab'), dis: !activeTab() },
-    { ...cmdItem('file.closeAll'), dis: !tabs.length },
+    { ...cmdItem('file.closeTab'), dis: !focusedTab() },
+    { ...cmdItem('file.closeAll'), dis: !allTabs().length },
     '-', { t: t('ex.copyPath'), run: () => copyActivePath(false), dis: !hasFile },
     { t: t('ex.copyRel'), run: () => copyActivePath(true), dis: !hasFile },
     { ...cmdItem('help.reveal'), dis: !P }
   ], anchor);
 }
 $('#aLayout').addEventListener('click', (e) => openLayoutMenu(e.currentTarget));
-$('#bMore').addEventListener('click', (e) => openEditorActionsMenu(e.currentTarget));
-$('#bSplit').addEventListener('click', toggleSplitEditor);
 
 /* ================= Comandos e atalhos ================= */
 const ed_ = (action) => () => { const editor = currentEditor(); editor.focus(); editor.trigger('nexcode', action, {}); };
@@ -1089,8 +1700,8 @@ const CMDS = [
   { id: 'file.save', t: 'cmd.save', k: 'Ctrl+S', run: () => saveActive() },
   { id: 'file.saveAll', t: 'cmd.saveAll', k: 'Ctrl+Alt+S', run: () => saveAll() },
   { id: 'file.autoSave', t: 'cmd.autoSave', check: () => SET.autosave, run: () => setSetting('autosave', !SET.autosave) },
-  { id: 'file.closeTab', t: 'cmd.closeTab', k: 'Ctrl+W', run: () => closeTab(activeId) },
-  { id: 'file.closeAll', t: 'cmd.closeAll', run: async () => { for (const x of [...tabs]) await closeTab(x.id); } },
+  { id: 'file.closeTab', t: 'cmd.closeTab', k: 'Ctrl+W', run: () => { const tab = focusedTab(); if (tab) closeTab(tab.id, false, focusedGroupId); } },
+  { id: 'file.closeAll', t: 'cmd.closeAll', run: async () => { for (const group of groups.values()) for (const tab of [...group.tabs]) await closeTab(tab.id, false, group.id); } },
   { id: 'file.closeFolder', t: 'cmd.closeFolder', run: () => closeFolder() },
   { id: 'app.quit', t: 'cmd.quit', run: () => nex.win.quit() },
   { id: 'edit.undo', t: 'cmd.undo', nk: 'Ctrl+Z', run: role('undo', 'undo') },
@@ -1122,7 +1733,7 @@ const CMDS = [
   { id: 'view.extensions', t: 'cmd.extensions', k: 'Ctrl+Shift+X', run: () => showSide('ext') },
   { id: 'view.toggleSide', t: 'cmd.toggleSide', k: 'Ctrl+B', run: toggleSide },
   { id: 'view.togglePanel', t: 'cmd.togglePanel', k: 'Ctrl+J', run: togglePanel },
-  { id: 'view.splitEditor', t: 'cmd.splitEditor', check: () => !!splitEd, run: toggleSplitEditor },
+  { id: 'view.splitEditor', t: 'cmd.splitEditor', check: () => groups.size > 1, run: toggleSplitEditor },
   { id: 'view.minimap', t: 'cmd.minimap', check: () => SET.minimap, run: () => setSetting('minimap', !SET.minimap) },
   { id: 'view.wrap', t: 'cmd.wrap', k: 'Alt+Z', check: () => SET.wrap, run: () => setSetting('wrap', !SET.wrap) },
   { id: 'view.zoomIn', t: 'cmd.zoomIn', k: 'Ctrl+=', run: () => nex.win.zoom(0.5) },
@@ -1137,7 +1748,7 @@ const CMDS = [
   { id: 'go.prevTab', t: 'cmd.prevTab', k: 'Ctrl+Shift+Tab', run: () => cycleTab(-1) },
   { id: 'run.run', t: 'cmd.run', k: 'F5', run: () => run() },
   { id: 'run.stop', t: 'cmd.stop', k: 'Shift+F5', run: stop },
-  { id: 'run.browser', t: 'cmd.openBrowser', run: () => { if (!P) return toast(t('t.noProject'), 'info'); const tb = activeTab(); const page = tb?.p && /\.html?$/.test(tb.p) ? tb.p : 'index.html'; openSite(page); } },
+  { id: 'run.browser', t: 'cmd.openBrowser', run: () => { if (!P) return toast(t('t.noProject'), 'info'); const tb = focusedTab(); const page = tb?.p && /\.html?$/.test(tb.p) ? tb.p : 'index.html'; openSite(page); } },
   { id: 'term.new', t: 'cmd.newTerm', k: "Ctrl+Shift+'", run: () => newTerminal() },
   { id: 'term.runFile', t: 'cmd.runFileTerm', run: () => run() },
   { id: 'term.clear', t: 'cmd.clearTerm', run: () => terms.get(activeTerm)?.xt.clear() },
@@ -1174,7 +1785,12 @@ function keyOf(e) {
   let k = /^Key[A-Z]$/.test(c) ? c.slice(3) : /^Digit\d$/.test(c) ? c.slice(5) : /^Numpad\d$/.test(c) ? c.slice(6) : /^F\d+$/.test(c) ? c : CODE_KEY[c] || (e.key.length === 1 ? e.key.toUpperCase() : e.key);
   return [(e.ctrlKey || e.metaKey) && 'Ctrl', e.shiftKey && 'Shift', e.altKey && 'Alt', k].filter(Boolean).join('+');
 }
-function cycleTab(d) { if (!tabs.length) return; const i = tabs.findIndex((x) => x.id === activeId); activate(tabs[(i + d + tabs.length) % tabs.length].id, true); }
+function cycleTab(d) {
+  const group = activeGroup();
+  if (!group.tabs.length) return;
+  const i = group.tabs.findIndex((tab) => tab.id === group.activeId);
+  activate(group.tabs[(i + d + group.tabs.length) % group.tabs.length].id, true, group.id);
+}
 let recording = null;
 document.addEventListener('keydown', (e) => {
   if (recording) return;
@@ -1209,8 +1825,8 @@ function buildMenus() {
   requestAnimationFrame(() => { adaptTopMenus(); requestAnimationFrame(adaptTopMenus); });
 }
 function adaptTopMenus() {
-  const nav = $('#mbar');
-  if (!nav) return;
+  const nav = $('#mbar'), left = $('.tl'), search = $('#cc');
+  if (!nav || !left || !search) return;
   const buttons = [...nav.querySelectorAll('button[data-m]')], more = $('#topMore');
   if (!more) return;
   buttons.forEach((b) => { b.hidden = false; });
@@ -1218,6 +1834,10 @@ function adaptTopMenus() {
   const widths = buttons.map((b) => b.getBoundingClientRect().width);
   const gap = parseFloat(getComputedStyle(nav).columnGap) || 0;
   const total = widths.reduce((sum, width) => sum + width, 0) + gap * Math.max(0, widths.length - 1);
+  const searchLeft = search.getBoundingClientRect().left;
+  const leftStart = left.getBoundingClientRect().left;
+  const maxLeftWidth = `${Math.max(0, Math.floor(searchLeft - leftStart - 8))}px`;
+  if (left.style.maxWidth !== maxLeftWidth) left.style.maxWidth = maxLeftWidth;
   const available = Math.floor(nav.getBoundingClientRect().width);
   if (!available || total <= available) return;
   more.hidden = false;
@@ -1229,6 +1849,7 @@ function adaptTopMenus() {
 }
 const topMenuObserver = new ResizeObserver(adaptTopMenus);
 topMenuObserver.observe($('#mbar'));
+topMenuObserver.observe($('.top'));
 window.addEventListener('resize', adaptTopMenus);
 window.addEventListener('fullscreenchange', adaptTopMenus);
 function openTopMenu(i, focus, anchor) {
@@ -1308,9 +1929,9 @@ ccIn.addEventListener('blur', () => setTimeout(() => { if (document.activeElemen
 $('#palL').addEventListener('mousedown', (e) => { e.preventDefault(); const li = e.target.closest('[data-i]'); if (li) palRun(+li.dataset.i); });
 
 /* ================= Boas-vindas ================= */
-function renderWelcome() {
+function renderWelcome(group = activeGroup()) {
   const [cur, ...old] = CHANGELOG;
-  $('#view').innerHTML = `<div class="wel">
+  group.view.innerHTML = `<div class="wel">
   <div class="whero"><svg width="96" height="96" viewBox="0 0 64 64"><defs><linearGradient id="wg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2563EB"/><stop offset="1" stop-color="#06B6D4"/></linearGradient></defs><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" fill="var(--bg)" stroke="url(#wg)" stroke-width="3" stroke-linejoin="round"/><path d="M23 42V22l18 20V22" fill="none" stroke="url(#wg)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="48" cy="13" r="3" fill="#06B6D4"/></svg>
   <div><h1>${esc(t('w.title'))} NEX<b>CODE</b></h1><p>${esc(t('w.sub'))}</p><span class="ver">${esc(t('w.version', { v: VERSION }))}</span></div></div>
   <div class="wgrid"><div>
@@ -1324,12 +1945,8 @@ function renderWelcome() {
     <div class="hist"><h2 style="margin-top:22px">${esc(t('w.older'))}</h2>${old.map((c) => `<details><summary>${c.v}<span>${esc(c.title)} · ${esc(c.date)}</span></summary><ul>${c.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></details>`).join('')}</div>
   </div></div>
   <label class="wshow"><input type="checkbox" id="wShow"${SET.showWelcome ? ' checked' : ''}> ${esc(t('w.show'))}</label></div>`;
-  $('#wShow').addEventListener('change', (e) => { SET.showWelcome = e.target.checked; saveSettings(); });
+  group.view.querySelector('#wShow').addEventListener('change', (e) => { SET.showWelcome = e.target.checked; saveSettings(); });
 }
-$('#view').addEventListener('click', (e) => {
-  const w = e.target.closest('[data-w]'); if (w) { runCmd(w.dataset.w); return; }
-  const r = e.target.closest('[data-r]'); if (r) openProject(r.dataset.r, { openMain: true });
-});
 
 /* ================= Configurações ================= */
 const SECTIONS = () => [
@@ -1383,50 +2000,52 @@ function settingControl(it) {
   return '';
 }
 const hl = (s) => { if (!setQuery) return esc(s); const i = norm(s).indexOf(norm(setQuery)); return i < 0 ? esc(s) : esc(s.slice(0, i)) + '<mark>' + esc(s.slice(i, i + setQuery.length)) + '</mark>' + esc(s.slice(i + setQuery.length)); };
-function renderSettings(section) {
-  const view = $('#view');
+function renderSettings(section, group = activeGroup()) {
+  const view = group.view;
   if (!view.querySelector('.set')) {
     view.innerHTML = `<div class="set"><nav class="snav" id="snav"></nav><div class="smain"><div class="shead"><h1>${esc(t('s.title'))}</h1><div class="ssearch"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5L14 14"/></svg><input id="setQ" placeholder="${esc(t('s.search'))}" autocomplete="off" value="${esc(setQuery)}"></div></div><div class="sscroll" id="sscroll"></div></div></div>`;
-    $('#setQ').addEventListener('input', (e) => { setQuery = e.target.value.trim(); drawSettings(); });
-    $('#sscroll').addEventListener('scroll', spy);
+    view.querySelector('#setQ').addEventListener('input', (e) => { setQuery = e.target.value.trim(); drawSettings(group); });
+    view.querySelector('#sscroll').addEventListener('scroll', () => spy(group));
   }
-  drawSettings();
-  if (section) setTimeout(() => { $('#sec-' + section)?.scrollIntoView({ block: 'start' }); }, 30);
+  drawSettings(group);
+  if (section) setTimeout(() => { view.querySelector('#sec-' + section)?.scrollIntoView({ block: 'start' }); }, 30);
 }
-function drawSettings() {
+function drawSettings(group = activeGroup()) {
+  const view = group.view;
   const q = norm(setQuery);
   const secs = SECTIONS().map((s) => ({ ...s, title: t('sec.' + s.id), desc: (() => { const d = t('sec.' + s.id + '.d'); return d.startsWith('sec.') ? '' : d; })(), list: s.items.filter((it) => !q || it.type === 'keys' || norm(t('sec.' + s.id) + ' ' + itTitle(it) + ' ' + itDesc(it) + ' ' + Object.values(it.opts || {}).join(' ')).includes(q)) }))
     .filter((s) => s.list.length && (!q || s.list.some((it) => it.type !== 'keys') || norm(keysTable()).includes(q)));
-  $('#snav').innerHTML = SECTIONS().map((s) => { const c = secs.find((x) => x.id === s.id)?.list.length || 0; return `<button data-sec="${s.id}"${q && !c ? ' style="opacity:.4"' : ''}>${esc(t('sec.' + s.id))}${q ? `<small>${c}</small>` : ''}</button>`; }).join('');
-  $('#sscroll').innerHTML = secs.length ? secs.map((s) => `<section class="ssec" id="sec-${s.id}"><h2>${esc(s.title)}</h2>${s.desc ? `<p>${esc(s.desc)}</p>` : ''}${s.list.map((it) => `<div class="sitem${['keys', 'about', 'theme', 'custom'].includes(it.type) ? ' full' : ''}"><div>${itTitle(it) ? `<b>${hl(itTitle(it))}</b>` : ''}${itDesc(it) ? `<p>${hl(itDesc(it))}</p>` : ''}</div>${settingControl(it)}</div>`).join('')}</section>`).join('') : `<div class="snone">${esc(t('s.none', { q: setQuery }))}</div>`;
-  const kf = $('#kbF'); if (kf) kf.addEventListener('input', (e) => { kbFilter = e.target.value; const pos = e.target.selectionStart; drawSettings(); const k2 = $('#kbF'); k2.focus(); k2.setSelectionRange(pos, pos); });
-  spy();
+  view.querySelector('#snav').innerHTML = SECTIONS().map((s) => { const c = secs.find((x) => x.id === s.id)?.list.length || 0; return `<button data-sec="${s.id}"${q && !c ? ' style="opacity:.4"' : ''}>${esc(t('sec.' + s.id))}${q ? `<small>${c}</small>` : ''}</button>`; }).join('');
+  view.querySelector('#sscroll').innerHTML = secs.length ? secs.map((s) => `<section class="ssec" id="sec-${s.id}"><h2>${esc(s.title)}</h2>${s.desc ? `<p>${esc(s.desc)}</p>` : ''}${s.list.map((it) => `<div class="sitem${['keys', 'about', 'theme', 'custom'].includes(it.type) ? ' full' : ''}"><div>${itTitle(it) ? `<b>${hl(itTitle(it))}</b>` : ''}${itDesc(it) ? `<p>${hl(itDesc(it))}</p>` : ''}</div>${settingControl(it)}</div>`).join('')}</section>`).join('') : `<div class="snone">${esc(t('s.none', { q: setQuery }))}</div>`;
+  const kf = view.querySelector('#kbF'); if (kf) kf.addEventListener('input', (e) => { kbFilter = e.target.value; const pos = e.target.selectionStart; drawSettings(group); const k2 = view.querySelector('#kbF'); k2.focus(); k2.setSelectionRange(pos, pos); });
+  spy(group);
 }
-function spy() {
-  const sc = $('#sscroll'); if (!sc) return;
-  let cur = null; for (const s of $$('.ssec')) if (s.offsetTop - sc.offsetTop <= sc.scrollTop + 40) cur = s.id.slice(4);
-  cur = cur || $$('.ssec')[0]?.id.slice(4);
-  $$('#snav button').forEach((b) => b.classList.toggle('on', b.dataset.sec === cur));
+function spy(group = activeGroup()) {
+  const view = group.view, sc = view.querySelector('#sscroll'); if (!sc) return;
+  const sections = [...view.querySelectorAll('.ssec')];
+  let cur = null; for (const s of sections) if (s.offsetTop - sc.offsetTop <= sc.scrollTop + 40) cur = s.id.slice(4);
+  cur = cur || sections[0]?.id.slice(4);
+  view.querySelectorAll('#snav button').forEach((b) => b.classList.toggle('on', b.dataset.sec === cur));
 }
 function setSetting(k, v) {
   if (typeof DEF[k] === 'number') v = Number(v);
   if (k === 'lang') { SET.lang = v; nex.store.set({ settings: SET }).then(() => { toast(t('t.langReload'), 'info'); setTimeout(() => location.reload(), 500); }); return; }
   SET[k] = v; saveSettings();
-  for (const editor of [ed, splitEd].filter(Boolean)) editor.updateOptions(editorOpts());
+  for (const group of groups.values()) group.editor.updateOptions(editorOpts());
   if (k === 'tabSize') for (const d of docs.values()) if (d.model.getLanguageId() !== 'python') d.model.updateOptions({ tabSize: v });
-  if (k === 'theme') { applyTheme(v); if (P?.config) { P.config.tema = v; nex.write(P.root, '.nexcode/projeto.json', JSON.stringify(P.config, null, 2) + '\n'); } if (activeTab()?.kind === 'settings') $$('.thc').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === v)); }
+  if (k === 'theme') { applyTheme(v); if (P?.config) { P.config.tema = v; nex.write(P.root, '.nexcode/projeto.json', JSON.stringify(P.config, null, 2) + '\n'); } for (const group of groups.values()) if (activeTab(group)?.kind === 'settings') group.view.querySelectorAll('.thc').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === v)); }
   for (const tm of terms.values()) { tm.xt.options.fontSize = SET.termFontSize; tm.xt.options.cursorBlink = SET.termCursorBlink; tm.xt.options.fontFamily = FONTS[SET.fontFamily]; }
   fitTerm(); renderStatus();
 }
 /* Gravar um atalho novo */
-function recordKey(btn) {
+function recordKey(btn, group = activeGroup()) {
   if (recording) return;
   const id = btn.dataset.kb; btn.classList.add('rec'); btn.textContent = t('kb.press');
   recording = (e) => {
     e.preventDefault(); e.stopPropagation();
     const combo = keyOf(e); if (!combo) return;
     document.removeEventListener('keydown', recording, true); recording = null;
-    if (combo === 'Escape') { drawSettings(); return; }
+    if (combo === 'Escape') { drawSettings(group); return; }
     const val = combo === 'Backspace' ? '' : combo;
     if (val) { // tira o atalho de quem já usava
       for (const c of CMDS) if (c.id !== id && keyFor(c.id) === val) { SET.keys[c.id] = ''; toast(t('kb.conflict', { c: t(c.t) }), 'info'); }
@@ -1434,30 +2053,30 @@ function recordKey(btn) {
     }
     if (id.startsWith('custom.')) { const c = (SET.custom || []).find((x) => 'custom.' + x.id === id); if (c) c.key = val; }
     else { const def = CMD[id].k || CMD[id].nk || ''; if (val === def) delete SET.keys[id]; else SET.keys[id] = val; }
-    saveSettings(); buildKeymap(); drawSettings();
+    saveSettings(); buildKeymap(); drawSettings(group);
   };
   document.addEventListener('keydown', recording, true);
 }
-$('#view').addEventListener('click', async (e) => {
-  const extAction = e.target.closest('[data-ext-action]'); if (extAction) { await setProjectExtension(extAction.dataset.extId, extAction.dataset.extAction); return; }
-  const nav = e.target.closest('[data-sec]'); if (nav) { $('#sec-' + nav.dataset.sec)?.scrollIntoView({ block: 'start' }); return; }
-  const kb = e.target.closest('[data-kb]'); if (kb) { recordKey(kb); return; }
-  const kr = e.target.closest('[data-kbreset]'); if (kr) { if (kr.dataset.kbreset === '*') SET.keys = {}; else delete SET.keys[kr.dataset.kbreset]; saveSettings(); buildKeymap(); drawSettings(); return; }
-  if (e.target.closest('#cuAdd')) { (SET.custom ||= []).push({ id: Date.now().toString(36), name: '', cmd: '', key: '' }); saveSettings(); drawSettings(); setTimeout(() => $$('.crow input[data-cf="name"]').pop()?.focus(), 20); return; }
-  const rm = e.target.closest('[data-curm]'); if (rm) { SET.custom = SET.custom.filter((c) => c.id !== rm.dataset.curm); saveSettings(); buildKeymap(); buildMenus(); drawSettings(); return; }
-  const b = e.target.closest('button[data-k]');
-  if (b) { setSetting(b.dataset.k, b.dataset.v); if (b.dataset.k !== 'theme') b.parentElement.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); return; }
-  const pick = e.target.closest('[data-pick]');
-  if (pick) { const dir = await nex.pickFolder({ title: t('set.base'), defaultPath: SET[pick.dataset.pick] }); if (dir) { setSetting(pick.dataset.pick, dir); drawSettings(); } }
+groupLayoutEl.addEventListener('input', (event) => {
+  const group = groups.get(event.target.closest('.editor-group')?.dataset.groupId);
+  if (!group) return;
+  const customField = event.target.closest('[data-cf]');
+  if (customField && customField.closest('[data-cu]')) {
+    const item = SET.custom.find((candidate) => candidate.id === customField.closest('[data-cu]').dataset.cu);
+    if (item) { item[customField.dataset.cf] = customField.value; saveSettings(); buildKeymap(); }
+    return;
+  }
+  const input = event.target.closest('input[data-k]');
+  if (!input || input.type === 'checkbox') return;
+  setSetting(input.dataset.k, input.value);
+  if (input.type === 'range') input.nextElementSibling.textContent = input.value + (SECTIONS().flatMap((section) => section.items).find((item) => item.k === input.dataset.k)?.unit || '');
 });
-$('#view').addEventListener('input', (e) => {
-  const cf = e.target.closest('[data-cf]');
-  if (cf) { const c = SET.custom.find((x) => x.id === cf.closest('[data-cu]').dataset.cu); c[cf.dataset.cf] = cf.value; saveSettings(); buildKeymap(); return; }
-  const el = e.target.closest('input[data-k]'); if (!el || el.type === 'checkbox') return;
-  setSetting(el.dataset.k, el.value);
-  if (el.type === 'range') el.nextElementSibling.textContent = el.value + (SECTIONS().flatMap((s) => s.items).find((i) => i.k === el.dataset.k)?.unit || '');
+groupLayoutEl.addEventListener('change', (event) => {
+  const group = groups.get(event.target.closest('.editor-group')?.dataset.groupId);
+  if (!group) return;
+  const checkbox = event.target.closest('input[type=checkbox][data-k]');
+  if (checkbox) setSetting(checkbox.dataset.k, checkbox.checked);
 });
-$('#view').addEventListener('change', (e) => { const el = e.target.closest('input[type=checkbox][data-k]'); if (el) setSetting(el.dataset.k, el.checked); });
 
 /* ================= Novo projeto ================= */
 const S = { space: SET.spaceMode, plat: 'both', langs: new Set(['html', 'js']), theme: SET.theme, ext: new Set(), off: new Set(), folderTouched: false };
@@ -1614,6 +2233,6 @@ document.body.classList.add('nopanel');
 renderTree(); renderExtList(); renderStatus();
 let opened = false;
 if (SET.reopenLast && store.lastProject && (await nex.exists(store.lastProject))) opened = await openProject(store.lastProject);
-if (SET.showWelcome && !opened) openSpecial('welcome'); else if (!tabs.length) activate(null);
-window.__nex = { openPath, openProject, run, tabs: () => tabs, activeId: () => activeId, previewId: () => previewId, ed, terms, openPal, openSpecial, newTerminal, sel: () => sel, setSetting, P: () => P };
+if (SET.showWelcome && !opened) openSpecial('welcome'); else if (!allTabs().length) activate(null);
+window.__nex = { openPath, openProject, run, tabs: () => allTabs(), groups: () => [...groups.values()], layout: () => editorLayout.serialize(editorLayoutTree), activeId: () => activeGroup().activeId, previewId: () => activeGroup().previewId, ed: currentEditor(), terms, openPal, openSpecial, newTerminal, sel: () => sel, setSetting, P: () => P };
 })().catch((err) => { document.body.innerHTML = `<pre style="color:#EF4444;padding:20px;white-space:pre-wrap">NEXCODE:\n${String((err && err.stack) || err)}</pre>`; });
