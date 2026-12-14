@@ -8,6 +8,8 @@ const { exec, execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const terminals = require('./terminals');
 const server = require('./server');
+const ports = require('./ports');
+const debuggerManager = require('./debugger');
 
 const APP_ROOT = path.resolve(__dirname, '..', '..');
 const IGNORE = new Set(['node_modules', '.git', '.venv', 'venv', '__pycache__', 'dist', 'build', 'out', '.dart_tool', 'target', 'bin', 'obj', '.gradle', '.idea']);
@@ -81,7 +83,7 @@ app.whenReady().then(() => {
   });
   createWindow();
 });
-app.on('window-all-closed', () => { terminals.killAll(); server.stop(); app.quit(); });
+app.on('window-all-closed', () => { terminals.killAll(); debuggerManager.stopAll(); server.stop(); app.quit(); });
 
 const send = (...args) => { if (win && !win.isDestroyed()) win.webContents.send(...args); };
 
@@ -92,6 +94,21 @@ ipcMain.handle('app:info', () => ({
 }));
 ipcMain.handle('store:get', () => readStore());
 ipcMain.handle('store:set', (_e, data) => { writeStore({ ...readStore(), ...data }); return true; });
+ipcMain.handle('system:ports', () => ports.list());
+ipcMain.handle('debug:start', async (_e, options = {}) => {
+  const root = path.resolve(options.root || '');
+  const file = inside(root, options.file);
+  if (!fs.statSync(file).isFile()) throw new Error('O arquivo de depuração não foi encontrado.');
+  const breakpoints = Array.isArray(options.breakpoints) ? options.breakpoints.map((entry) => ({
+    file: inside(root, entry.file),
+    lines: Array.isArray(entry.lines) ? entry.lines.filter((line) => Number.isInteger(line) && line > 0) : []
+  })) : [];
+  return debuggerManager.start({ root, file, breakpoints }, send);
+});
+ipcMain.handle('debug:control', (_e, id, action) => debuggerManager.control(id, action));
+ipcMain.handle('debug:evaluate', (_e, id, expression) => debuggerManager.evaluate(id, expression));
+ipcMain.handle('debug:breakpoints', (_e, id, root, rel, lines) => debuggerManager.setBreakpoints(id, inside(path.resolve(root), rel), Array.isArray(lines) ? lines : []));
+ipcMain.handle('debug:stop', (_e, id) => { debuggerManager.stop(id); return true; });
 
 /* ---------- Pastas e arquivos ---------- */
 ipcMain.handle('dialog:pickFolder', async (_e, { title, defaultPath } = {}) => {
@@ -245,7 +262,8 @@ ipcMain.handle('runtime:exec', async (_e, cmd, cwd, timeout) => run(cmd, { cwd, 
 /* ---------- Git e autenticação GitHub para Controle do Código-Fonte ---------- */
 function execFileResult(file, args, opts = {}) {
   return new Promise((resolve) => {
-    execFile(file, args, { cwd: opts.cwd, timeout: opts.timeout || 15000, windowsHide: true, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8' }, (err, stdout, stderr) => {
+    // GIT_TERMINAL_PROMPT=0: sem credencial salva o git falha com mensagem em vez de travar esperando senha no console invisível
+    execFile(file, args, { cwd: opts.cwd, timeout: opts.timeout || 15000, windowsHide: true, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (err, stdout, stderr) => {
       resolve({ ok: !err, code: err?.code ?? 0, missing: err?.code === 'ENOENT', stdout: String(stdout || ''), stderr: String(stderr || '') });
     });
   });
@@ -267,11 +285,17 @@ async function scmStatus(root) {
   ]);
   const base = { gitAvailable: !repo.missing, ghInstalled: !auth.missing, authenticated: auth.ok, remoteGithub: false, connected: false, repo: false, branch: '', files: [] };
   if (!repo.ok) return base;
-  const [remotes, branch, status] = await Promise.all([
+  // O projeto pode ser uma subpasta do repositório: o git status devolve caminhos a partir da raiz do repositório,
+  // então limitamos o status à pasta do projeto ("-- .") e tiramos o prefixo para os caminhos ficarem relativos ao projeto.
+  const [remotes, branch, status, prefixResult, tracking] = await Promise.all([
     execFileResult('git', ['-C', cwd, 'remote', '-v']),
     execFileResult('git', ['-C', cwd, 'branch', '--show-current']),
-    execFileResult('git', ['-C', cwd, 'status', '--porcelain=v1', '-z', '--untracked-files=all'])
+    execFileResult('git', ['-C', cwd, 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--', '.']),
+    execFileResult('git', ['-C', cwd, 'rev-parse', '--show-prefix']),
+    execFileResult('git', ['-C', cwd, 'rev-list', '--left-right', '--count', '@{upstream}...HEAD'])
   ]);
+  const prefix = prefixResult.ok ? prefixResult.stdout.trim() : '';
+  const local = (file) => (prefix && file.startsWith(prefix) ? file.slice(prefix.length) : file);
   if (!remotes.ok || !branch.ok || !status.ok) throw new Error((remotes.stderr || branch.stderr || status.stderr || 'Falha ao consultar o repositório Git.').trim());
   const remoteUrls = remotes.stdout.split(/\r?\n/).map((line) => line.match(/^\S+\s+(.+?)\s+\((?:fetch|push)\)$/)?.[1]).filter(Boolean);
   const files = [];
@@ -281,10 +305,14 @@ async function scmStatus(root) {
     if (!item) continue;
     const code = item.slice(0, 2), file = item.slice(3);
     if (/[RC]/.test(code)) i++;
-    files.push({ path: file, code, staged: code[0] !== ' ' && code[0] !== '?', unstaged: code[1] !== ' ' || code === '??' });
+    files.push({ path: local(file), code, staged: code[0] !== ' ' && code[0] !== '?', unstaged: code[1] !== ' ' || code === '??' });
   }
   const remoteGithub = remoteUrls.some(isGitHubRemote);
-  return { ...base, repo: true, branch: branch.stdout.trim() || 'HEAD', files, remoteGithub, connected: auth.ok && remoteGithub };
+  const [behind, ahead] = tracking.ok ? tracking.stdout.trim().split(/\s+/).map(Number) : [0, 0];
+  return {
+    ...base, repo: true, branch: branch.stdout.trim() || 'HEAD', files, remoteGithub, connected: auth.ok && remoteGithub,
+    hasRemote: remoteUrls.length > 0, upstream: tracking.ok, ahead: ahead || 0, behind: behind || 0
+  };
 }
 function scmFile(root, rel) {
   if (typeof rel !== 'string' || !rel || rel.includes('\0')) throw new Error('Caminho de arquivo inválido.');
@@ -310,8 +338,27 @@ ipcMain.handle('scm:stage', async (_e, root, rel, staged) => {
   return true;
 });
 ipcMain.handle('scm:stageAll', async (_e, root) => {
-  const cwd = scmRoot(root), result = await execFileResult('git', ['-C', cwd, 'add', '-A']);
+  const cwd = scmRoot(root), result = await execFileResult('git', ['-C', cwd, 'add', '-A', '--', '.']);
   assertGitResult(result, 'Não foi possível preparar as alterações.');
+  return true;
+});
+ipcMain.handle('scm:sync', async (_e, root, action) => {
+  const cwd = scmRoot(root);
+  if (!['push', 'pull'].includes(action)) throw new Error('Ação de sincronização inválida.');
+  const state = await scmStatus(cwd);
+  if (!state.repo) throw new Error('A pasta aberta não é um repositório Git.');
+  if (!state.hasRemote) throw new Error('NEXCODE_SCM_NO_REMOTE');
+  let args;
+  if (action === 'pull') args = ['-C', cwd, 'pull', '--ff-only'];
+  else if (state.upstream) args = ['-C', cwd, 'push'];
+  else {
+    // primeiro envio da branch: cria o vínculo com o remoto (origin, ou o único remoto que existir)
+    const remotes = await execFileResult('git', ['-C', cwd, 'remote']);
+    const names = remotes.stdout.split(/\r?\n/).filter(Boolean);
+    args = ['-C', cwd, 'push', '-u', names.includes('origin') ? 'origin' : names[0], state.branch];
+  }
+  const result = await execFileResult('git', args, { timeout: 180000 });
+  assertGitResult(result, action === 'push' ? 'O Git não conseguiu enviar os commits.' : 'O Git não conseguiu receber as alterações.');
   return true;
 });
 ipcMain.handle('scm:commit', async (_e, root, message) => {
@@ -319,8 +366,7 @@ ipcMain.handle('scm:commit', async (_e, root, message) => {
   if (!text) throw new Error('A mensagem do commit não pode ficar vazia.');
   const state = await scmStatus(cwd);
   if (!state.repo) throw new Error('A pasta aberta não é um repositório Git.');
-  if (!state.authenticated) throw new Error('Autentique-se no GitHub com gh auth login antes de criar commits.');
-  if (!state.remoteGithub) throw new Error('Adicione um remoto do GitHub antes de criar commits.');
+  // Commit é local: não depende de GitHub. A conta do GitHub só é necessária para enviar (push) ou receber (pull).
   if (!state.files.some((file) => file.staged)) throw new Error('Prepare pelo menos uma alteração antes do commit.');
   const result = await execFileResult('git', ['-C', cwd, 'commit', '-m', text], { timeout: 120000 });
   assertGitResult(result, 'O Git não conseguiu criar o commit.');

@@ -161,6 +161,19 @@ function lineFix(lang, text, S) {
 }
 
 function install(monaco, getS, notify) {
+  /* Completação de linha inteira (regras por linguagem) para a posição do cursor */
+  const lineRule = (model, pos) => {
+    const line = model.getLineContent(pos.lineNumber);
+    const before = line.slice(0, pos.column - 1);
+    if (line.slice(pos.column - 1).trim()) return '';
+    for (const [re, sug] of RULES[model.getLanguageId()] || []) {
+      const m = before.match(re);
+      if (!m || sug == null) continue;
+      const out = typeof sug === 'function' ? sug(m) : sug.replace(/\{\{(\d)\}\}/g, (x, d) => m[+d] || '');
+      if (out) return out;
+    }
+    return '';
+  };
   /* 1) Sugestão do resto da linha, em cinza; Tab aceita */
   monaco.languages.registerInlineCompletionsProvider('*', {
     provideInlineCompletions(model, pos) {
@@ -171,13 +184,8 @@ function install(monaco, getS, notify) {
       if (after.trim()) return { items: [] };
       const lang = model.getLanguageId();
       const range = new monaco.Range(pos.lineNumber, pos.column, pos.lineNumber, pos.column);
-      for (const [re, sug] of RULES[lang] || []) {
-        const m = before.match(re);
-        if (!m || sug == null) continue;
-        const s = typeof sug === 'function' ? sug(m) : sug.replace(/\{\{(\d)\}\}/g, (x, d) => m[+d] || '');
-        if (!s) continue;
-        return { items: [{ insertText: { snippet: s }, range }] };
-      }
+      const s = lineRule(model, pos);
+      if (s) return { items: [{ insertText: { snippet: s }, range }] };
       // Completa a palavra usando palavras do próprio arquivo e da linguagem
       const wm = before.match(/([A-Za-z_$][\w$-]*)$/);
       if (wm && wm[1].length >= 3) {
@@ -197,6 +205,36 @@ function install(monaco, getS, notify) {
   /* 2) Correção automática enquanto digita */
   return function attach(editor) {
     let busy = false;
+    /* A linha inteira tem prioridade sobre a lista de sugestões: com a lista aberta o Monaco esconde o texto cinza
+       e o Tab aceitaria o item da lista. Quando há uma linha para completar, a lista fecha e a linha cinza aparece. */
+    const hasLine = editor.createContextKey('nexLineSuggestion', false);
+    let lineTimer = 0;
+    const refreshLine = () => {
+      const model = editor.getModel(), pos = editor.getPosition();
+      const S = getS();
+      const ok = !!(model && pos && S.inlineSuggest && editor.getSelection()?.isEmpty() && lineRule(model, pos));
+      hasLine.set(ok);
+      return ok;
+    };
+    editor.onDidChangeCursorPosition(() => refreshLine());
+    editor.onDidChangeModel(() => refreshLine());
+    editor.onDidChangeModelContent((e) => {
+      clearTimeout(lineTimer);
+      if (e.isUndoing || e.isRedoing || e.isFlush) return;
+      lineTimer = setTimeout(() => {
+        if (!editor.hasTextFocus() || !refreshLine()) return;
+        editor.trigger('nexcode', 'hideSuggestWidget', {});
+        editor.trigger('nexcode', 'editor.action.inlineSuggest.trigger', {});
+      }, 60);
+    });
+    editor.nexAcceptLine = () => {
+      const model = editor.getModel(), pos = editor.getPosition();
+      const snippet = model && pos ? lineRule(model, pos) : '';
+      if (!snippet) return false;
+      editor.trigger('nexcode', 'hideSuggestWidget', {});
+      editor.getContribution('snippetController2')?.insert(snippet);
+      return true;
+    };
     editor.onDidChangeModelContent((e) => {
       if (busy || e.isUndoing || e.isRedoing || e.isFlush || e.changes.length !== 1) return;
       const S = getS();

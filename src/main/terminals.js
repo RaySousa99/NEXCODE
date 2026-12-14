@@ -37,11 +37,12 @@ function create({ cwd, shell, cols, rows, venv }, send) {
   const dir = cwd && fs.existsSync(cwd) ? cwd : require('os').homedir();
   if (pty) {
     const p = pty.spawn(sh.file, sh.args, { name: 'xterm-256color', cols: cols || 80, rows: rows || 24, cwd: dir, env: process.env, useConpty: true });
+    terms.set(id, { write: (d) => p.write(d), resize: (c, r) => { try { p.resize(c, r); } catch {} }, kill: () => { try { p.kill(); } catch {} } });
     p.onData((d) => send('term:data', id, d));
     p.onExit(() => { terms.delete(id); send('term:exit', id); });
-    terms.set(id, { write: (d) => p.write(d), resize: (c, r) => { try { p.resize(c, r); } catch {} }, kill: () => { try { p.kill(); } catch {} } });
   } else {
     const p = spawn(sh.file, sh.args.filter(a => a !== '-i'), { cwd: dir, env: process.env, windowsHide: true });
+    terms.set(id, { write: (d) => p.stdin.write(d.replace(/\r(?!\n)/g, '\r\n')), resize: () => {}, kill: () => p.kill() });
     const stdoutDecoder = new StringDecoder('utf8');
     const stderrDecoder = new StringDecoder('utf8');
     p.stdout.on('data', (d) => { const text = stdoutDecoder.write(d); if (text) send('term:data', id, text); });
@@ -52,7 +53,7 @@ function create({ cwd, shell, cols, rows, venv }, send) {
       if (stderrTail) send('term:data', id, stderrTail);
       terms.delete(id); send('term:exit', id);
     });
-    terms.set(id, { write: (d) => p.stdin.write(d.replace(/\r(?!\n)/g, '\r\n')), resize: () => {}, kill: () => p.kill() });
+    p.on('error', (err) => { terms.delete(id); send('term:error', id, err.message); });
   }
   if (venv) { const a = activateCmd(dir, sh.name); if (a) setTimeout(() => write(id, a), 400); }
   return { id, name: sh.name, mode: pty ? 'pty' : 'pipe', cwd: dir };

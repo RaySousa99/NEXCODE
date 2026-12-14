@@ -25,7 +25,8 @@ contextBridge.exposeInMainWorld('nex', {
     status: (root) => ipcRenderer.invoke('scm:status', root),
     stage: (root, rel, staged) => ipcRenderer.invoke('scm:stage', root, rel, staged),
     stageAll: (root) => ipcRenderer.invoke('scm:stageAll', root),
-    commit: (root, message) => ipcRenderer.invoke('scm:commit', root, message)
+    commit: (root, message) => ipcRenderer.invoke('scm:commit', root, message),
+    sync: (root, action) => ipcRenderer.invoke('scm:sync', root, action)
   },
   win: {
     zoom: (d) => ipcRenderer.invoke('win:zoom', d),
@@ -46,9 +47,23 @@ contextBridge.exposeInMainWorld('nex', {
     resize: (id, c, r) => ipcRenderer.send('term:resize', id, c, r),
     kill: (id) => ipcRenderer.send('term:kill', id),
     onData: (fn) => ipcRenderer.on('term:data', (_e, id, d) => fn(id, d)),
-    onExit: (fn) => ipcRenderer.on('term:exit', (_e, id) => fn(id))
+    onExit: (fn) => ipcRenderer.on('term:exit', (_e, id) => fn(id)),
+    onError: (fn) => ipcRenderer.on('term:error', (_e, id, message) => fn(id, message))
   },
   startServer: (root, port) => ipcRenderer.invoke('server:start', root, port),
   openWeb: (url) => ipcRenderer.invoke('shell:openWeb', url),
-  openUrl: (url, browser) => ipcRenderer.invoke('shell:openUrl', url, browser)
+  openUrl: (url, browser) => ipcRenderer.invoke('shell:openUrl', url, browser),
+  ports: { list: () => ipcRenderer.invoke('system:ports') },
+  debug: {
+    start: (options) => ipcRenderer.invoke('debug:start', options),
+    control: (id, action) => ipcRenderer.invoke('debug:control', id, action),
+    evaluate: (id, expression) => ipcRenderer.invoke('debug:evaluate', id, expression),
+    setBreakpoints: (id, root, rel, lines) => ipcRenderer.invoke('debug:breakpoints', id, root, rel, lines),
+    stop: (id) => ipcRenderer.invoke('debug:stop', id),
+    onEvent: (fn) => {
+      const listener = (_event, id, data) => fn(id, data);
+      ipcRenderer.on('debug:event', listener);
+      return () => ipcRenderer.removeListener('debug:event', listener);
+    }
+  }
 });

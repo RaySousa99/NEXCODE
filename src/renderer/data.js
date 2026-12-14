@@ -1,7 +1,7 @@
 // NEXCODE — dados: linguagens, combinações, extensões, temas e novidades
 (() => {
 const SC = '<' + '/script>';
-const VERSION = '0.4.0';
+const VERSION = '0.4.1';
 
 /* rt: o que precisa estar instalado · check: comando para verificar · install: como instalar */
 const LANGS = [
@@ -136,6 +136,17 @@ const RUN = {
 };
 
 const CHANGELOG = [
+  { v: '0.4.1', date: 'dezembro de 2026', title: 'Correções e Tab de volta', items: [
+    'O Tab volta a completar a linha inteira (texto cinza) mesmo quando a lista de sugestões abre junto; o Enter continua igual.',
+    'Portas: o painel reconhece servidores no Windows em português e em outros idiomas.',
+    'Depuração: console.log não aparece mais duplicado e as mensagens internas do inspetor do Node.js ficam ocultas.',
+    'Editor dividido: ao reabrir o projeto, cada grupo mostra o arquivo certo; arrastar a última aba para fora fecha o grupo vazio.',
+    'Atalhos como Ctrl+J, Ctrl+P, F5 e Ctrl+Shift+\' funcionam com o cursor no terminal.',
+    'Controle do código-fonte: commits locais sem exigir conta do GitHub, botões Enviar (push) e Receber (pull) e suporte a projeto dentro de subpasta do repositório.',
+    'Extensões de projetos antigos mostram Remover em vez de pedir atualização.',
+    'Campo de avaliar da depuração sempre visível; terminal simples não apaga o prompt ao editar a linha.',
+    'Mensagens dos painéis Saída e Depuração traduzidas para inglês e espanhol.'
+  ] },
   { v: '0.4.0', date: 'dezembro de 2026', title: 'Abas e terminal mais confiáveis', items: [
     'Ações do editor aparecem somente quando um arquivo está aberto; as abas continuam acessíveis ao recolher o Explorador.',
     'Menus superiores se ajustam ao espaço disponível e mostram todas as opções quando há largura suficiente.',

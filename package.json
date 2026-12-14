@@ -1,7 +1,7 @@
 {
   "name": "nexcode",
   "productName": "NEXCODE",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Editor de código multi-linguagem com projetos prontos, terminal, extensões e sugestões inteligentes.",
   "main": "src/main/main.js",
   "author": "Ray Sousa",
@@ -9,7 +9,8 @@
   "homepage": "https://github.com/RaySousa99/NEXCODE",
   "scripts": {
     "start": "electron .",
-    "dev": "electron . --dev"
+    "dev": "electron . --dev",
+    "test": "node --test"
   },
   "dependencies": {
     "@xterm/addon-fit": "0.10.0",
