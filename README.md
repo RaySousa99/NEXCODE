@@ -3,7 +3,7 @@
 Editor de código multi-linguagem para Windows, feito com Electron e o mesmo editor do VS Code (Monaco).
 Cria projetos prontos, instala o que cada linguagem precisa, roda o código num terminal de verdade e ajuda a digitar com sugestões e correções automáticas.
 
-**Versão atual:** 0.4.2 · gratuito
+**Versão atual:** 0.4.3 · gratuito
 
 ![NEXCODE rodando um projeto Django com editor dividido, terminal e sugestão de linha inteira](docs/capa.webp)
 
@@ -29,11 +29,6 @@ npm start
 Para publicar uma versão: suba a versão no `package.json`, gere o instalador e crie um Release no GitHub com a tag `v<versão>` contendo `NEXCODE-Setup-<versão>.exe`, `NEXCODE-Setup-<versão>.exe.blockmap` e `latest.yml`.
 O NEXCODE instalado confere os Releases ao abrir e a cada 4 horas, baixa a versão nova sozinho e instala ao reiniciar.
 
-## Novidades em desenvolvimento
-- **NEX IA**: conversa com o Claude (Anthropic) que lê e altera o projeto com a sua aprovação. Precisa de uma chave de API em console.anthropic.com.
-- **Modelos para clientes**: landing page, institucional, cardápio, agendamento, portfólio e catálogo, com os dados e as cores do cliente.
-- **Visualizar site**: computador em tela cheia no editor; celular e tablet como aparelho solto, arrastável.
-
 ## O que já faz
 
 - **Novo projeto:** nome, local (botão Procurar abre o seletor do Windows), nome da pasta, plataforma, linguagens que combinam entre si, extensões e tema com exemplo ao vivo.
@@ -55,9 +50,14 @@ O NEXCODE instalado confere os Releases ao abrir e a cada 4 horas, baixa a vers�
 - **Git visual:** histórico em gráfico, comparação lado a lado e resolução de conflitos com botões.
 - **Configurações** em seções, com pesquisa, e exportar/importar para outro computador. **Boas-vindas** com as novidades de cada versão (abre sozinha depois de atualizar).
 
-## Novidades da 0.4.2
+## Novidades da 0.4.3
 
-Enter volta a completar com a sugestão selecionada, links do terminal com Ctrl+clique, arrastar arquivo para o editor não escreve mais o caminho no código e site em tempo real (também no Django). A 0.4.1 trouxe de volta o Tab da linha inteira e corrigiu portas, depurador, editor dividido e Git. Veja o [CHANGELOG](CHANGELOG.md).
+- **NEX IA**: conversa com o Claude (Anthropic) que lê o projeto e propõe alterações, aplicadas só com a sua aprovação. Precisa de uma chave de API em console.anthropic.com.
+- **Modelos para clientes** no Novo projeto: landing page, institucional, cardápio, agendamento, portfólio e catálogo, já com nome, WhatsApp e cores do cliente.
+- **Visualizar site**: computador em tela cheia no editor; celular e tablet como aparelho solto e arrastável.
+- **Instalador novo** com escolha de pasta e atalhos, e correção do projeto excluído fora do NEXCODE.
+
+Na 0.4.2: Enter volta a completar com a sugestão selecionada, links do terminal com Ctrl+clique, arrastar arquivo para o editor não escreve mais o caminho no código e site em tempo real (também no Django). A 0.4.1 trouxe de volta o Tab da linha inteira e corrigiu portas, depurador, editor dividido e Git. Veja o [CHANGELOG](CHANGELOG.md).
 
 ## Estrutura
 

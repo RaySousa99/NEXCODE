@@ -1,7 +1,7 @@
 // NEXCODE — dados: linguagens, combinações, extensões, temas e novidades
 (() => {
 const SC = '<' + '/script>';
-const VERSION = '0.4.2';
+const VERSION = '0.4.3';
 
 /* rt: o que precisa estar instalado · check: comando para verificar · install: como instalar */
 const LANGS = [
@@ -136,6 +136,24 @@ const RUN = {
 };
 
 const CHANGELOG = [
+  { v: '0.4.3', date: 'dezembro de 2026', title: 'NEX IA, modelos para clientes e novo instalador', items: [
+    "NEX IA de verdade (Claude, da Anthropic): painel de conversa que lê o projeto, procura no código, vê os erros do painel Problemas, propõe alterações com comparação lado a lado e só aplica depois do seu \"Aplicar\". Também roda comandos no terminal, sempre pedindo antes. No editor, botão direito > Explicar / Corrigir / Criar testes; nos erros do terminal, \"Explicar com a NEX IA\". A chave de API fica criptografada no computador.",
+    "Modelos de site para clientes no Novo projeto: landing page, institucional, cardápio (pedido montado e enviado pelo WhatsApp), agendamento (serviço, dia e horário pelo WhatsApp), portfólio e catálogo com filtros. Nome, WhatsApp, cidade, Instagram e cores do cliente já entram no site, com prévia ao vivo antes de criar.",
+    "Correção: excluir a pasta do projeto pelo Explorador do Windows agora fecha o projeto no NEXCODE (perguntando antes se houver alterações não salvas) e a pasta não é mais recriada. Arquivos alterados, criados ou apagados fora do NEXCODE aparecem na hora.",
+    "Correção: depois de instalar, o NEXCODE abre limpo, sem reabrir projetos de teste; \"Fechar pasta\" faz a próxima abertura começar sem projeto.",
+    "Instalador novo: em português (ou inglês/espanhol, conforme o Windows), com visual do NEXCODE, escolha da pasta de instalação, opção \"para mim\" ou \"para todos os usuários\", atalho na área de trabalho e no menu Iniciar e \"Abrir com NEXCODE\" no botão direito de pastas e arquivos. As escolhas são mantidas nas atualizações automáticas.",
+    "Abrir pasta ou arquivo pelo atalho/Explorador: se o NEXCODE já estiver aberto, a mesma janela recebe o projeto.",
+    "Erros do terminal: Python, Django e Node viram itens no painel Problemas com explicação em português, inglês ou espanhol, botão para abrir o arquivo na linha do erro e correção com um clique (instalar pacote do pip/npm, rodar migrações, ver portas). Caminhos como arquivo.py:12 ficam clicáveis no terminal (Ctrl+clique).",
+    "Visualizar site: no modo computador o site ocupa o visualizador inteiro; tablet e celular abrem como um aparelho solto, sem janela em volta, ao lado do NEXCODE (ou por cima, se a tela for pequena), que pode ser arrastado para qualquer lugar e girado. Abrir um modo fecha o outro. Com \"Inspecionar\", clicar num elemento do site abre a linha do HTML/template e mostra as regras de CSS dele. Funciona com sites HTML e projetos Django.",
+    "Painel do Django: iniciar/parar servidor, criar e aplicar migrações, criar app (já entra no INSTALLED_APPS), criar superusuário, ver as tabelas do banco, instalar/remover pacotes do pip, requirements.txt, check, collectstatic e shell, tudo com botões.",
+    "Git visual: histórico em gráfico com todas as branches e tags, arquivos de cada commit, comparação lado a lado (ou em uma coluna) e ajuda com conflitos: cores e botões \"Manter a minha versão\", \"Usar a que chegou\", \"Manter as duas\" em cada bloco.",
+    "Mais leve: o código do editor fica em cache entre as aberturas, as abas reabertas são lidas ao mesmo tempo e os terminais voltam depois que o projeto já está na tela.",
+    "Exportar e importar configurações (tema, fonte, idioma, atalhos e comandos personalizados) num arquivo, para levar a outro computador.",
+    "Instalador para Windows (NEXCODE-Setup.exe): instala com um clique, cria atalhos na área de trabalho e no menu Iniciar e abre o NEXCODE.",
+    "Atualização automática: a versão instalada procura versões novas no GitHub, baixa sozinha e pergunta se quer reiniciar (ou atualiza ao fechar). Também em Ajuda > Procurar atualizações.",
+    "Quando o NEXCODE é atualizado, a aba de boas-vindas abre sozinha mostrando as novidades.",
+    "Fechar o terminal desliga o que estava rodando nele (ex.: servidor Django) e o site em tempo real ligado por ele, como no VS Code."
+  ] },
   { v: '0.4.2', date: 'dezembro de 2026', title: 'Enter, links no terminal e site em tempo real', items: [
     'Enter volta a completar com a sugestão selecionada na lista (qualquer tipo de item); o Tab continua completando a linha inteira.',
     'Links do terminal, como o endereço do servidor Django, abrem no navegador com Ctrl+clique.',
