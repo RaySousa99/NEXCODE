@@ -9,6 +9,19 @@
 !include nsDialogs.nsh
 !include LogicLib.nsh
 
+; Local da instalação: ao escolher uma pasta em "Procurar", o NSIS acrescenta
+; sozinho "\NEXCODE" (a última parte do InstallDir). Assim a pessoa só escolhe
+; onde quer e a pasta do NEXCODE é criada automaticamente na instalação.
+; (o caminho padrão continua sendo definido pelo electron-builder no início)
+InstallDir "$LOCALAPPDATA\Programs\NEXCODE"
+
+!ifndef BUILD_UNINSTALLER
+  LangString nexDirTop 1046 "Escolha onde instalar. Não precisa criar pasta: o NEXCODE cria a pasta $\"NEXCODE$\" sozinho dentro do local escolhido."
+  LangString nexDirTop 1033 "Choose where to install. No need to create a folder: NEXCODE creates its own $\"NEXCODE$\" folder inside the location you pick."
+  LangString nexDirTop 3082 "Elige dónde instalar. No hace falta crear una carpeta: NEXCODE crea su propia carpeta $\"NEXCODE$\" dentro del lugar elegido."
+  !define MUI_DIRECTORYPAGE_TEXT_TOP "$(nexDirTop)"
+!endif
+
 !ifndef BUILD_UNINSTALLER
   Var nexDesktop
   Var nexContext

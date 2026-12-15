@@ -1,5 +1,8 @@
 # Histórico de versões
 
+## Próxima versão (ainda não publicada)
+- Instalador: ao escolher o local da instalação, a pasta NEXCODE é criada sozinha dentro do local escolhido (o campo já mostra o caminho final), sem precisar criar pasta antes.
+
 ## 0.4.3 — dezembro de 2026
 - NEX IA de verdade (Claude, da Anthropic): painel de conversa que lê o projeto, procura no código, vê os erros do painel Problemas, propõe alterações com comparação lado a lado e só aplica depois do seu "Aplicar". Também roda comandos no terminal, sempre pedindo antes. No editor, botão direito > Explicar / Corrigir / Criar testes; nos erros do terminal, "Explicar com a NEX IA". A chave de API fica criptografada no computador.
 - Modelos de site para clientes no Novo projeto: landing page, institucional, cardápio (pedido montado e enviado pelo WhatsApp), agendamento (serviço, dia e horário pelo WhatsApp), portfólio e catálogo com filtros. Nome, WhatsApp, cidade, Instagram e cores do cliente já entram no site, com prévia ao vivo antes de criar.
