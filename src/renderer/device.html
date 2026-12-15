@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-src http://127.0.0.1:* http://localhost:*">
+<title>NEXCODE</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font-family: 'Segoe UI', system-ui, sans-serif; user-select: none; }
+  .wrap { position: absolute; inset: 8px; display: flex; flex-direction: column; align-items: center; }
+  /* barra de controles: aparece com o mouse em cima do aparelho */
+  .bar { height: 38px; margin-bottom: 8px; display: flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 10px;
+         background: rgba(17, 24, 39, .92); border: 1px solid #263449; box-shadow: 0 8px 24px rgba(0,0,0,.45);
+         opacity: 0; transform: translateY(6px); transition: opacity .15s, transform .15s; -webkit-app-region: drag; }
+  .wrap:hover .bar, .bar.keep { opacity: 1; transform: none; }
+  .bar button { -webkit-app-region: no-drag; height: 28px; min-width: 28px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: #CBD5E1; font-size: 12px; cursor: pointer; }
+  .bar button:hover { background: #1F2A3D; color: #fff; }
+  .bar button.on { background: rgba(37, 99, 235, .35); color: #fff; }
+  .bar button.insp.on { background: #06B6D4; color: #0B1120; }
+  .bar .sep { width: 1px; height: 18px; background: #263449; margin: 0 2px; }
+  .bar .close:hover { background: #EF4444; }
+  /* aparelho: a borda serve para arrastar a janela */
+  .device { position: relative; background: linear-gradient(145deg, #1f2937, #0b1120 60%, #111827); box-shadow: 0 0 0 1.5px #334155 inset, 0 24px 50px rgba(0,0,0,.55); -webkit-app-region: drag; }
+  .device::after { content: ''; position: absolute; inset: 3px; border-radius: inherit; box-shadow: 0 0 0 1px rgba(148,163,184,.12) inset; pointer-events: none; }
+  .screen { position: absolute; overflow: hidden; background: #fff; -webkit-app-region: no-drag; }
+  .screen iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; background: #fff; }
+  .notch { position: absolute; left: 50%; transform: translateX(-50%); background: #0b1120; border-radius: 0 0 14px 14px; z-index: 2; pointer-events: none; }
+  .result { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); max-width: calc(100% - 40px); display: none; flex-wrap: wrap; gap: 6px; align-items: center;
+            padding: 8px 10px; border-radius: 10px; background: rgba(17, 24, 39, .96); border: 1px solid #06B6D4; color: #E2E8F0; font-size: 12px; z-index: 3; -webkit-app-region: no-drag; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+  .result.show { display: flex; }
+  .result code { color: #06B6D4; font-family: Consolas, monospace; }
+  .result button { border: 1px solid #263449; background: #1F2A3D; color: #E2E8F0; border-radius: 6px; padding: 3px 8px; font-size: 11.5px; cursor: pointer; }
+  .result button.pri { background: #2563EB; border-color: #2563EB; }
+  .result .x { background: none; border: 0; color: #94A3B8; margin-left: auto; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar" id="bar">
+    <button data-k="desktop" id="bDesktop"></button><button data-k="tablet" id="bTablet"></button><button data-k="phone" id="bPhone"></button>
+    <span class="sep"></span>
+    <button id="bReload" title="">↻</button><button id="bRotate" title="">⟲</button><button id="bInspect" class="insp"></button><button id="bBrowser" title="">↗</button>
+    <span class="sep"></span>
+    <button id="bClose" class="close" title="">✕</button>
+  </div>
+  <div class="device" id="device">
+    <div class="notch" id="notch"></div>
+    <div class="screen" id="screen"><iframe id="frame"></iframe></div>
+    <div class="result" id="result"></div>
+  </div>
+</div>
+<script>
+  let S = null;
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function apply(init) {
+    const same = S && S.url === init.url && S.path === init.path;
+    S = init;
+    const L = init.labels || {};
+    $('bDesktop').textContent = L.desktop || 'Computador'; $('bTablet').textContent = L.tablet || 'Tablet'; $('bPhone').textContent = L.phone || 'Celular';
+    $('bReload').title = L.reload || ''; $('bRotate').title = L.rotate || ''; $('bInspect').textContent = L.inspect || 'Inspecionar'; $('bInspect').title = L.inspectHint || '';
+    $('bBrowser').title = L.openBrowser || ''; $('bClose').title = L.close || '';
+    $('bTablet').classList.toggle('on', init.kind === 'tablet'); $('bPhone').classList.toggle('on', init.kind === 'phone');
+    $('bInspect').classList.toggle('on', !!init.inspect);
+    const dev = $('device'), scr = $('screen'), frame = $('frame');
+    dev.style.width = (init.screenW + init.bezel * 2) + 'px'; dev.style.height = (init.screenH + init.bezel * 2) + 'px';
+    dev.style.borderRadius = init.radius + 'px';
+    Object.assign(scr.style, { left: init.bezel + 'px', top: init.bezel + 'px', width: init.screenW + 'px', height: init.screenH + 'px', borderRadius: Math.max(6, init.radius - init.bezel) + 'px' });
+    Object.assign(frame.style, { width: init.cssW + 'px', height: init.cssH + 'px', transform: `scale(${init.scale})` });
+    const notch = $('notch');
+    if (init.kind === 'phone' && !init.landscape) Object.assign(notch.style, { display: 'block', top: init.bezel + 'px', width: Math.round(init.screenW * 0.3) + 'px', height: Math.round(18 * init.scale + 6) + 'px' });
+    else notch.style.display = 'none';
+    if (!same) frame.src = new URL(init.path || '/', init.url).href;
+    else postInspect();
+  }
+  function postInspect() { try { $('frame').contentWindow.postMessage({ nexInspect: !!S.inspect }, '*'); } catch {} }
+  window.device.onInit(apply);
+  window.device.onCommand((cmd) => {
+    if (cmd.type === 'reload') $('frame').src = new URL(S.path || '/', S.url).href;
+    if (cmd.type === 'navigate') { S.path = cmd.path; $('frame').src = new URL(cmd.path, S.url).href; }
+    if (cmd.type === 'inspect') { S.inspect = !!cmd.on; $('bInspect').classList.toggle('on', S.inspect); postInspect(); }
+    if (cmd.type === 'result') showResult(cmd);
+  });
+  function showResult(r) {
+    const box = $('result');
+    const L = S.labels || {};
+    box.innerHTML = `<code>${esc(r.describe)}</code>` +
+      (r.markup ? `<button class="pri" data-open="${esc(r.markup.p)}" data-line="${r.markup.line}">${esc(r.markup.p)}:${r.markup.line}</button>` : `<span>${esc(L.noMatch || '')}</span>`) +
+      (r.styles || []).map((s) => `<button data-open="${esc(s.p)}" data-line="${s.line}">${esc(s.selector)} · ${esc(s.p.split('/').pop())}:${s.line}</button>`).join('') +
+      `<button class="x" data-x>✕</button>`;
+    box.classList.add('show');
+  }
+  $('result').addEventListener('click', (e) => {
+    if (e.target.closest('[data-x]')) { $('result').classList.remove('show'); return; }
+    const b = e.target.closest('[data-open]'); if (b) window.device.send({ type: 'openCode', rel: b.dataset.open, line: +b.dataset.line });
+  });
+  $('bar').addEventListener('click', (e) => {
+    const k = e.target.closest('[data-k]')?.dataset.k;
+    if (k) { if (k !== S.kind) window.device.send({ type: 'switch', kind: k, path: S.path }); return; }
+    const id = e.target.closest('button')?.id;
+    if (id === 'bReload') $('frame').src = new URL(S.path || '/', S.url).href;
+    if (id === 'bRotate') window.device.send({ type: 'rotate', labels: S.labels });
+    if (id === 'bInspect') { S.inspect = !S.inspect; $('bInspect').classList.toggle('on', S.inspect); postInspect(); window.device.send({ type: 'inspect', on: S.inspect }); }
+    if (id === 'bBrowser') window.device.send({ type: 'browser', path: S.path });
+    if (id === 'bClose') window.device.send({ type: 'close' });
+  });
+  window.addEventListener('message', (e) => {
+    if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(e.origin) || !e.data) return;
+    if (e.data.nexReady) { S.path = e.data.nexReady; window.device.send({ type: 'path', path: S.path }); if (S.inspect) postInspect(); }
+    if (e.data.nexPick) window.device.send({ type: 'pick', pick: e.data.nexPick });
+  });
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.device.send({ type: S?.inspect ? 'inspectOff' : 'close' }); });
+</script>
+</body>
+</html>

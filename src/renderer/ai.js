@@ -1,0 +1,417 @@
+/* NEX IA — assistente de programação do NEXCODE (Claude, pela API da Anthropic).
+   Conversa no painel lateral, conhece o projeto (arquivos, arquivo aberto, seleção, problemas), lê e busca
+   arquivos sozinha e só altera arquivos ou roda comandos depois que a pessoa aprova.
+   window.NexAI.init(api) é chamado pelo app.js; as partes puras (markdown, diff) também servem aos testes. */
+(function (root) {
+  /* ---------- partes puras ---------- */
+  const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  /* markdown simples e seguro (tudo é escapado; só formatação básica) */
+  function markdown(text) {
+    const out = [];
+    const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+    let i = 0, list = null, para = [];
+    const inline = (s) => escHtml(s)
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[\s(])\*([^*\s][^*]*)\*(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a data-href="$2" title="$2">$1</a>');
+    const flushPara = () => { if (para.length) { out.push(`<p>${para.map(inline).join('<br>')}</p>`); para = []; } };
+    const flushList = () => { if (list) { out.push(`<${list.tag}>${list.items.map((x) => `<li>${inline(x)}</li>`).join('')}</${list.tag}>`); list = null; } };
+    while (i < lines.length) {
+      const line = lines[i];
+      const fence = line.match(/^\s*```\s*([\w#+.\-]*)\s*$/);
+      if (fence) {
+        flushPara(); flushList();
+        const code = []; i++;
+        while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) code.push(lines[i++]);
+        i++;
+        out.push(`<div class="ai-code"><div class="ai-code-bar"><span>${escHtml(fence[1] || 'código')}</span><button data-ai-copy>⧉</button><button data-ai-insert>↵</button></div><pre><code>${escHtml(code.join('\n'))}</code></pre></div>`);
+        continue;
+      }
+      const head = line.match(/^(#{1,4})\s+(.*)$/);
+      const bullet = line.match(/^\s*[-*•]\s+(.*)$/), num = line.match(/^\s*\d+[.)]\s+(.*)$/);
+      if (head) { flushPara(); flushList(); out.push(`<h4>${inline(head[2])}</h4>`); }
+      else if (bullet || num) {
+        flushPara();
+        const tag = bullet ? 'ul' : 'ol';
+        if (!list || list.tag !== tag) { flushList(); list = { tag, items: [] }; }
+        list.items.push((bullet || num)[1]);
+      } else if (!line.trim()) { flushPara(); flushList(); }
+      else { flushList(); para.push(line); }
+      i++;
+    }
+    flushPara(); flushList();
+    return out.join('');
+  }
+
+  /* diferença por linhas (para o cartão de aprovação): [{ t: ' '|'-'|'+', s }] */
+  function lineDiff(a, b) {
+    const A = String(a).split('\n'), B = String(b).split('\n');
+    let start = 0; while (start < A.length && start < B.length && A[start] === B[start]) start++;
+    let endA = A.length, endB = B.length; while (endA > start && endB > start && A[endA - 1] === B[endB - 1]) { endA--; endB--; }
+    const midA = A.slice(start, endA), midB = B.slice(start, endB);
+    const ops = [];
+    if (midA.length * midB.length <= 250000) {
+      const n = midA.length, m = midB.length, dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+      for (let x = n - 1; x >= 0; x--) for (let y = m - 1; y >= 0; y--) dp[x][y] = midA[x] === midB[y] ? dp[x + 1][y + 1] + 1 : Math.max(dp[x + 1][y], dp[x][y + 1]);
+      let x = 0, y = 0;
+      while (x < n && y < m) { if (midA[x] === midB[y]) { ops.push({ t: ' ', s: midA[x] }); x++; y++; } else if (dp[x + 1][y] >= dp[x][y + 1]) ops.push({ t: '-', s: midA[x++] }); else ops.push({ t: '+', s: midB[y++] }); }
+      while (x < n) ops.push({ t: '-', s: midA[x++] }); while (y < m) ops.push({ t: '+', s: midB[y++] });
+    } else { midA.forEach((s) => ops.push({ t: '-', s })); midB.forEach((s) => ops.push({ t: '+', s })); }
+    const before = A.slice(Math.max(0, start - 2), start).map((s) => ({ t: ' ', s }));
+    const after = A.slice(endA, endA + 2).map((s) => ({ t: ' ', s }));
+    return { ops: [...before, ...ops, ...after], firstLine: Math.max(1, start - 1), added: ops.filter((o) => o.t === '+').length, removed: ops.filter((o) => o.t === '-').length };
+  }
+
+  /* troca um trecho exato (precisa aparecer uma vez só) */
+  function replaceOnce(text, oldText, newText) {
+    if (!oldText) return { error: 'old_text vazio' };
+    const norm = (s) => s.replace(/\r\n/g, '\n');
+    const src = norm(text), find = norm(oldText);
+    const first = src.indexOf(find);
+    if (first < 0) return { error: 'not_found' };
+    if (src.indexOf(find, first + find.length) >= 0) return { error: 'ambiguous' };
+    return { text: src.slice(0, first) + norm(newText) + src.slice(first + find.length) };
+  }
+
+  const TOOLS = [
+    { name: 'list_files', description: 'Lista arquivos e pastas do projeto aberto (caminhos relativos à raiz). Use path para listar só uma pasta.', input_schema: { type: 'object', properties: { path: { type: 'string', description: 'Pasta relativa (opcional).' } } } },
+    { name: 'read_file', description: 'Lê um arquivo de texto do projeto. Para arquivos grandes, use start_line e end_line.', input_schema: { type: 'object', properties: { path: { type: 'string' }, start_line: { type: 'integer' }, end_line: { type: 'integer' } }, required: ['path'] } },
+    { name: 'search', description: 'Procura um texto em todos os arquivos do projeto (sem diferenciar maiúsculas). Devolve arquivo, linha e o trecho.', input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } },
+    { name: 'get_problems', description: 'Erros atuais do projeto: erros do terminal (Python, Django, Node) e avisos do editor.', input_schema: { type: 'object', properties: {} } },
+    { name: 'edit_file', description: 'Altera um arquivo trocando um trecho exato por outro. old_text precisa aparecer exatamente uma vez no arquivo (copie do read_file, com espaços e recuo). A pessoa vê a diferença e aprova antes de aplicar.', input_schema: { type: 'object', properties: { path: { type: 'string' }, old_text: { type: 'string' }, new_text: { type: 'string' } }, required: ['path', 'old_text', 'new_text'] } },
+    { name: 'write_file', description: 'Cria um arquivo novo ou reescreve um arquivo inteiro. Prefira edit_file para mudanças pequenas. A pessoa aprova antes.', input_schema: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } },
+    { name: 'run_command', description: 'Roda um comando de terminal na pasta do projeto (PowerShell no Windows, bash no Linux/Mac), com o ambiente virtual Python ativado se existir. Limite de 2 minutos. A pessoa aprova antes. Não use para servidores que ficam rodando (runserver, npm start).', input_schema: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } }
+  ];
+
+  /* ---------- interface ---------- */
+  let A = null; // API do app (passada no init)
+  const state = { display: [], messages: [], busy: false, streamId: null, status: null, usage: { input: 0, output: 0 }, pendingApprovals: new Map() };
+  const listeners = new Map();
+  let streamSeq = 0;
+
+  function init(api) {
+    A = api;
+    A.nex.ai.onEvent((payload) => listeners.get(payload.id)?.(payload));
+    refreshStatus();
+  }
+  async function refreshStatus() { try { state.status = await A.nex.ai.status(); } catch { state.status = { hasKey: false }; } render(); }
+  const t = (k, p) => A.t(k, p);
+
+  function systemPrompt() {
+    const P = A.project();
+    const lang = A.settings().lang || 'pt';
+    const langName = { pt: 'português do Brasil', en: 'English', es: 'español' }[lang] || 'português do Brasil';
+    const ctx = A.editorContext();
+    const files = P ? P.files.filter((f) => !f.dir).map((f) => f.p) : [];
+    const listed = files.slice(0, 300).join('\n');
+    return [
+      `Você é a NEX IA, a assistente de programação integrada ao NEXCODE, um editor de código (estilo VS Code) para Windows. Responda em ${langName}, a não ser que a pessoa escreva em outro idioma.`,
+      'Seja direta e prática: explique em linguagem simples, mostre o código necessário e evite textos longos. Quem usa o NEXCODE muitas vezes está aprendendo.',
+      'Use as ferramentas para conhecer o projeto antes de responder sobre ele: leia os arquivos (read_file) antes de alterar e nunca invente caminhos. Para alterar código use edit_file com o trecho exato; para arquivos novos use write_file. Toda alteração e todo comando passam pela aprovação da pessoa; se ela recusar, pergunte o que prefere.',
+      'Não rode comandos destrutivos (apagar pastas, git reset --hard, formatar disco) e não peça senhas ou chaves.',
+      P ? `Projeto aberto: "${P.name}" em ${P.root}. Linguagens: ${(P.config?.linguagens || []).join(', ') || 'não informado'}${P.isDjango ? ' (projeto Django: use manage.py; o painel do Django do NEXCODE roda migrações e cria apps)' : ''}. Sistema: ${A.platform()}.` : 'Nenhum projeto está aberto no momento.',
+      P ? `Arquivos do projeto (${files.length}${files.length > 300 ? ', mostrando 300' : ''}):\n${listed}` : '',
+      ctx?.file ? `Arquivo aberto no editor: ${ctx.file} (linha do cursor: ${ctx.line}).` : ''
+    ].filter(Boolean).join('\n\n');
+  }
+
+  async function runTool(block, part) {
+    const P = A.project();
+    const input = block.input || {};
+    const need = (cond, msg) => { if (!cond) throw new Error(msg); };
+    try {
+      need(P || block.name === 'get_problems', 'Nenhum projeto aberto.');
+      if (block.name === 'list_files') {
+        const base = String(input.path || '').replace(/^\.?\/*/, '').replace(/\/$/, '');
+        const items = P.files.filter((f) => !base || f.p === base || f.p.startsWith(base + '/')).slice(0, 500).map((f) => f.p + (f.dir ? '/' : ''));
+        part.summary = t('ai.tool.list', { p: base || '/' });
+        return items.length ? items.join('\n') : 'Nenhum arquivo encontrado.';
+      }
+      if (block.name === 'read_file') {
+        const rel = A.cleanPath(input.path); need(rel, 'Caminho inválido.');
+        const text = await A.readText(rel);
+        const lines = text.split(/\r?\n/);
+        const from = Math.max(1, input.start_line || 1), to = Math.min(lines.length, input.end_line || Math.min(lines.length, from + 1499));
+        part.summary = t('ai.tool.read', { p: rel }) + (input.start_line || input.end_line || lines.length > 1500 ? ` (${from}–${to})` : '');
+        const body = lines.slice(from - 1, to).join('\n');
+        return `${rel} — linhas ${from} a ${to} de ${lines.length}\n${body}`;
+      }
+      if (block.name === 'search') {
+        need(String(input.query || '').length >= 2, 'Busca muito curta.');
+        const res = await A.search(String(input.query));
+        part.summary = t('ai.tool.search', { q: input.query, n: res.length });
+        return res.length ? res.slice(0, 80).map((r) => `${r.p}:${r.line}: ${r.text}`).join('\n') : 'Nada encontrado.';
+      }
+      if (block.name === 'get_problems') {
+        const list = A.problems();
+        part.summary = t('ai.tool.problems', { n: list.length });
+        return list.length ? list.join('\n') : 'Nenhum problema no momento.';
+      }
+      if (block.name === 'edit_file' || block.name === 'write_file') {
+        const rel = A.cleanPath(input.path); need(rel, 'Caminho inválido.');
+        const exists = A.fileExists(rel);
+        const before = exists ? await A.readText(rel) : '';
+        let after;
+        if (block.name === 'edit_file') {
+          need(exists, `O arquivo ${rel} não existe. Use write_file para criar.`);
+          const r = replaceOnce(before, String(input.old_text ?? ''), String(input.new_text ?? ''));
+          if (r.error === 'not_found') throw new Error('old_text não foi encontrado no arquivo. Leia o arquivo de novo (read_file) e copie o trecho exato.');
+          if (r.error === 'ambiguous') throw new Error('old_text aparece mais de uma vez. Inclua mais linhas ao redor para ficar único.');
+          if (r.error) throw new Error(r.error);
+          after = r.text;
+        } else after = String(input.content ?? '');
+        part.summary = t(exists ? 'ai.tool.edit' : 'ai.tool.create', { p: rel });
+        part.diff = lineDiff(before.replace(/\r\n/g, '\n'), after.replace(/\r\n/g, '\n'));
+        part.path = rel; part.before = before; part.after = after;
+        const ok = A.settings().aiAutoApply ? true : await askApproval(part);
+        if (!ok) { part.status = 'rejected'; return 'A pessoa recusou esta alteração. Pergunte o que ela prefere antes de tentar de novo.'; }
+        await A.writeText(rel, after, exists);
+        part.status = 'applied';
+        return exists ? `Alteração aplicada em ${rel}.` : `Arquivo ${rel} criado.`;
+      }
+      if (block.name === 'run_command') {
+        const cmd = String(input.command || '').trim(); need(cmd, 'Comando vazio.');
+        part.summary = t('ai.tool.run', { c: cmd });
+        part.command = cmd;
+        const ok = await askApproval(part);
+        if (!ok) { part.status = 'rejected'; return 'A pessoa não autorizou rodar este comando.'; }
+        part.status = 'running'; render();
+        const r = await A.nex.ai.run(P.root, cmd);
+        part.status = r.code === 0 ? 'applied' : 'failed';
+        part.output = (r.stdout + (r.stderr ? '\n' + r.stderr : '')).trim();
+        A.log(`> ${cmd}\n${part.output}\n`);
+        return `Código de saída: ${r.code}${r.timedOut ? ' (tempo esgotado)' : ''}\n--- saída ---\n${r.stdout || '(vazia)'}\n--- erros ---\n${r.stderr || '(nenhum)'}`;
+      }
+      throw new Error('Ferramenta desconhecida: ' + block.name);
+    } catch (err) {
+      part.status = 'failed'; part.error = A.errMsg(err);
+      return { error: true, text: 'Erro: ' + A.errMsg(err) };
+    }
+  }
+
+  function askApproval(part) {
+    return new Promise((resolve) => { part.status = 'pending'; part.resolve = resolve; render(); });
+  }
+
+  function streamTurn(onUpdate) {
+    const id = `ai${Date.now()}_${++streamSeq}`;
+    state.streamId = id;
+    const blocks = [];
+    let stop = null;
+    return new Promise((resolve, reject) => {
+      const finish = (payload) => {
+        listeners.delete(id); state.streamId = null;
+        if (payload.error) { reject(new Error(payload.error)); return; }
+        state.usage.output += state.usage.lastOut || 0; state.usage.lastOut = 0;
+        resolve({ blocks: blocks.filter(Boolean).map((b) => { const c = { ...b }; delete c._json; return c; }), stop, aborted: payload.finished === false });
+      };
+      listeners.set(id, (payload) => {
+        if (payload.done) { finish(payload); return; }
+        const ev = payload.event;
+        if (ev.type === 'message_start') { const u = ev.message?.usage; if (u) state.usage.input += (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0); }
+        else if (ev.type === 'content_block_start') { const b = { ...ev.content_block }; if (b.type === 'tool_use') { b._json = ''; b.input = {}; } blocks[ev.index] = b; }
+        else if (ev.type === 'content_block_delta') {
+          const b = blocks[ev.index]; if (!b) return;
+          const d = ev.delta;
+          if (d.type === 'text_delta') b.text = (b.text || '') + d.text;
+          else if (d.type === 'input_json_delta') b._json += d.partial_json;
+          else if (d.type === 'thinking_delta') b.thinking = (b.thinking || '') + d.thinking;
+          else if (d.type === 'signature_delta') b.signature = d.signature;
+        } else if (ev.type === 'content_block_stop') {
+          const b = blocks[ev.index];
+          if (b?.type === 'tool_use') { try { b.input = b._json ? JSON.parse(b._json) : {}; } catch { b.input = {}; } delete b._json; }
+        } else if (ev.type === 'message_delta') { if (ev.delta?.stop_reason) stop = ev.delta.stop_reason; if (ev.usage?.output_tokens) state.usage.lastOut = ev.usage.output_tokens; }
+        onUpdate(blocks);
+      });
+      A.nex.ai.stream(id, {
+        model: A.settings().aiModel || 'claude-sonnet-5-5',
+        max_tokens: 16000,
+        system: [{ type: 'text', text: systemPrompt(), cache_control: { type: 'ephemeral' } }],
+        tools: TOOLS,
+        messages: state.messages
+      }).catch((err) => { if (listeners.has(id)) finish({ error: A.errMsg(err) }); });
+    });
+  }
+
+  async function send(text, { context = true } = {}) {
+    text = String(text || '').trim();
+    if (!text || state.busy) return;
+    if (!state.status?.hasKey) { render(); return; }
+    const ctx = context && A.settings().aiContext !== false ? A.editorContext() : null;
+    let full = text;
+    if (ctx?.selection) full += `\n\n[Seleção em ${ctx.file}, linhas ${ctx.selStart}–${ctx.selEnd}]\n\`\`\`\n${ctx.selection}\n\`\`\``;
+    else if (ctx?.file && ctx.text != null && ctx.text.length < 60000) full += `\n\n[Arquivo aberto: ${ctx.file} — cursor na linha ${ctx.line}]\n\`\`\`\n${ctx.text}\n\`\`\``;
+    const startLen = state.messages.length;
+    state.display.push({ role: 'user', text, ctxLabel: ctx?.selection ? t('ai.ctxSel', { f: ctx.file }) : ctx?.file ? ctx.file : '' });
+    state.messages.push({ role: 'user', content: [{ type: 'text', text: full }] });
+    const reply = { role: 'assistant', parts: [], live: true };
+    state.display.push(reply);
+    state.busy = true; state.stopRequested = false; render(true);
+    try {
+      for (let turn = 0; turn < 30; turn++) {
+        const base = reply.parts.length;
+        const res = await streamTurn((blocks) => {
+          reply.parts.length = base;
+          for (const b of blocks) if (b) reply.parts.push(b.type === 'text' ? { type: 'text', text: b.text || '' } : b.type === 'thinking' ? { type: 'thinking' } : b.type === 'tool_use' ? { type: 'tool', name: b.name, status: 'preparing', summary: t('ai.tool.preparing', { n: b.name }) } : { type: 'other' });
+          render(true);
+        });
+        if (res.aborted) { reply.parts.push({ type: 'note', text: t('ai.stopped') }); state.messages.length = startLen; break; }
+        state.messages.push({ role: 'assistant', content: res.blocks });
+        reply.parts.length = base;
+        const toolParts = new Map();
+        for (const b of res.blocks) {
+          if (b.type === 'text' && b.text) reply.parts.push({ type: 'text', text: b.text });
+          else if (b.type === 'tool_use') { const p = { type: 'tool', name: b.name, status: 'running', summary: t('ai.tool.preparing', { n: b.name }) }; reply.parts.push(p); toolParts.set(b.id, p); }
+        }
+        render(true);
+        if (res.stop !== 'tool_use') {
+          if (res.stop === 'max_tokens') reply.parts.push({ type: 'note', text: t('ai.maxTokens') });
+          if (res.stop === 'refusal') reply.parts.push({ type: 'note', text: t('ai.refusal') });
+          break;
+        }
+        const results = [];
+        for (const b of res.blocks.filter((x) => x.type === 'tool_use')) {
+          const part = toolParts.get(b.id);
+          part.status = 'running'; render(true);
+          const out = await runTool(b, part);
+          if (part.status === 'running') part.status = 'done';
+          const isErr = typeof out === 'object' && out?.error;
+          results.push({ type: 'tool_result', tool_use_id: b.id, content: isErr ? out.text : String(out), ...(isErr ? { is_error: true } : {}) });
+          render(true);
+        }
+        state.messages.push({ role: 'user', content: results });
+        if (state.stopRequested) { reply.parts.push({ type: 'note', text: t('ai.stopped') }); state.messages.length = startLen; break; }
+      }
+    } catch (err) {
+      reply.parts.push({ type: 'error', text: friendlyError(err) });
+      // a troca que deu erro sai do histórico enviado à API (continua visível na tela) para a conversa poder seguir
+      state.messages.length = startLen;
+    }
+    reply.live = false; state.busy = false; render(true);
+  }
+  function friendlyError(err) {
+    const m = A.errMsg(err);
+    const code = m.split(':')[0];
+    const map = { NEXIA_NO_KEY: 'ai.err.noKey', NEXIA_KEY_REJECTED: 'ai.err.key', NEXIA_RATE: 'ai.err.rate', NEXIA_OVERLOADED: 'ai.err.overloaded', NEXIA_CREDIT: 'ai.err.credit', NEXIA_BAD_KEY: 'ai.err.badKey' };
+    if (map[code]) return t(map[code]);
+    if (/fetch failed|ENOTFOUND|ECONNRESET|network/i.test(m)) return t('ai.err.network');
+    return m;
+  }
+  function stop() {
+    state.stopRequested = true;
+    if (state.streamId) A.nex.ai.abort(state.streamId);
+    for (const item of state.display) for (const p of item.parts || []) if (p.status === 'pending') { p.resolve?.(false); }
+  }
+  function newChat() { if (state.busy) stop(); state.display = []; state.messages = []; state.usage = { input: 0, output: 0 }; render(); }
+
+  /* ---------- desenho ---------- */
+  let renderQueued = false;
+  function render(keepScroll) {
+    if (renderQueued) return;
+    renderQueued = true;
+    requestAnimationFrame(() => { renderQueued = false; draw(keepScroll); });
+  }
+  function draw() {
+    const box = A.container(); if (!box) return;
+    const st = state.status;
+    const atBottom = (() => { const l = box.querySelector('.ai-log'); return !l || l.scrollHeight - l.scrollTop - l.clientHeight < 60; })();
+    const prevInput = box.querySelector('#aiInput')?.value ?? '';
+    const focused = document.activeElement?.id === 'aiInput';
+    if (!st) { box.innerHTML = `<div class="ai"><div class="dj-muted">${escHtml(t('scm.loading'))}</div></div>`; return; }
+    const S = A.settings();
+    const modelNames = { 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-opus-5-5': 'Opus 5.5', 'claude-haiku-5-5': 'Haiku 5.5', 'claude-fable-5-2': 'Fable 5.2' };
+    const header = `<header class="ai-head"><h2><span class="ai-star">✦</span> NEX IA</h2>
+      ${st.hasKey ? `<select id="aiModel" title="${escHtml(t('ai.model'))}">${(st.models || Object.keys(modelNames)).map((m) => `<option value="${m}"${(S.aiModel || 'claude-sonnet-5-5') === m ? ' selected' : ''}>${escHtml(modelNames[m] || m)}</option>`).join('')}</select>
+      <button class="ib" data-ai="new" title="${escHtml(t('ai.newChat'))}">＋</button><button class="ib" data-ai="settings" title="${escHtml(t('ai.settings'))}">⚙</button>` : ''}</header>`;
+    if (!st.hasKey || state.showSettings) {
+      box.innerHTML = `<div class="ai">${header}<div class="ai-setup">
+        ${st.hasKey ? `<div class="dj-state ok">${escHtml(t('ai.keySaved', { h: st.hint }))}</div>` : `<p>${escHtml(t('ai.setup1'))}</p><ol><li>${escHtml(t('ai.setup2'))} <a data-href="https://platform.claude.com/settings/keys">platform.claude.com</a></li><li>${escHtml(t('ai.setup3'))}</li><li>${escHtml(t('ai.setup4'))}</li></ol>`}
+        <div class="dj-row"><input id="aiKey" type="password" placeholder="sk-ant-…" autocomplete="off" spellcheck="false"><button class="btn sm pri" data-ai="saveKey">${escHtml(t(st.hasKey ? 'ai.replaceKey' : 'ai.saveKey'))}</button></div>
+        <div class="ai-note">${escHtml(t(st.encrypted ? 'ai.keySafe' : 'ai.keyPlain'))} ${escHtml(t('ai.cost'))}</div>
+        ${st.hasKey ? `<label class="ai-check"><input type="checkbox" id="aiAuto"${S.aiAutoApply ? ' checked' : ''}> ${escHtml(t('ai.autoApply'))}</label>
+        <label class="ai-check"><input type="checkbox" id="aiCtx"${S.aiContext !== false ? ' checked' : ''}> ${escHtml(t('ai.sendContext'))}</label>
+        <div class="dj-row"><button class="btn sm" data-ai="back">${escHtml(t('ai.back'))}</button><button class="btn sm" data-ai="clearKey">${escHtml(t('ai.removeKey'))}</button></div>` : ''}
+        ${state.keyError ? `<div class="dj-error">${escHtml(state.keyError)}</div>` : ''}
+      </div></div>`;
+      return;
+    }
+    const items = state.display.map((item, idx) => item.role === 'user'
+      ? `<div class="ai-msg user"><div class="ai-bubble">${escHtml(item.text).replace(/\n/g, '<br>')}</div>${item.ctxLabel ? `<div class="ai-ctx">📎 ${escHtml(item.ctxLabel)}</div>` : ''}</div>`
+      : `<div class="ai-msg bot">${item.parts.map((p, pi) => drawPart(p, idx, pi)).join('') || (item.live ? `<div class="ai-thinking">${escHtml(t('ai.thinking'))}</div>` : '')}${item.live && item.parts.length && !item.parts.some((p) => p.status === 'pending') ? '<span class="ai-cursor"></span>' : ''}</div>`).join('');
+    const ctx = A.editorContext();
+    box.innerHTML = `<div class="ai">${header}
+      <div class="ai-log">${items || `<div class="ai-empty"><div class="ai-star big">✦</div><p>${escHtml(t('ai.hello'))}</p><div class="ai-suggest">${['ai.s1', 'ai.s2', 'ai.s3', 'ai.s4'].map((k) => `<button data-ai-suggest="${escHtml(t(k))}">${escHtml(t(k))}</button>`).join('')}</div></div>`}</div>
+      <div class="ai-compose">${ctx?.file && S.aiContext !== false ? `<div class="ai-ctxline">📎 ${escHtml(ctx.selection ? t('ai.ctxSel', { f: ctx.file }) : ctx.file)}</div>` : ''}
+        <textarea id="aiInput" rows="3" placeholder="${escHtml(t('ai.placeholder'))}">${escHtml(prevInput)}</textarea>
+        <div class="ai-actions"><span class="ai-usage">${state.usage.input ? escHtml(t('ai.usage', { i: fmt(state.usage.input), o: fmt(state.usage.output) })) : ''}</span>${state.busy ? `<button class="btn sm" data-ai="stop">■ ${escHtml(t('ai.stop'))}</button>` : `<button class="btn sm pri" data-ai="send">${escHtml(t('ai.send'))}</button>`}</div></div>
+    </div>`;
+    const log = box.querySelector('.ai-log');
+    if (atBottom) log.scrollTop = log.scrollHeight;
+    if (focused) { const input = box.querySelector('#aiInput'); input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+  }
+  const fmt = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n));
+  function drawPart(p, idx, pi) {
+    if (p.type === 'text') return `<div class="ai-text">${markdown(p.text)}</div>`;
+    if (p.type === 'thinking') return `<div class="ai-thinking">${escHtml(t('ai.thinking'))}</div>`;
+    if (p.type === 'note') return `<div class="ai-note">${escHtml(p.text)}</div>`;
+    if (p.type === 'error') return `<div class="dj-error">${escHtml(p.text)}</div>`;
+    if (p.type !== 'tool') return '';
+    const icon = { list_files: '📁', read_file: '📄', search: '🔎', get_problems: '⚠', edit_file: '✎', write_file: '✚', run_command: '▶' }[p.name] || '•';
+    const stateLabel = p.status === 'rejected' ? ` · ${t('ai.rejected')}` : p.status === 'failed' ? ` · ${t('ai.failed')}` : p.status === 'applied' && p.path ? ` · ${t('ai.applied')}` : '';
+    let html = `<div class="ai-tool ${p.status}"><span>${icon}</span><span class="ai-tool-sum">${escHtml(p.summary)}${escHtml(stateLabel)}</span>${p.path && p.status !== 'pending' ? `<button class="ai-link" data-ai-open="${escHtml(p.path)}" data-line="${p.diff?.firstLine || 1}">${escHtml(t('ai.open'))}</button>` : ''}</div>`;
+    if (p.error) html += `<div class="ai-tool-err">${escHtml(p.error)}</div>`;
+    if (p.diff && (p.status === 'pending' || p.status === 'applied')) {
+      const shown = p.diff.ops.slice(0, 60);
+      html += `<div class="ai-diff"><div class="ai-diff-head">${escHtml(p.path)} <span class="add">+${p.diff.added}</span> <span class="del">−${p.diff.removed}</span></div><pre>${shown.map((o) => `<span class="d${o.t === '+' ? 'a' : o.t === '-' ? 'r' : 'c'}">${o.t} ${escHtml(o.s) || ' '}</span>`).join('')}${p.diff.ops.length > 60 ? `<span class="dc">… ${escHtml(t('ai.moreLines', { n: p.diff.ops.length - 60 }))}</span>` : ''}</pre></div>`;
+    }
+    if (p.command && p.status !== 'pending' && p.output) html += `<pre class="ai-out">${escHtml(p.output.slice(-3000))}</pre>`;
+    if (p.status === 'pending') {
+      html += `<div class="ai-approve">${p.command ? `<code>${escHtml(p.command)}</code>` : ''}<div class="dj-row"><button class="btn sm pri" data-ai-yes="${idx}:${pi}">${escHtml(t(p.command ? 'ai.runIt' : 'ai.apply'))}</button><button class="btn sm" data-ai-no="${idx}:${pi}">${escHtml(t('ai.reject'))}</button>${p.diff ? `<button class="btn sm" data-ai-side="${idx}:${pi}">${escHtml(t('ai.sideBySide'))}</button>` : ''}</div></div>`;
+    }
+    return html;
+  }
+  function partAt(ref) { const [i, j] = ref.split(':').map(Number); return state.display[i]?.parts?.[j]; }
+
+  async function onClick(event) {
+    const el = event.target;
+    const href = el.closest('[data-href]');
+    if (href) { A.openUrl(href.dataset.href); return; }
+    const yes = el.closest('[data-ai-yes]'), no = el.closest('[data-ai-no]'), side = el.closest('[data-ai-side]');
+    if (yes || no) { const p = partAt((yes || no).dataset[yes ? 'aiYes' : 'aiNo']); if (p?.resolve) { const r = p.resolve; p.resolve = null; p.status = yes ? 'running' : 'rejected'; r(!!yes); render(); } return; }
+    if (side) { const p = partAt(side.dataset.aiSide); if (p) A.showDiff(p.path, p.before, p.after); return; }
+    const open = el.closest('[data-ai-open]'); if (open) { A.openFile(open.dataset.aiOpen, +open.dataset.line || 1); return; }
+    const sug = el.closest('[data-ai-suggest]'); if (sug) { send(sug.dataset.aiSuggest); return; }
+    const code = el.closest('.ai-code');
+    if (code && el.closest('[data-ai-copy]')) { A.copy(code.querySelector('code').textContent); A.toast(t('ai.copied'), 'ok'); return; }
+    if (code && el.closest('[data-ai-insert]')) { A.insert(code.querySelector('code').textContent); return; }
+    const a = el.closest('[data-ai]')?.dataset.ai; if (!a) return;
+    const box = A.container();
+    if (a === 'send') { const input = box.querySelector('#aiInput'); const v = input.value; input.value = ''; send(v); }
+    else if (a === 'stop') stop();
+    else if (a === 'new') newChat();
+    else if (a === 'settings') { state.showSettings = true; state.keyError = ''; render(); }
+    else if (a === 'back') { state.showSettings = false; render(); }
+    else if (a === 'saveKey') {
+      const key = box.querySelector('#aiKey').value;
+      state.keyError = ''; el.disabled = true;
+      try { state.status = await A.nex.ai.setKey(key); state.showSettings = false; A.toast(t('ai.keyOk'), 'ok'); }
+      catch (err) { state.keyError = friendlyError(err); }
+      render();
+    } else if (a === 'clearKey') { state.status = await A.nex.ai.clearKey(); state.showSettings = false; render(); }
+  }
+  function onChange(event) {
+    if (event.target.id === 'aiModel') A.setSetting('aiModel', event.target.value);
+    if (event.target.id === 'aiAuto') A.setSetting('aiAutoApply', event.target.checked);
+    if (event.target.id === 'aiCtx') A.setSetting('aiContext', event.target.checked);
+  }
+  function onKey(event) {
+    if (event.target.id === 'aiInput' && event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); const v = event.target.value; event.target.value = ''; send(v); }
+    if (event.target.id === 'aiKey' && event.key === 'Enter') A.container().querySelector('[data-ai="saveKey"]').click();
+  }
+
+  const api = { init, send, stop, newChat, render, refreshStatus, onClick, onChange, onKey, isBusy: () => state.busy, hasKey: () => !!state.status?.hasKey, markdown, lineDiff, replaceOnce, TOOLS };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.NexAI = api;
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -57,6 +57,25 @@ contextBridge.exposeInMainWorld('nex', {
   startProxy: (root, target, port) => ipcRenderer.invoke('server:proxy', root, target, port),
   stopServer: (kind) => ipcRenderer.invoke('server:stop', kind),
   isDir: (p) => ipcRenderer.invoke('fs:isDir', p),
+  device: {
+    open: (opts) => ipcRenderer.invoke('device:open', opts),
+    close: () => ipcRenderer.invoke('device:close'),
+    command: (cmd) => ipcRenderer.invoke('device:command', cmd),
+    onEvent: (fn) => ipcRenderer.on('device:event', (_e, ev) => fn(ev))
+  },
+  ai: {
+    status: () => ipcRenderer.invoke('ai:status'),
+    setKey: (key) => ipcRenderer.invoke('ai:setKey', key),
+    clearKey: () => ipcRenderer.invoke('ai:clearKey'),
+    stream: (id, body) => ipcRenderer.invoke('ai:stream', id, body),
+    abort: (id) => ipcRenderer.invoke('ai:abort', id),
+    run: (root, command) => ipcRenderer.invoke('ai:run', root, command),
+    onEvent: (fn) => ipcRenderer.on('ai:event', (_e, payload) => fn(payload))
+  },
+  watchProject: (root) => ipcRenderer.invoke('project:watch', root),
+  unwatchProject: () => ipcRenderer.invoke('project:unwatch'),
+  onProjectChanged: (fn) => ipcRenderer.on('project:changed', (_e, info) => fn(info)),
+  onProjectGone: (fn) => ipcRenderer.on('project:gone', (_e, root) => fn(root)),
   settingsFile: { export: (json) => ipcRenderer.invoke('settings:export', json), import: () => ipcRenderer.invoke('settings:import') },
   django: {
     status: (root) => ipcRenderer.invoke('django:status', root),

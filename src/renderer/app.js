@@ -28,7 +28,8 @@ const DEF = {
   formatOnPaste: true, formatOnType: true, formatOnSave: false,
   theme: 'nexcode', shell: WIN ? 'powershell' : 'bash', venv: true, termFontSize: 13, termCursorBlink: true,
   autosave: true, autosaveDelay: 800, base: info.defaultBase, spaceMode: 'hifen', reopenLast: true, showWelcome: true,
-  browser: 'padrao', port: 5500, saveBeforeRun: true, clearOnRun: false, sw: 260, ph: 260, keys: {}, custom: []
+  browser: 'padrao', port: 5500, saveBeforeRun: true, clearOnRun: false, sw: 260, ph: 260, keys: {}, custom: [],
+  aiModel: 'claude-sonnet-5-5', aiAutoApply: false, aiContext: true
 };
 const SET = { ...DEF, ...(store.settings || {}) };
 if (!Object.prototype.hasOwnProperty.call(I18N.LANGS, SET.lang)) SET.lang = 'pt';
@@ -103,6 +104,11 @@ function bindEditorKeys(editor) {
 }
 function bindEditor(editor, groupId) {
   bindEditorKeys(editor);
+  // NEX IA no menu do botão direito do editor
+  const aiAction = (id, label, prompt, order) => editor.addAction({ id, label, contextMenuGroupId: '0_nexia', contextMenuOrder: order, run: () => askAi(prompt()) });
+  aiAction('nex.ai.explain', t('ai.menuExplain'), () => t('ai.pExplain'), 1);
+  aiAction('nex.ai.fix', t('ai.menuFix'), () => t('ai.pFix'), 2);
+  aiAction('nex.ai.tests', t('ai.menuComment'), () => t('ai.pComment'), 3);
   // cores e botões nos conflitos do Git (<<<<<<< ======= >>>>>>>)
   const conflictsLater = debounce(() => decorateConflicts(editor), 250);
   editor.onDidChangeModel(() => decorateConflicts(editor));
@@ -276,7 +282,7 @@ function renderProblems() {
       <span class="problem-severity">${item.err.severity === 'warning' ? '!' : '×'}</span>
       <div class="problem-body"><div class="problem-title"><strong>${esc(info.title)}</strong><code>${esc((item.err.type === 'Migrations' || item.err.type === 'PortInUse' || item.err.type === 'CommandMissing') ? item.err.message : `${item.err.type}: ${item.err.message}`)}</code></div>
       <div class="problem-help">${esc(info.text)}</div>
-      <div class="problem-actions">${loc ? `<button class="btn sm" data-term-open="${index}">${esc(t('err.open', { f: loc }))}</button>` : ''}${fixLabel ? `<button class="btn sm pri" data-term-fix="${index}">${esc(fixLabel)}</button>` : ''}</div></div>
+      <div class="problem-actions"><button class="btn sm ai-btn" data-term-ai="${index}">✦ ${esc(t('ai.explainError'))}</button>${loc ? `<button class="btn sm" data-term-open="${index}">${esc(t('err.open', { f: loc }))}</button>` : ''}${fixLabel ? `<button class="btn sm pri" data-term-fix="${index}">${esc(fixLabel)}</button>` : ''}</div></div>
     </div>`;
   }).join('');
   const total = terminalProblems.length + problemMarkers.length;
@@ -292,6 +298,12 @@ function renderProblems() {
 monaco.editor.onDidChangeMarkers(() => renderProblems());
 $('#problemsList').addEventListener('click', (event) => {
   if (event.target.closest('[data-term-clear]')) { terminalProblems = []; renderProblems(); return; }
+  const aiBtn = event.target.closest('[data-term-ai]');
+  if (aiBtn) {
+    const item = terminalProblems[+aiBtn.dataset.termAi];
+    if (item) askAi(t('ai.pError', { e: `${item.err.type}: ${item.err.message}`, f: item.rel ? `${item.rel}${item.err.line ? ':' + item.err.line : ''}` : '-' }), { context: false });
+    return;
+  }
   const open = event.target.closest('[data-term-open]'), fix = event.target.closest('[data-term-fix]');
   if (open) { const item = terminalProblems[+open.dataset.termOpen]; if (item?.rel) openPath(item.rel, true, item.err.line || 1).catch((err) => toast(errMsg(err), 'err')); return; }
   if (fix) { const item = terminalProblems[+fix.dataset.termFix]; if (item) { terminalProblems = terminalProblems.filter((x) => x !== item); renderProblems(); runQuickFix(item.err.fix); } return; }
@@ -735,7 +747,7 @@ function onEdit(doc) {
   for (const group of groups.values()) if (group.previewId === 'f:' + doc.rel) { group.previewId = null; redraw = true; }
   if (redraw) saveProjectState();
   if (redraw) renderTabs();
-  if (SET.autosave && doc.dirty) { clearTimeout(doc.timer); doc.timer = setTimeout(() => save(doc.rel), SET.autosaveDelay); }
+  if (SET.autosave && doc.dirty && !P?.gone) { clearTimeout(doc.timer); doc.timer = setTimeout(() => save(doc.rel), SET.autosaveDelay); }
 }
 async function save(rel, manual = false) {
   const d = docs.get(rel); if (!d || !P) return false;
@@ -744,7 +756,7 @@ async function save(rel, manual = false) {
   if (manual && SET.formatOnSave && editor) { try { await editor.getAction('editor.action.formatDocument')?.run(); } catch {} }
   const v = d.model.getAlternativeVersionId();
   try { await nex.write(P.root, d.rel, d.model.getValue()); d.saved = v; d.dirty = d.model.getAlternativeVersionId() !== v; renderTabs(); if (sideView === 'scm') refreshScm(); return !d.dirty; }
-  catch (err) { toast(t('t.saveFail', { e: errMsg(err) }), 'err'); return false; }
+  catch (err) { toast(errMsg(err) === 'NEXCODE_PROJECT_GONE' ? t('proj.goneSave') : t('t.saveFail', { e: errMsg(err) }), 'err'); return false; }
 }
 const saveActive = () => { const tb = focusedTab(); if (tb?.kind === 'file') save(tb.p, true); };
 const saveAll = async () => { for (const [rel, d] of docs) if (d.dirty) await save(rel); };
@@ -789,7 +801,7 @@ function renderGroupTabs(group) {
   group.actions.querySelector('[data-group-action="closeGroup"]').hidden = groups.size < 2;
   group.actions.querySelector('[data-group-action="split"]').setAttribute('aria-pressed', String(groups.size > 1));
   group.tabsEl.innerHTML = group.tabs.map((tb) => {
-    const name = tb.p ? baseName(tb.p) : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? `${baseName(tb.path)} (${tb.label})` : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
+    const name = tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? `${baseName(tb.path)} (${tb.label})` : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
     const dirty = tb.kind === 'file' && docs.get(tb.p)?.dirty;
     const ic = tb.p ? fileIcon(tb.p) : SPECIAL_ICON[tb.kind] || '';
     const title = tb.p ? tb.p + (tb.id === group.previewId ? ` (${t('tab.preview')})` : '') : name;
@@ -1161,6 +1173,7 @@ async function openProject(root, { openMain = false } = {}) {
   for (const e of [...expanded]) { const f = P.files.find((x) => x.p === e); if (!f) expanded.delete(e); else if (f.skip) await loadSkip(e); }
   recent = [root, ...recent.filter((x) => x !== root)].slice(0, 10);
   nex.store.set({ recent, lastProject: root });
+  nex.watchProject(root);
   if (P.config?.tema && T[P.config.tema]) applyTheme(P.config.tema);
   document.title = P.name + ' — NEXCODE';
   renderTree(); renderExtList(); renderStatus(); buildMenus(); if (sideView === 'scm') refreshScm();
@@ -1247,6 +1260,9 @@ async function closeProjectQuiet() {
 }
 async function closeFolder() {
   saveProjectState(true);
+  nex.unwatchProject();
+  // fechar a pasta = na próxima vez o NEXCODE abre sem projeto (antes reabria o projeto fechado)
+  store.lastProject = null; nex.store.set({ lastProject: null });
   await closeProjectQuiet(); P = null; document.title = 'NEXCODE';
   hidePanelSilent(); renderTree(); renderStatus(); activate(firstGroup.activeId, false, firstGroup.id); buildMenus(); if (sideView === 'scm') refreshScm();
 }
@@ -1537,6 +1553,7 @@ function removeTerm(id) {
 /* servidores ligados a partir de um terminal (Django pelo play, site estático) desligam quando esse terminal fecha */
 function stopTermServers(tm) {
   if (tm?.servers?.has('proxy')) djangoUrl = null;
+  if (tm?.servers?.size) nex.device.close();
   for (const kind of tm?.servers || []) nex.stopServer(kind).catch(() => {});
   tm?.servers?.clear();
 }
@@ -1654,11 +1671,12 @@ let searchScope = '';
 function showSide(v) {
   sideView = v; document.body.classList.remove('noside');
   $$('.act [data-v]').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-  $('#vFiles').hidden = v !== 'files'; $('#vSearch').hidden = v !== 'search'; $('#vExt').hidden = v !== 'ext'; $('#vScm').hidden = v !== 'scm'; $('#vDjango').hidden = v !== 'django';
+  $('#vFiles').hidden = v !== 'files'; $('#vSearch').hidden = v !== 'search'; $('#vExt').hidden = v !== 'ext'; $('#vScm').hidden = v !== 'scm'; $('#vDjango').hidden = v !== 'django'; $('#vAi').hidden = v !== 'ai';
   requestAnimationFrame(() => { layoutEditors(); fitTerm(); });
   if (v === 'search') setTimeout(() => $('#sIn').focus(), 20);
   if (v === 'scm') refreshScm();
   if (v === 'django') refreshDjango();
+  if (v === 'ai') { NexAI.render(); setTimeout(() => $('#aiInput')?.focus(), 30); }
   saveProjectState();
 }
 function findIn(dir) { searchScope = dir; showSide('search'); $('#sIn').placeholder = t('srch.ph') + (dir ? ` — ${dir}/` : ''); doSearch(); }
@@ -1995,6 +2013,7 @@ const CMDS = [
   { id: 'pref.export', t: 'cmd.exportSettings', run: () => exportSettings() },
   { id: 'pref.import', t: 'cmd.importSettings', run: () => importSettings() },
   { id: 'help.welcome', t: 'cmd.welcome', run: () => openSpecial('welcome') },
+  { id: 'view.ai', t: 'ai.title', k: 'Ctrl+Alt+I', run: () => showSide('ai') },
   { id: 'view.sitePreview', t: 'cmd.sitePreview', k: 'Ctrl+Shift+V', run: () => openSitePreview() },
   { id: 'help.update', t: 'cmd.checkUpdate', run: () => checkUpdates(true) },
   { id: 'help.about', t: 'cmd.about', run: () => openSpecial('settings', 'about') },
@@ -2319,7 +2338,27 @@ groupLayoutEl.addEventListener('change', (event) => {
 });
 
 /* ================= Novo projeto ================= */
-const S = { space: SET.spaceMode, plat: 'both', langs: new Set(['html', 'js']), theme: SET.theme, ext: new Set(), off: new Set(), folderTouched: false };
+const S = { space: SET.spaceMode, plat: 'both', langs: new Set(['html', 'js']), theme: SET.theme, ext: new Set(), off: new Set(), folderTouched: false, tpl: '' };
+const NT = window.NexTemplates;
+function clientData() { return { name: $('#pName').value.trim(), whatsapp: $('#cWhats').value, city: $('#cCity').value, instagram: $('#cIg').value, color: $('#cColor').value, accent: $('#cAccent').value }; }
+function renderTpls() {
+  $('#pTpls').innerHTML = [['', 'blank'], ...NT.TEMPLATES.map((x) => [x.id, x.id])].map(([id, k]) => `<button type="button" data-tpl="${id}" aria-pressed="${S.tpl === id}"><b>${esc(t('tpl.' + k))}</b><small>${esc(t('tpl.' + k + 'D'))}</small></button>`).join('');
+  const on = !!S.tpl;
+  $('#pClient').hidden = !on; $$('#form .np-code').forEach((el) => { el.hidden = on; });
+  $('#pPrev').hidden = on; $('#pTplPrev').hidden = !on;
+  if (on) { S.langs = new Set(['html', 'js']); S.plat = 'both'; }
+  renderTplPrev();
+}
+let tplPrevTimer = 0;
+function renderTplPrev() {
+  if (!S.tpl) return;
+  clearTimeout(tplPrevTimer);
+  tplPrevTimer = setTimeout(() => {
+    const box = $('#pTplPrev'), frame = box.querySelector('iframe');
+    frame.style.transform = `scale(${(box.clientWidth || 380) / 1280})`;
+    frame.srcdoc = NT.preview(S.tpl, { ...clientData(), name: clientData().name || t('np.defaultName') });
+  }, 180);
+}
 const recOk = (e, langs, plat) => { if (e.f === '*') return true; if (e.p && !(plat === e.p || plat === 'both')) return false; return e.f.some((l) => langs.has(l)); };
 function slug(name, mode) {
   const clean = name.trim().replace(/[<>:"/\\|?*]/g, '');
@@ -2370,19 +2409,21 @@ function validate() {
   const h = $('#pHint'); h.classList.remove('err');
   h.textContent = !okN ? t('v.name') : !okB ? t('v.base') : !okF ? t('v.folder') : !okL ? t('v.lang') : t('v.ok', { l: S.langs.size, e: S.ext.size });
 }
-const refreshForm = () => { renderLangs(); renderExts(); renderPrev(); validate(); };
+const refreshForm = () => { renderLangs(); renderExts(); renderPrev(); validate(); renderTplPrev(); };
 let creating = false;
 function openDlg() {
   closeMenu(); closePal();
   $('#form').hidden = false; $('#prog').hidden = true; $('#pCreate').hidden = false; $('#pCancel').textContent = t('cancel'); $('#pCancel').disabled = false; $('#pCancel').onclick = null;
   if (!$('#pBase').value) $('#pBase').value = SET.base;
   if (!$('#pName').value) $('#pName').value = t('np.defaultName');
-  S.theme = SET.theme; pressSeg('#pPlat', S.plat); pressSeg('#pSpace', S.space); $('#pTheme').innerHTML = themeChips(S.theme);
+  S.theme = SET.theme; renderTpls(); pressSeg('#pPlat', S.plat); pressSeg('#pSpace', S.space); $('#pTheme').innerHTML = themeChips(S.theme);
   refreshForm(); syncFolder();
   $('#dlg').hidden = false; setTimeout(() => { $('#pName').focus(); $('#pName').select(); }, 30);
 }
 const closeDlg = () => { if (!creating) $('#dlg').hidden = true; };
-$('#pName').addEventListener('input', () => { syncFolder(); renderPrev(); });
+$('#pName').addEventListener('input', () => { syncFolder(); renderPrev(); renderTplPrev(); });
+$('#pTpls').addEventListener('click', (e) => { const b = e.target.closest('[data-tpl]'); if (!b) return; S.tpl = b.dataset.tpl; renderTpls(); pressSeg('#pPlat', S.plat); refreshForm(); });
+['#cWhats', '#cCity', '#cIg', '#cColor', '#cAccent'].forEach((id) => $(id).addEventListener('input', renderTplPrev));
 $('#pBase').addEventListener('input', syncFolder);
 $('#pFolder').addEventListener('input', (e) => { S.folderTouched = e.target.value.trim() !== ''; syncFolder(); });
 $('#pBrowse').addEventListener('click', async () => { const dir = await nex.pickFolder({ title: t('np.base'), defaultPath: $('#pBase').value.trim() || SET.base }); if (dir) { $('#pBase').value = dir; syncFolder(); } });
@@ -2404,14 +2445,15 @@ $('#pCreate').addEventListener('click', async () => {
   const key = slug(name, 'hifen') || 'projeto';
   const django = langs.includes('django');
   let files = {};
-  for (const id of langs) if (!(django && ['html', 'js'].includes(id))) Object.assign(files, L[id].files(name, key));
+  if (!S.tpl) for (const id of langs) if (!(django && ['html', 'js'].includes(id))) Object.assign(files, L[id].files(name, key));
+  if (S.tpl) files = NT.build(S.tpl, clientData());
   if (django) {
     delete files['src/main.py'];
     if (langs.includes('js')) { files['static/script.js'] = L.html.files(name)['script.js'].replace('document.getElementById("botao").addEventListener', 'document.getElementById("botao")?.addEventListener'); files['templates/index.html'] = files['templates/index.html'].replace('</main>', '</main>\n  <script src="{% static \'script.js\' %}"></script>'); }
   }
   files['README.md'] = `# ${name}\n\n${t('np.platform')}: ${t({ desktop: 'pl.desktop', mobile: 'pl.mobile', both: 'pl.both' }[plat])}\n${t('np.langs')}: ${langs.map((i) => L[i].name).join(', ')}\n\nNEXCODE ${VERSION}.\n`;
   files['.gitignore'] = 'node_modules/\n.venv/\n__pycache__/\ndist/\nbuild/\ntarget/\nbin/\nobj/\n*.exe\n*.jar\n.dart_tool/\ndb.sqlite3\n';
-  files['.nexcode/projeto.json'] = JSON.stringify({ nome: name, pasta: folder, plataforma: plat, linguagens: langs, extensoes: exts, extensoesVersoes: Object.fromEntries(exts.map((id) => [id, VERSION])), tema: theme, criadoCom: VERSION }, null, 2) + '\n';
+  files['.nexcode/projeto.json'] = JSON.stringify({ nome: name, pasta: folder, plataforma: plat, linguagens: langs, extensoes: exts, extensoesVersoes: Object.fromEntries(exts.map((id) => [id, VERSION])), tema: theme, ...(S.tpl ? { modelo: S.tpl } : {}), criadoCom: VERSION }, null, 2) + '\n';
 
   $('#form').hidden = true; $('#prog').hidden = false; $('#pCreate').hidden = true; $('#pCancel').disabled = true; $('#pCancel').textContent = t('np.wait'); $('#pgMiss').innerHTML = '';
   $('#pgT').textContent = t('np.creating', { n: name }); $('#pgBar').style.width = '0'; $('#pgPct').textContent = '0%';
@@ -2471,88 +2513,113 @@ $('#pCreate').addEventListener('click', async () => {
    Aba com computador, tablet e celular lado a lado (mesmo endereço do play, atualiza sozinho).
    "Inspecionar": clicar num elemento do site abre a linha do HTML/template e mostra as regras de CSS dele. */
 const SP = window.NexSitePreview;
-async function openSitePreview() {
-  if (!P) { toast(t('t.noProject'), 'info'); return; }
+/* modo atual da visualização: 'desktop' (aba no editor) ou 'phone'/'tablet' (janela flutuante); só um por vez */
+let siteUrl = null, sitePath = '/', siteInspect = false;
+async function prepareSiteUrl() {
+  if (isDjango()) return (await startDjango()).url;
   const tb = focusedTab(), rel = tb?.kind === 'file' ? tb.p : null;
+  const page = rel && /\.html?$/i.test(rel) ? rel : P.files.find((f) => f.p === 'index.html') ? 'index.html' : P.files.find((f) => /\.html?$/i.test(f.p))?.p;
+  if (!page) return null;
+  return startStaticSite(page);
+}
+const deviceLabels = () => ({ desktop: t('site.desktop'), tablet: t('site.tablet'), phone: t('site.phone'), reload: t('site.reload'), rotate: t('site.rotate'), inspect: t('site.inspect'), inspectHint: t('site.inspectHint'), openBrowser: t('site.openBrowser'), close: t('site.close'), noMatch: t('site.noMatch') });
+async function openSitePreview(kind = SET.siteDevice || 'desktop') {
+  if (!P) { toast(t('t.noProject'), 'info'); return; }
   if (SET.saveBeforeRun) await saveAll();
   let url;
-  try {
-    if (isDjango()) url = (await startDjango()).url;
-    else {
-      const page = rel && /\.html?$/i.test(rel) ? rel : P.files.find((f) => f.p === 'index.html') ? 'index.html' : P.files.find((f) => /\.html?$/i.test(f.p))?.p;
-      if (!page) { toast(t('site.notSite'), 'info'); return; }
-      url = await startStaticSite(page);
+  try { url = await prepareSiteUrl(); } catch (err) { toast(t('t.siteFail', { e: errMsg(err) }), 'err'); return; }
+  if (!url) { toast(t('site.notSite'), 'info'); return; }
+  const parsed = new URL(url);
+  siteUrl = parsed.origin + '/';
+  sitePath = parsed.pathname + parsed.search;
+  showSiteMode(kind);
+}
+function closeDesktopPreview() {
+  for (const group of groups.values()) for (const tab of [...group.tabs]) if (tab.kind === 'site') closeTab(tab.id, true, group.id);
+}
+function showSiteMode(kind) {
+  SET.siteDevice = kind; saveSettings();
+  if (kind === 'desktop') {
+    nex.device.close();
+    let target = [...groups.values()].find((g) => g.tabs.some((x) => x.kind === 'site'));
+    if (!target) {
+      const others = [...groups.values()].filter((g) => g.id !== focusedGroupId);
+      target = others[0] || createEditorSplit(focusedGroupId, 'horizontal', false, { empty: true });
     }
-  } catch (err) { toast(t('t.siteFail', { e: errMsg(err) }), 'err'); return; }
-  let target = [...groups.values()].find((g) => g.tabs.some((x) => x.kind === 'site'));
-  if (!target) {
-    const others = [...groups.values()].filter((g) => g.id !== focusedGroupId);
-    target = others[0] || createEditorSplit(focusedGroupId, 'horizontal', false, { empty: true });
+    if (!target) return;
+    let tab = target.tabs.find((x) => x.kind === 'site');
+    if (!tab) { tab = { id: 'site', kind: 'site' }; target.tabs.push(tab); }
+    tab.nonce = Date.now();
+    activate('site', false, target.id);
+  } else {
+    // celular/tablet: janela flutuante; a aba do computador fecha (um modo por vez)
+    closeDesktopPreview();
+    nex.device.open({ kind, url: siteUrl, path: sitePath, inspect: siteInspect, labels: deviceLabels() }).catch((err) => toast(errMsg(err), 'err'));
   }
-  if (!target) return;
-  let tab = target.tabs.find((x) => x.kind === 'site');
-  if (!tab) { tab = { id: 'site', kind: 'site', devices: SET.siteDevices || ['desktop', 'phone'], inspect: false }; target.tabs.push(tab); }
-  tab.url = url; tab.path = new URL(url).pathname; tab.nonce = Date.now();
-  activate('site', false, target.id);
 }
 function sitePreviewGroup() { return [...groups.values()].find((g) => activeTab(g)?.kind === 'site'); }
 function renderSitePreview(tb, group) {
   const view = group.view;
-  const base = tb.url ? new URL(tb.url).origin : '';
-  const src = base + (tb.path || '/');
-  const devices = SP.DEVICES.filter((d) => tb.devices.includes(d.id));
+  if (!siteUrl) { view.innerHTML = `<div class="panel-empty">${esc(t('site.notSite'))}</div>`; return; }
   view.innerHTML = `<div class="site-preview">
     <div class="site-bar">
       <button class="ib" data-site="reload" title="${esc(t('site.reload'))}">↻</button>
-      <input class="site-path" value="${esc(tb.path || '/')}" spellcheck="false" aria-label="${esc(t('site.path'))}">
-      <div class="site-devices">${SP.DEVICES.map((d) => `<button class="seg${tb.devices.includes(d.id) ? ' on' : ''}" data-device="${d.id}">${esc(t('site.' + d.id))}</button>`).join('')}</div>
-      <button class="btn sm${tb.inspect ? ' pri' : ''}" data-site="inspect" title="${esc(t('site.inspectHint'))}">${esc(t('site.inspect'))}</button>
+      <input class="site-path" value="${esc(sitePath)}" spellcheck="false" aria-label="${esc(t('site.path'))}">
+      <div class="site-devices">${['desktop', 'tablet', 'phone'].map((d) => `<button class="seg${d === 'desktop' ? ' on' : ''}" data-device="${d}">${esc(t('site.' + d))}</button>`).join('')}</div>
+      <button class="btn sm${siteInspect ? ' pri' : ''}" data-site="inspect" title="${esc(t('site.inspectHint'))}">${esc(t('site.inspect'))}</button>
       <button class="ib" data-site="browser" title="${esc(t('site.openBrowser'))}">↗</button>
     </div>
     <div class="site-result" hidden></div>
-    <div class="site-stage">${devices.map((d) => `<figure class="site-device" data-dev="${d.id}"><figcaption>${esc(t('site.' + d.id))} · ${d.w}×${d.h}</figcaption><div class="site-frame"><iframe src="${esc(src)}" data-dev="${d.id}" title="${esc(t('site.' + d.id))}"></iframe></div></figure>`).join('') || `<div class="panel-empty">${esc(t('site.pickDevice'))}</div>`}</div>
+    <div class="site-full"><iframe src="${esc(new URL(sitePath, siteUrl).href)}" title="${esc(t('site.desktop'))}"></iframe></div>
   </div>`;
-  const stage = view.querySelector('.site-stage');
-  const fit = () => {
-    const box = stage.getBoundingClientRect();
-    for (const d of SP.layout(devices, box.width, box.height - 8)) {
-      const fig = stage.querySelector(`.site-device[data-dev="${d.id}"]`); if (!fig) continue;
-      fig.style.width = d.boxW + 'px';
-      const frame = fig.querySelector('.site-frame'); frame.style.width = d.boxW + 'px'; frame.style.height = d.boxH + 'px';
-      const iframe = fig.querySelector('iframe'); iframe.style.width = d.w + 'px'; iframe.style.height = d.h + 'px'; iframe.style.transform = `scale(${d.scale})`;
-    }
-  };
-  group.siteResize?.disconnect();
-  group.siteResize = new ResizeObserver(fit); group.siteResize.observe(stage); fit();
   view.querySelector('.site-bar').onclick = (event) => {
     const dev = event.target.closest('[data-device]');
-    if (dev) {
-      const id = dev.dataset.device;
-      tb.devices = tb.devices.includes(id) ? tb.devices.filter((x) => x !== id) : SP.DEVICES.map((d) => d.id).filter((x) => x === id || tb.devices.includes(x));
-      SET.siteDevices = tb.devices; saveSettings(); renderSitePreview(tb, group); return;
-    }
+    if (dev) { if (dev.dataset.device !== 'desktop') showSiteMode(dev.dataset.device); return; }
     const action = event.target.closest('[data-site]')?.dataset.site;
-    if (action === 'reload') view.querySelectorAll('iframe').forEach((f) => { f.src = base + (tb.path || '/'); });
-    else if (action === 'browser') nex.openUrl(base + (tb.path || '/'), SET.browser).catch((err) => toast(errMsg(err), 'err'));
-    else if (action === 'inspect') { tb.inspect = !tb.inspect; event.target.closest('button').classList.toggle('pri', tb.inspect); postInspect(view, tb.inspect); if (tb.inspect) toast(t('site.inspectHint'), 'info'); }
+    const frame = view.querySelector('iframe');
+    if (action === 'reload') frame.src = new URL(sitePath, siteUrl).href;
+    else if (action === 'browser') nex.openUrl(new URL(sitePath, siteUrl).href, SET.browser).catch((err) => toast(errMsg(err), 'err'));
+    else if (action === 'inspect') { setSiteInspect(!siteInspect); if (siteInspect) toast(t('site.inspectHint'), 'info'); }
   };
   view.querySelector('.site-path').onkeydown = (event) => {
     if (event.key !== 'Enter') return;
     let path = event.target.value.trim() || '/'; if (!path.startsWith('/')) path = '/' + path;
-    tb.path = path; view.querySelectorAll('iframe').forEach((f) => { f.src = base + path; });
+    sitePath = path; view.querySelector('iframe').src = new URL(path, siteUrl).href;
   };
+}
+function setSiteInspect(on) {
+  siteInspect = on;
+  const group = sitePreviewGroup();
+  if (group) { group.view.querySelector('[data-site="inspect"]')?.classList.toggle('pri', on); postInspect(group.view, on); }
+  nex.device.command({ type: 'inspect', on });
 }
 function postInspect(view, on) { view.querySelectorAll('iframe').forEach((f) => { try { f.contentWindow.postMessage({ nexInspect: on }, '*'); } catch {} }); }
 window.addEventListener('message', async (event) => {
   if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(event.origin) || !event.data) return;
   const group = sitePreviewGroup(); if (!group) return;
-  const tb = activeTab(group), frame = [...group.view.querySelectorAll('iframe')].find((f) => f.contentWindow === event.source);
-  if (!frame) return;
+  const frame = group.view.querySelector('iframe');
+  if (!frame || frame.contentWindow !== event.source) return;
   if (event.data.nexReady) {
-    tb.path = event.data.nexReady; const input = group.view.querySelector('.site-path'); if (input && document.activeElement !== input) input.value = tb.path;
-    if (tb.inspect) event.source.postMessage({ nexInspect: true }, '*');
+    sitePath = event.data.nexReady; const input = group.view.querySelector('.site-path'); if (input && document.activeElement !== input) input.value = sitePath;
+    if (siteInspect) event.source.postMessage({ nexInspect: true }, '*');
   } else if (event.data.nexPick) await showPickedElement(event.data.nexPick, group);
 });
+/* eventos da janela do celular/tablet */
+nex.device.onEvent(async (ev) => {
+  if (ev.type === 'switch') { sitePath = ev.path || sitePath; showSiteMode(ev.kind); }
+  else if (ev.type === 'path') sitePath = ev.path;
+  else if (ev.type === 'inspect') siteInspect = !!ev.on;
+  else if (ev.type === 'inspectOff') setSiteInspect(false);
+  else if (ev.type === 'pick') await showPickedElement(ev.pick, null);
+  else if (ev.type === 'openCode') openPath(ev.rel, true, ev.line).then(() => highlightLine(currentEditor(), ev.line)).catch((err) => toast(errMsg(err), 'err'));
+  else if (ev.type === 'browser') nex.openUrl(new URL(ev.path || '/', siteUrl).href, SET.browser).catch(() => {});
+});
+function highlightLine(ed, line) {
+  if (!ed?.getModel()) return;
+  ed.setPosition({ lineNumber: line, column: 1 }); ed.revealLineInCenter(line);
+  const deco = ed.createDecorationsCollection([{ range: new monaco.Range(line, 1, line, 1), options: { isWholeLine: true, className: 'site-pick-line' } }]);
+  setTimeout(() => deco.clear(), 1800);
+}
 async function siteSources() {
   const wanted = P.files.filter((f) => !f.dir && (SP.TEMPLATE_EXT.test(f.p) || SP.STYLE_EXT.test(f.p)) && !/(^|\/)(node_modules|\.venv|venv|dist|build|staticfiles)\//.test(f.p)).slice(0, 400);
   return Promise.all(wanted.map(async (f) => {
@@ -2564,19 +2631,23 @@ async function siteSources() {
 async function showPickedElement(pick, group) {
   const files = await siteSources();
   const markup = SP.findMarkup(pick, files), styles = SP.findStyles(pick, files);
+  if (!group) {
+    // janela do celular/tablet: o resultado aparece em cima do aparelho e o HTML abre no editor
+    nex.device.command({ type: 'result', describe: SP.describe(pick), markup, styles });
+    if (markup) { await openPath(markup.p, true, markup.line); highlightLine(currentEditor(), markup.line); }
+    return;
+  }
   const bar = group.view.querySelector('.site-result'); if (!bar) return;
   bar.hidden = false;
-  bar.innerHTML = `<code>${esc(SP.describe(pick))}</code>${markup ? `<button class="btn sm pri" data-open="${esc(markup.p)}" data-line="${markup.line}">${esc(markup.p)}:${markup.line}</button>` : `<span class="mute">${esc(t('site.noMatch'))}</span>`}${styles.length ? `<span class="mute">${esc(t('site.css'))}</span>${styles.map((s) => `<button class="btn sm" data-open="${esc(s.p)}" data-line="${s.line}" title="${esc(s.text)}">${esc(s.selector)} · ${esc(baseName(s.p))}:${s.line}</button>`).join('')}` : ''}`;
-  bar.onclick = (event) => { const b = event.target.closest('[data-open]'); if (b) openCodeBesidePreview(b.dataset.open, +b.dataset.line, group); };
+  bar.innerHTML = `<code>${esc(SP.describe(pick))}</code>${markup ? `<button class="btn sm pri" data-open="${esc(markup.p)}" data-line="${markup.line}">${esc(markup.p)}:${markup.line}</button>` : `<span class="mute">${esc(t('site.noMatch'))}</span>`}${styles.length ? `<span class="mute">${esc(t('site.css'))}</span>${styles.map((s) => `<button class="btn sm" data-open="${esc(s.p)}" data-line="${s.line}" title="${esc(s.text)}">${esc(s.selector)} · ${esc(baseName(s.p))}:${s.line}</button>`).join('')}` : ''}<button class="ib" data-close-result title="${esc(t('site.close'))}">✕</button>`;
+  bar.onclick = (event) => { if (event.target.closest('[data-close-result]')) { bar.hidden = true; return; } const b = event.target.closest('[data-open]'); if (b) openCodeBesidePreview(b.dataset.open, +b.dataset.line, group); };
   if (markup) openCodeBesidePreview(markup.p, markup.line, group);
 }
 async function openCodeBesidePreview(rel, line, previewGroup) {
   let target = [...groups.values()].find((g) => g.id !== previewGroup.id);
   if (!target) target = createEditorSplit(previewGroup.id, 'horizontal', true, { empty: true });
   await openPath(rel, true, line, true, target.id);
-  const ed = target.editor; ed.setPosition({ lineNumber: line, column: 1 }); ed.revealLineInCenter(line); ed.focus();
-  const deco = ed.createDecorationsCollection([{ range: new monaco.Range(line, 1, line, 1), options: { isWholeLine: true, className: 'site-pick-line' } }]);
-  setTimeout(() => deco.clear(), 1800);
+  highlightLine(target.editor, line); target.editor.focus();
 }
 
 /* ================= Painel do Django =================
@@ -2772,21 +2843,23 @@ async function showCommitDetail(tb, group) {
 /* comparação lado a lado. left/right: hash, 'HEAD', 'INDEX', 'WORKTREE' ou null (arquivo não existia) */
 function openDiff(spec) {
   const group = activeGroup();
-  const id = `diff:${spec.left}:${spec.right}:${spec.path}`;
+  const id = spec.left === 'TEXT' ? `diff:ai:${spec.path}` : `diff:${spec.left}:${spec.right}:${spec.path}`;
   const label = spec.right === 'WORKTREE' ? t('git.workingTree') : spec.right === 'INDEX' ? t('git.staged') : spec.commit || String(spec.right).slice(0, 7);
-  if (!group.tabs.some((x) => x.id === id)) group.tabs.push({ id, kind: 'diff', ...spec, label });
+  const existing = group.tabs.find((x) => x.id === id);
+  if (existing) Object.assign(existing, spec, { label }); else group.tabs.push({ id, kind: 'diff', ...spec, label });
   activate(id, false, group.id);
 }
-async function diffSide(ref, rel, missing) {
+async function diffSide(ref, rel, missing, text) {
+  if (ref === 'TEXT') return text ?? '';
   if (!ref || missing) return '';
   if (ref === 'WORKTREE') { const doc = docs.get(rel); if (doc) return doc.model.getValue(); try { return await nex.read(P.root, rel); } catch { return ''; } }
   return (await nex.scm.fileAt(P.root, ref, rel)).text;
 }
 async function renderDiff(tb, group) {
   const view = group.view;
-  view.innerHTML = `<div class="gdiff"><div class="gl-bar"><strong>${esc(tb.path)}</strong><span class="dbv-info">${esc(t('git.diffSides', { a: tb.left === 'INDEX' ? t('git.staged') : tb.left ? (tb.left === 'HEAD' ? 'HEAD' : String(tb.left).replace(/\^$/, '').slice(0, 7) + '^') : t('git.none'), b: tb.label }))}</span><label class="gdiff-inline"><input type="checkbox" ${tb.inline ? 'checked' : ''}> ${esc(t('git.inline'))}</label>${tb.right === 'WORKTREE' ? `<button class="btn sm" data-gd="edit">${esc(t('git.editFile'))}</button>` : ''}</div><div class="gdiff-host"></div></div>`;
+  view.innerHTML = `<div class="gdiff"><div class="gl-bar"><strong>${esc(tb.path)}</strong><span class="dbv-info">${esc(t('git.diffSides', { a: tb.left === 'TEXT' ? t('ai.currentVersion') : tb.left === 'INDEX' ? t('git.staged') : tb.left ? (tb.left === 'HEAD' ? 'HEAD' : String(tb.left).replace(/\^$/, '').slice(0, 7) + '^') : t('git.none'), b: tb.label }))}</span><label class="gdiff-inline"><input type="checkbox" ${tb.inline ? 'checked' : ''}> ${esc(t('git.inline'))}</label>${tb.right === 'WORKTREE' ? `<button class="btn sm" data-gd="edit">${esc(t('git.editFile'))}</button>` : ''}</div><div class="gdiff-host"></div></div>`;
   let left, right;
-  try { [left, right] = await Promise.all([diffSide(tb.left, tb.path, tb.added), diffSide(tb.right, tb.path, tb.deleted)]); }
+  try { [left, right] = await Promise.all([diffSide(tb.left, tb.path, tb.added, tb.leftText), diffSide(tb.right, tb.path, tb.deleted, tb.rightText)]); }
   catch (err) { view.querySelector('.gdiff-host').innerHTML = `<div class="dj-error">${esc(errMsg(err))}</div>`; return; }
   if (activeTab(group) !== tb) return;
   if (group.diffEditor) { group.diffEditor.dispose(); group.diffModels?.forEach((m) => m.dispose()); }
@@ -2866,6 +2939,105 @@ async function importSettings() {
   setTimeout(() => location.reload(), 600);
 }
 
+/* ================= Mudanças fora do NEXCODE =================
+   Explorador sempre atualizado; arquivo apagado por fora fecha a aba (ou fica marcado "(excluído)" se tinha
+   alterações não salvas); arquivo alterado por fora recarrega se não tinha alterações; pasta do projeto
+   excluída ou movida fecha o projeto e sai dos recentes. */
+const refreshFilesSoon = debounce(() => { if (P && !P.gone) refreshFiles().catch(() => {}); }, 250);
+const pathSep = () => (WIN ? '\\' : '/');
+nex.onProjectChanged(async ({ root, paths }) => {
+  if (!P || P.root !== root || P.gone) return;
+  refreshFilesSoon();
+  const touched = new Set(paths);
+  for (const [rel, d] of [...docs]) {
+    const hit = touched.has(rel) || paths.some((p) => rel.startsWith(p + '/'));
+    if (!hit) continue;
+    const exists = (await nex.isDir(P.root + pathSep() + rel.split('/').join(pathSep()))) === false;
+    if (!exists) {
+      if (d.dirty) { if (!d.deleted) { d.deleted = true; renderTabs(); } }
+      else closeTabsUnder(rel);
+      continue;
+    }
+    if (d.deleted) { d.deleted = false; renderTabs(); }
+    if (d.dirty) continue;
+    let text; try { text = await nex.read(P.root, rel); } catch { continue; }
+    if (text === d.model.getValue() || d.dirty) continue;
+    // recarrega mantendo o desfazer (Ctrl+Z) e a posição do cursor
+    d.model.pushEditOperations([], [{ range: d.model.getFullModelRange(), text }], () => null);
+    d.saved = d.model.getAlternativeVersionId(); d.dirty = false; renderTabs();
+  }
+});
+nex.onProjectGone(async (root) => {
+  if (!P || P.root !== root) return;
+  const name = P.name;
+  recent = recent.filter((x) => x !== root);
+  delete pstate[root];
+  store.lastProject = null;
+  nex.store.set({ recent, lastProject: null, projects: pstate });
+  const dirty = [...docs.values()].filter((d) => d.dirty);
+  if (dirty.length && !(await ask(t('proj.goneT', { n: name }), t('proj.goneDirty', { n: dirty.length }), t('proj.close')))) {
+    // mantém aberto para copiar o texto; nada mais é gravado nessa pasta
+    P.gone = true; for (const d of docs.values()) d.deleted = true; renderTabs();
+    return;
+  }
+  for (const d of docs.values()) { d.dirty = false; clearTimeout(d.timer); }
+  nex.unwatchProject();
+  await closeProjectQuiet(); P = null; document.title = 'NEXCODE';
+  hidePanelSilent(); renderTree(); renderStatus(); activate(firstGroup.activeId, false, firstGroup.id); buildMenus(); if (sideView === 'scm') refreshScm();
+  if (!allTabs().length) openSpecial('welcome');
+  toast(t('proj.gone', { n: name }), 'info', 7000);
+});
+
+/* ================= NEX IA ================= */
+function askAi(prompt, options) {
+  showSide('ai');
+  if (!NexAI.hasKey()) { NexAI.render(); return; }
+  if (NexAI.isBusy()) { toast(t('ai.busy'), 'info'); return; }
+  NexAI.send(prompt, options);
+}
+function aiEditorContext() {
+  const tb = focusedTab(); if (!tb || tb.kind !== 'file' || !P) return null;
+  const ed = currentEditor(), model = ed.getModel(); if (!model) return null;
+  const sel = ed.getSelection(), pos = ed.getPosition();
+  const selection = sel && !sel.isEmpty() ? model.getValueInRange(sel) : '';
+  return { file: tb.p, line: pos?.lineNumber || 1, selection: selection.slice(0, 40000), selStart: sel?.startLineNumber, selEnd: sel?.endLineNumber, text: model.getValueLength() < 60000 ? model.getValue() : null };
+}
+NexAI.init({
+  nex, t, toast, errMsg,
+  container: () => $('#aiView'),
+  settings: () => SET,
+  setSetting: (k, v) => { SET[k] = v; saveSettings(); },
+  platform: () => (WIN ? 'Windows' : info.platform || 'Linux'),
+  project: () => (P && !P.gone ? { root: P.root, name: P.name, files: P.files, config: P.config, isDjango: isDjango() } : null),
+  editorContext: aiEditorContext,
+  cleanPath: (p) => { const rel = String(p || '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, ''); return !rel || rel.split('/').includes('..') ? null : rel; },
+  fileExists: (rel) => P.files.some((f) => f.p === rel && !f.dir),
+  readText: async (rel) => { const d = docs.get(rel); return d ? d.model.getValue() : nex.read(P.root, rel); },
+  writeText: async (rel, text, exists) => {
+    const d = docs.get(rel);
+    if (d) { d.model.pushEditOperations([], [{ range: d.model.getFullModelRange(), text }], () => null); await save(rel); }
+    else { await nex.write(P.root, rel, text); if (!exists) await refreshFiles(); }
+    await openPath(rel, true);
+  },
+  search: (q) => nex.searchText(P.root, q),
+  problems: () => [
+    ...terminalProblems.map((x) => `[terminal] ${x.err.type}: ${x.err.message}${x.rel ? ` (${x.rel}${x.err.line ? ':' + x.err.line : ''})` : ''}`),
+    ...monaco.editor.getModelMarkers({}).filter((m) => m.severity >= monaco.MarkerSeverity.Warning).slice(0, 60).map((m) => `[editor] ${relOfModel(m.resource)}:${m.startLineNumber}: ${m.message}`)
+  ],
+  openFile: (rel, line) => openPath(rel, true, line).catch((err) => toast(errMsg(err), 'err')),
+  showDiff: (rel, before, after) => openDiff({ path: rel, left: 'TEXT', right: 'TEXT', leftText: before, rightText: after, commit: t('ai.proposal') }),
+  openUrl: (url) => nex.openUrl(url, SET.browser).catch(() => {}),
+  copy: (text) => nex.clipboard.writeText(text),
+  insert: (text) => { const ed = currentEditor(); if (!ed?.getModel() || focusedTab()?.kind !== 'file') { toast(t('ai.noEditor'), 'info'); return; } ed.executeEdits('nexia', [{ range: ed.getSelection(), text, forceMoveMarkers: true }]); ed.focus(); },
+  log: (text) => logOutput('nexia', text)
+});
+function relOfModel(uri) { for (const [rel, d] of docs) if (d.model.uri.toString() === uri.toString()) return rel; return uri.path.split('/').pop(); }
+$('#aiView').addEventListener('click', (e) => NexAI.onClick(e));
+$('#aiView').addEventListener('change', (e) => NexAI.onChange(e));
+$('#aiView').addEventListener('keydown', (e) => NexAI.onKey(e));
+$('#stAi').style.cursor = 'pointer';
+$('#stAi').addEventListener('click', () => showSide('ai'));
+
 /* ================= Atualização automática ================= */
 let updateManual = false, updateAsked = false;
 async function checkUpdates(manual) {
@@ -2911,7 +3083,13 @@ async function openFromSystem(target) {
 }
 nex.onOpenPath((target) => openFromSystem(target).catch((err) => toast(errMsg(err), 'err')));
 if (info.openPath) opened = await openFromSystem(info.openPath);
-if (!opened && SET.reopenLast && store.lastProject && (await nex.exists(store.lastProject))) opened = await openProject(store.lastProject);
+// primeira vez que a versão instalada (.exe) abre: começa limpa, na tela de boas-vindas, sem reabrir projetos de testes antigos
+const firstInstalledRun = info.packaged && !store.installedRun;
+if (firstInstalledRun) nex.store.set({ installedRun: true });
+if (store.lastProject && !(await nex.exists(store.lastProject))) {
+  recent = recent.filter((x) => x !== store.lastProject); nex.store.set({ recent, lastProject: null }); store.lastProject = null;
+}
+if (!opened && !firstInstalledRun && SET.reopenLast && store.lastProject) opened = await openProject(store.lastProject);
 // versão nova (atualização instalada): abre a aba de boas-vindas com as novidades, mesmo com um projeto aberto
 // e mesmo se "mostrar ao abrir" estiver desligado. Depois disso só volta a abrir na próxima versão.
 performance.mark('nex:project');
@@ -2919,5 +3097,5 @@ const newVersion = store.seenVersion !== VERSION;
 if (newVersion) { openSpecial('welcome'); nex.store.set({ seenVersion: VERSION }); }
 else if (SET.showWelcome && !opened) openSpecial('welcome');
 else if (!allTabs().length) activate(null);
-window.__nex = { openPath, openProject, run, tabs: () => allTabs(), groups: () => [...groups.values()], layout: () => editorLayout.serialize(editorLayoutTree), activeId: () => activeGroup().activeId, previewId: () => activeGroup().previewId, ed: currentEditor(), terms, openPal, openSpecial, newTerminal, sel: () => sel, setSetting, P: () => P };
+window.__nex = { openPath, openProject, run, tabs: () => allTabs(), groups: () => [...groups.values()], layout: () => editorLayout.serialize(editorLayoutTree), activeId: () => activeGroup().activeId, previewId: () => activeGroup().previewId, ed: currentEditor(), terms, openPal, openSpecial, newTerminal, sel: () => sel, setSetting, P: () => P, showSide, openSitePreview };
 })().catch((err) => { document.body.innerHTML = `<pre style="color:#EF4444;padding:20px;white-space:pre-wrap">NEXCODE:\n${String((err && err.stack) || err)}</pre>`; });

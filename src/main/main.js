@@ -9,6 +9,8 @@ const { pathToFileURL } = require('url');
 const terminals = require('./terminals');
 const server = require('./server');
 const django = require('./django');
+const ai = require('./ai');
+const device = require('./device');
 const ports = require('./ports');
 const debuggerManager = require('./debugger');
 
@@ -58,6 +60,13 @@ function inside(root, rel) {
   return full;
 }
 
+/* Caminho dentro do projeto aberto. Se a pasta do projeto sumiu (excluída ou movida pelo Explorador),
+   nada é gravado: antes, salvar um arquivo recriava a pasta inteira do projeto. */
+function projectPath(root, rel) {
+  if (typeof root !== 'string' || !root || !fs.existsSync(root)) throw new Error('NEXCODE_PROJECT_GONE');
+  return inside(root, rel);
+}
+
 async function listFiles(root) {
   const out = [];
   async function walk(dir, rel, depth) {
@@ -102,6 +111,7 @@ app.whenReady().then(() => {
     }
     return net.fetch(pathToFileURL(file).toString());
   });
+  ai.init(app.getPath('userData'));
   createWindow();
   setupUpdates();
 });
@@ -143,7 +153,7 @@ const send = (...args) => { if (win && !win.isDestroyed()) win.webContents.send(
 /* ---------- App ---------- */
 ipcMain.handle('app:info', () => ({
   version: app.getVersion(), platform: process.platform, home: os.homedir(),
-  ptyMode: terminals.mode(), openPath: initialOpenPath, openPathIsDir: initialOpenPath ? fs.statSync(initialOpenPath).isDirectory() : false, defaultBase: fs.existsSync('E:\\Projetos') ? 'E:\\Projetos' : path.join(os.homedir(), 'Projetos')
+  ptyMode: terminals.mode(), packaged: app.isPackaged, openPath: initialOpenPath, openPathIsDir: initialOpenPath ? fs.statSync(initialOpenPath).isDirectory() : false, defaultBase: fs.existsSync('E:\\Projetos') ? 'E:\\Projetos' : path.join(os.homedir(), 'Projetos')
 }));
 ipcMain.handle('store:get', () => readStore());
 ipcMain.handle('fs:isDir', (_e, p) => { try { return fs.statSync(p).isDirectory(); } catch { return null; } });
@@ -206,8 +216,46 @@ ipcMain.handle('project:read', async (_e, root) => {
   return { root, name: path.basename(root), files: await listFiles(root), config, venv: fs.existsSync(path.join(root, '.venv')) };
 });
 
+/* ---------- Vigia do projeto aberto ----------
+   Avisa a janela quando arquivos mudam fora do NEXCODE (Explorador, git, outro programa) e quando
+   a própria pasta do projeto é excluída ou movida. */
+const WATCH_IGNORE = /(^|[\\/])(\.git|node_modules|\.venv|venv|__pycache__|\.mypy_cache|\.pytest_cache|dist|build|\.next)([\\/]|$)/;
+let projectWatch = null;
+function stopProjectWatch() {
+  if (!projectWatch) return;
+  try { projectWatch.watcher?.close(); } catch {}
+  clearInterval(projectWatch.poll); clearTimeout(projectWatch.timer);
+  projectWatch = null;
+}
+function startProjectWatch(root) {
+  stopProjectWatch();
+  if (!root || !fs.existsSync(root)) return false;
+  const state = { root, changed: new Set(), timer: null, poll: null, watcher: null };
+  const flush = () => {
+    state.timer = null;
+    if (projectWatch !== state) return;
+    if (!fs.existsSync(root)) { stopProjectWatch(); send('project:gone', root); return; }
+    const paths = [...state.changed]; state.changed.clear();
+    if (paths.length) send('project:changed', { root, paths });
+  };
+  try {
+    state.watcher = fs.watch(root, { recursive: true }, (_event, name) => {
+      const rel = String(name || '').split(path.sep).join('/');
+      if (rel && WATCH_IGNORE.test(rel)) return;
+      if (rel) state.changed.add(rel);
+      clearTimeout(state.timer); state.timer = setTimeout(flush, 300);
+    });
+    state.watcher.on('error', () => { clearTimeout(state.timer); state.timer = setTimeout(flush, 50); });
+  } catch {}
+  // o Windows nem sempre avisa quando a própria pasta vigiada vai para a lixeira: confere a cada 2 s
+  state.poll = setInterval(() => { if (!fs.existsSync(root)) flush(); }, 2000);
+  projectWatch = state;
+  return true;
+}
+ipcMain.handle('project:watch', (_e, root) => startProjectWatch(typeof root === 'string' ? root : null));
+ipcMain.handle('project:unwatch', () => { stopProjectWatch(); return true; });
 ipcMain.handle('fs:read', async (_e, root, rel) => {
-  const full = inside(root, rel);
+  const full = projectPath(root, rel);
   const st = await fsp.stat(full);
   if (st.size > 5 * 1024 * 1024) throw new Error('Arquivo grande demais para abrir no editor (mais de 5 MB).');
   const buf = await fsp.readFile(full);
@@ -215,13 +263,13 @@ ipcMain.handle('fs:read', async (_e, root, rel) => {
   return buf.toString('utf8');
 });
 ipcMain.handle('fs:write', async (_e, root, rel, content) => {
-  const full = inside(root, rel);
+  const full = projectPath(root, rel);
   await fsp.mkdir(path.dirname(full), { recursive: true });
   await fsp.writeFile(full, content, 'utf8');
   if (/\.(html?|css|js)$/i.test(rel)) server.reload();
   return true;
 });
-ipcMain.handle('fs:mkdir', async (_e, root, rel) => { await fsp.mkdir(inside(root, rel), { recursive: true }); return true; });
+ipcMain.handle('fs:mkdir', async (_e, root, rel) => { await fsp.mkdir(projectPath(root, rel), { recursive: true }); return true; });
 ipcMain.handle('fs:exists', (_e, p) => fs.existsSync(p));
 ipcMain.handle('fs:reveal', (_e, p) => shell.openPath(p));
 
@@ -241,14 +289,14 @@ async function moveAny(src, dest) {
 }
 const relOf = (root, full) => path.relative(root, full).split(path.sep).join('/');
 ipcMain.handle('fs:copy', async (_e, root, srcRel, destDirRel) => {
-  const src = inside(root, srcRel), dir = inside(root, destDirRel || '.');
+  const src = projectPath(root, srcRel), dir = projectPath(root, destDirRel || '.');
   if (dir === src || dir.startsWith(src + path.sep)) throw new Error('Não dá pra copiar uma pasta para dentro dela mesma.');
   const dest = await uniqueDest(path.join(dir, path.basename(src)));
   await fsp.cp(src, dest, { recursive: true, errorOnExist: true });
   return relOf(root, dest);
 });
 ipcMain.handle('fs:move', async (_e, root, srcRel, destDirRel) => {
-  const src = inside(root, srcRel), dir = inside(root, destDirRel || '.');
+  const src = projectPath(root, srcRel), dir = projectPath(root, destDirRel || '.');
   if (dir === src || dir.startsWith(src + path.sep)) throw new Error('Não dá pra mover uma pasta para dentro dela mesma.');
   if (path.dirname(src) === dir) return srcRel;
   const dest = path.join(dir, path.basename(src));
@@ -258,29 +306,29 @@ ipcMain.handle('fs:move', async (_e, root, srcRel, destDirRel) => {
 });
 ipcMain.handle('fs:rename', async (_e, root, rel, newName) => {
   if (!newName || /[\\/:*?"<>|]/.test(newName)) throw new Error('Nome inválido.');
-  const src = inside(root, rel), dest = path.join(path.dirname(src), newName);
+  const src = projectPath(root, rel), dest = path.join(path.dirname(src), newName);
   if (dest.toLowerCase() !== src.toLowerCase() && fs.existsSync(dest)) throw new Error(`Já existe "${newName}" nessa pasta.`);
   await moveAny(src, dest);
   return relOf(root, dest);
 });
-ipcMain.handle('fs:trash', async (_e, root, rel) => { await shell.trashItem(inside(root, rel)); return true; });
+ipcMain.handle('fs:trash', async (_e, root, rel) => { await shell.trashItem(projectPath(root, rel)); return true; });
 ipcMain.handle('fs:import', async (_e, root, absPaths, destDirRel) => {
-  const dir = inside(root, destDirRel || '.'); const out = [];
+  const dir = projectPath(root, destDirRel || '.'); const out = [];
   for (const p of absPaths) { if (!fs.existsSync(p)) continue; const dest = await uniqueDest(path.join(dir, path.basename(p))); await fsp.cp(p, dest, { recursive: true }); out.push(relOf(root, dest)); }
   return out;
 });
 ipcMain.handle('fs:dataUrl', async (_e, root, rel) => {
-  const full = inside(root, rel);
+  const full = projectPath(root, rel);
   if ((await fsp.stat(full)).size > 25 * 1024 * 1024) throw new Error('Imagem grande demais para mostrar (mais de 25 MB).');
   const mime = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.bmp': 'image/bmp', '.avif': 'image/avif' }[path.extname(full).toLowerCase()] || 'application/octet-stream';
   return `data:${mime};base64,${(await fsp.readFile(full)).toString('base64')}`;
 });
 ipcMain.handle('fs:listDir', async (_e, root, rel) => {
-  const dir = inside(root, rel); const pre = rel ? rel.replace(/\/$/, '') + '/' : '';
+  const dir = projectPath(root, rel); const pre = rel ? rel.replace(/\/$/, '') + '/' : '';
   return (await fsp.readdir(dir, { withFileTypes: true })).slice(0, 3000).map((e) => ({ p: pre + e.name, dir: e.isDirectory(), skip: e.isDirectory() }));
 });
-ipcMain.handle('fs:showInFolder', (_e, root, rel) => { shell.showItemInFolder(inside(root, rel || '.')); return true; });
-ipcMain.handle('fs:openDefault', (_e, root, rel) => shell.openPath(inside(root, rel)));
+ipcMain.handle('fs:showInFolder', (_e, root, rel) => { shell.showItemInFolder(projectPath(root, rel || '.')); return true; });
+ipcMain.handle('fs:openDefault', (_e, root, rel) => shell.openPath(projectPath(root, rel)));
 
 /* ---------- Janela: zoom, tela cheia, editar, sair ---------- */
 ipcMain.handle('win:zoom', (_e, d) => { const wc = win.webContents; wc.setZoomLevel(d === 0 ? 0 : wc.getZoomLevel() + d); return wc.getZoomLevel(); });
@@ -492,6 +540,39 @@ ipcMain.handle('shell:openWeb', (_e, url) => { if (!/^https:\/\//.test(url)) thr
 
 /* ---------- Servidor local (sites) e navegador ---------- */
 ipcMain.handle('server:start', (_e, root, port) => server.start(root, port || 5500));
+/* ---------- Visualizar site: janela do celular/tablet ---------- */
+ipcMain.handle('device:open', (_e, opts) => {
+  if (!win || win.isDestroyed()) return false;
+  if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+\/?/.test(String(opts?.url || ''))) throw new Error('Endereço inválido.');
+  return device.open(win, opts, (ev) => send('device:event', ev));
+});
+ipcMain.handle('device:close', () => device.close());
+ipcMain.handle('device:command', (_e, cmd) => device.command(cmd));
+ipcMain.on('device:event', (e, ev) => {
+  if (!device.isOpen() || !ev || typeof ev !== 'object') return;
+  device.fromDevice(ev);
+  if (ev.type === 'close') device.close();
+  send('device:event', ev);
+});
+
+/* ---------- NEX IA ---------- */
+ipcMain.handle('ai:status', () => ai.status());
+ipcMain.handle('ai:setKey', (_e, key) => ai.setKey(key));
+ipcMain.handle('ai:clearKey', () => ai.clearKey());
+ipcMain.handle('ai:stream', async (_e, id, body) => {
+  // o fim vai pelo mesmo canal dos eventos: assim a janela sempre recebe todos os eventos antes do "terminou"
+  const key = String(id);
+  try { const finished = await ai.stream(key, body, (event) => send('ai:event', { id: key, event })); send('ai:event', { id: key, done: true, finished }); }
+  catch (err) { send('ai:event', { id: key, done: true, error: String(err?.message || err) }); }
+  return true;
+});
+ipcMain.handle('ai:abort', (_e, id) => ai.abort(String(id)));
+ipcMain.handle('ai:run', (_e, root, command) => {
+  if (typeof root !== 'string' || !fs.existsSync(root)) throw new Error('NEXCODE_PROJECT_GONE');
+  if (typeof command !== 'string' || !command.trim() || command.length > 2000) throw new Error('Comando inválido.');
+  return ai.runCommand(path.resolve(root), command);
+});
+
 /* ---------- Painel do Django ---------- */
 const djangoRoot = (root) => { if (typeof root !== 'string' || !fs.existsSync(path.join(root, 'manage.py'))) throw new Error('NEXCODE_DJANGO_NOT_PROJECT'); return path.resolve(root); };
 ipcMain.handle('django:status', (_e, root) => django.status(djangoRoot(root)));
