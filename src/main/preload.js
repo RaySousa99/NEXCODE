@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld('nex', {
   exists: (p) => ipcRenderer.invoke('fs:exists', p),
   reveal: (p) => ipcRenderer.invoke('fs:reveal', p),
   searchText: (root, q) => ipcRenderer.invoke('search:text', root, q),
+  searchFind: (root, opts) => ipcRenderer.invoke('search:find', root, opts),
   checkRuntime: (cmd, pattern) => ipcRenderer.invoke('runtime:check', cmd, pattern),
   exec: (cmd, cwd, timeout) => ipcRenderer.invoke('runtime:exec', cmd, cwd, timeout),
   term: {
@@ -57,6 +58,16 @@ contextBridge.exposeInMainWorld('nex', {
   startProxy: (root, target, port) => ipcRenderer.invoke('server:proxy', root, target, port),
   stopServer: (kind) => ipcRenderer.invoke('server:stop', kind),
   isDir: (p) => ipcRenderer.invoke('fs:isDir', p),
+  history: {
+    add: (root, rel, text, reason) => ipcRenderer.invoke('history:add', root, rel, text, reason),
+    list: (root, rel) => ipcRenderer.invoke('history:list', root, rel),
+    read: (root, rel, id) => ipcRenderer.invoke('history:read', root, rel, id)
+  },
+  writeBytes: (root, rel, b64) => ipcRenderer.invoke('fs:writeBytes', root, rel, b64),
+  fileSize: (root, rel) => ipcRenderer.invoke('fs:size', root, rel),
+  pyIntel: (root, req) => ipcRenderer.invoke('py:intel', root, req),
+  onPyStatus: (fn) => ipcRenderer.on('py:status', (_e, st) => fn(st)),
+  readExternal: (file) => ipcRenderer.invoke('fs:readExternal', file),
   device: {
     open: (opts) => ipcRenderer.invoke('device:open', opts),
     close: () => ipcRenderer.invoke('device:close'),

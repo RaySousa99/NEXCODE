@@ -1,6 +1,14 @@
 # Histórico de versões
 
 ## Próxima versão (ainda não publicada)
+- Entender o código de verdade: ir para definição (F12), espiar definição (Alt+F12), ver onde é usado (Shift+F12) e renomear em todo o projeto (F2) em JavaScript/TypeScript (todos os arquivos do projeto entram na análise) e em Python (com o Jedi, instalado sozinho na primeira vez, usando o .venv do projeto). Autocompletar do Python entende o código (métodos de classes, funções de outros arquivos, bibliotecas instaladas).
+- Pesquisar e substituir em todos os arquivos: maiúsculas/minúsculas, palavra inteira, expressão regular e filtro de arquivos; prévia de cada troca (antes riscado, depois em verde), escolher quais ocorrências trocar, ver o arquivo lado a lado antes de aplicar e substituir por arquivo.
+- Vários cursores: Ctrl+D seleciona a próxima ocorrência para editar todas juntas (corrigido: antes só a primeira mudava), Ctrl+K Ctrl+D pula uma, Ctrl+Shift+L seleciona todas, Ctrl+U desfaz o último cursor, Ctrl+Alt+↑/↓ e Alt+clique adicionam cursores.
+- Linha do tempo do arquivo (no Explorador ou botão direito no editor): versões salvas automaticamente ao abrir, ao salvar, antes de substituir, antes da NEX IA alterar e antes de restaurar, mesmo sem Git. Clique para comparar com o atual e ↺ para restaurar.
+- Otimizar imagens: botão direito numa imagem ou pasta > "Otimizar imagens…" converte para WebP e/ou reduz a largura e a qualidade, mostra quanto diminuiu e troca o nome da imagem no código (foto.jpg → foto.webp).
+- Novo projeto em 3 etapas (o que criar, detalhes, ajustes finais), com miniaturas reais dos modelos e um resumo antes de criar.
+- Correção: celular e tablet do Visualizar site agora rolam e aceitam cliques em links e botões (antes ficavam como uma imagem); arrastar continua pela borda do aparelho.
+- Correção: depois de instalar ou atualizar, o NEXCODE não reabre o último projeto (como um projeto que estava aberto em outro editor); a versão de desenvolvimento usa configurações separadas da instalada.
 - Instalador: ao escolher o local da instalação, a pasta NEXCODE é criada sozinha dentro do local escolhido (o campo já mostra o caminho final), sem precisar criar pasta antes.
 
 ## 0.4.3 — dezembro de 2026

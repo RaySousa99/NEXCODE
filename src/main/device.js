@@ -60,7 +60,7 @@ function open(parent, opts, onEvent) {
   return true;
 }
 
-function close() { if (dev && !dev.win.isDestroyed()) dev.win.close(); dev = null; return true; }
+function close() { stopDrag(); if (dev && !dev.win.isDestroyed()) dev.win.close(); dev = null; return true; }
 function command(cmd) { if (dev && !dev.win.isDestroyed()) dev.win.webContents.send('device:command', cmd); return !!dev; }
 function isOpen() { return !!(dev && !dev.win.isDestroyed()); }
 function current() { return isOpen() ? { kind: dev.kind, landscape: dev.landscape, url: dev.url, path: dev.path } : null; }
@@ -69,6 +69,25 @@ function fromDevice(event) {
   if (event.type === 'path') dev.path = event.path;
   if (event.type === 'rotate') { const parent = dev.win.getParentWindow(); if (parent) open(parent, { kind: dev.kind, landscape: !dev.landscape, url: dev.url, path: dev.path, inspect: dev.inspect, labels: event.labels }, () => {}); }
   if (event.type === 'inspect') dev.inspect = !!event.on;
+  if (event.type === 'dragStart') startDrag();
+  if (event.type === 'dragEnd') stopDrag();
 }
+
+/* Arrastar pela borda do aparelho. Não usamos "-webkit-app-region: drag" porque no Windows
+   ele toma o mouse da página dentro do aparelho (o site não rolava nem aceitava cliques). */
+let drag = null;
+function startDrag() {
+  stopDrag();
+  const win = dev.win, start = screen.getCursorScreenPoint(), [wx, wy] = win.getPosition();
+  const off = { x: start.x - wx, y: start.y - wy };
+  const timer = setInterval(() => {
+    if (!isOpen()) return stopDrag();
+    const p = screen.getCursorScreenPoint();
+    win.setPosition(Math.round(p.x - off.x), Math.round(p.y - off.y));
+  }, 12);
+  const safety = setTimeout(stopDrag, 60000);
+  drag = { timer, safety };
+}
+function stopDrag() { if (!drag) return; clearInterval(drag.timer); clearTimeout(drag.safety); drag = null; }
 
 module.exports = { open, close, command, isOpen, current, fromDevice, geometry, placement, SIZES };

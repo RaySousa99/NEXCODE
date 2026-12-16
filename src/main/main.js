@@ -11,12 +11,19 @@ const server = require('./server');
 const django = require('./django');
 const ai = require('./ai');
 const device = require('./device');
+const pyintel = require('./pyintel');
+const history = require('./history');
 const ports = require('./ports');
 const debuggerManager = require('./debugger');
 
 const APP_ROOT = path.resolve(__dirname, '..', '..');
 const IGNORE = new Set(['node_modules', '.git', '.venv', 'venv', '__pycache__', 'dist', 'build', 'out', '.dart_tool', 'target', 'bin', 'obj', '.gradle', '.idea']);
 let win = null;
+// a versão de desenvolvimento (rodando da pasta do código) guarda configurações separadas da versão instalada,
+// assim uma não reabre os projetos da outra
+if (!app.isPackaged) app.setPath('userData', path.join(app.getPath('appData'), 'NEXCODE-dev'));
+// aberto pelo instalador no fim da instalação/atualização
+const launchedByInstaller = process.argv.includes('--updated');
 
 /* Uma janela só: abrir pelo atalho "Abrir com NEXCODE" com o app já aberto manda a pasta/arquivo para a janela existente */
 function pathFromArgs(argv) {
@@ -112,6 +119,8 @@ app.whenReady().then(() => {
     return net.fetch(pathToFileURL(file).toString());
   });
   ai.init(app.getPath('userData'));
+  pyintel.init(app.getPath('userData'), (st) => send('py:status', st));
+  history.init(app.getPath('userData'));
   createWindow();
   setupUpdates();
 });
@@ -153,7 +162,7 @@ const send = (...args) => { if (win && !win.isDestroyed()) win.webContents.send(
 /* ---------- App ---------- */
 ipcMain.handle('app:info', () => ({
   version: app.getVersion(), platform: process.platform, home: os.homedir(),
-  ptyMode: terminals.mode(), packaged: app.isPackaged, openPath: initialOpenPath, openPathIsDir: initialOpenPath ? fs.statSync(initialOpenPath).isDirectory() : false, defaultBase: fs.existsSync('E:\\Projetos') ? 'E:\\Projetos' : path.join(os.homedir(), 'Projetos')
+  ptyMode: terminals.mode(), packaged: app.isPackaged, launchedByInstaller, openPath: initialOpenPath, openPathIsDir: initialOpenPath ? fs.statSync(initialOpenPath).isDirectory() : false, defaultBase: fs.existsSync('E:\\Projetos') ? 'E:\\Projetos' : path.join(os.homedir(), 'Projetos')
 }));
 ipcMain.handle('store:get', () => readStore());
 ipcMain.handle('fs:isDir', (_e, p) => { try { return fs.statSync(p).isDirectory(); } catch { return null; } });
@@ -323,6 +332,17 @@ ipcMain.handle('fs:dataUrl', async (_e, root, rel) => {
   const mime = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.bmp': 'image/bmp', '.avif': 'image/avif' }[path.extname(full).toLowerCase()] || 'application/octet-stream';
   return `data:${mime};base64,${(await fsp.readFile(full)).toString('base64')}`;
 });
+// grava imagem otimizada (base64) dentro do projeto
+ipcMain.handle('fs:writeBytes', async (_e, root, rel, b64) => {
+  const full = projectPath(root, rel);
+  if (!/\.(png|jpe?g|webp)$/i.test(full)) throw new Error('Tipo de arquivo não permitido.');
+  const buf = Buffer.from(String(b64 || ''), 'base64');
+  if (!buf.length || buf.length > 50 * 1024 * 1024) throw new Error('Imagem inválida.');
+  await fsp.mkdir(path.dirname(full), { recursive: true });
+  await fsp.writeFile(full, buf);
+  return buf.length;
+});
+ipcMain.handle('fs:size', async (_e, root, rel) => (await fsp.stat(projectPath(root, rel))).size);
 ipcMain.handle('fs:listDir', async (_e, root, rel) => {
   const dir = projectPath(root, rel); const pre = rel ? rel.replace(/\/$/, '') + '/' : '';
   return (await fsp.readdir(dir, { withFileTypes: true })).slice(0, 3000).map((e) => ({ p: pre + e.name, dir: e.isDirectory(), skip: e.isDirectory() }));
@@ -357,6 +377,29 @@ ipcMain.handle('search:text', async (_e, root, query) => {
     } catch {}
   }
   return res;
+});
+
+/* buscar (e preparar substituir) em todos os arquivos: opções de maiúsculas, palavra inteira, regex e filtro */
+const NexFind = require('../renderer/find-replace.js');
+ipcMain.handle('search:find', async (_e, root, opts) => {
+  const { re, error } = NexFind.buildRegex(opts || {});
+  if (error) return { error };
+  const include = NexFind.includeFilter(opts.include);
+  const files = [];
+  let total = 0, truncated = false;
+  for (const f of await listFiles(projectPath(root, ''))) {
+    if (f.dir || !include(f.p)) continue;
+    if (total >= 3000) { truncated = true; break; }
+    try {
+      const full = inside(root, f.p);
+      if ((await fsp.stat(full)).size > 1024 * 1024) continue;
+      const text = await fsp.readFile(full, 'utf8');
+      if (text.includes('\u0000')) continue; // binário
+      const matches = NexFind.findInText(text, re, 3000 - total);
+      if (matches.length) { files.push({ p: f.p, matches }); total += matches.length; }
+    } catch {}
+  }
+  return { files, total, truncated };
 });
 
 /* ---------- Ambiente: verificar linguagens instaladas e rodar comandos ---------- */
@@ -540,6 +583,23 @@ ipcMain.handle('shell:openWeb', (_e, url) => { if (!/^https:\/\//.test(url)) thr
 
 /* ---------- Servidor local (sites) e navegador ---------- */
 ipcMain.handle('server:start', (_e, root, port) => server.start(root, port || 5500));
+/* ---------- Linha do tempo (versões locais dos arquivos) ---------- */
+ipcMain.handle('history:add', (_e, root, rel, text, reason) => { inside(projectPath(root, ''), rel); return history.add(root, rel, text, reason); });
+ipcMain.handle('history:list', (_e, root, rel) => history.list(root, rel));
+ipcMain.handle('history:read', (_e, root, rel, id) => history.read(root, rel, id));
+
+/* ---------- Entender o código: Python (Jedi) ---------- */
+ipcMain.handle('py:intel', (_e, root, req) => pyintel.request(projectPath(root, ''), req));
+// arquivos de bibliotecas (site-packages, typeshed) para "ir para definição" — só leitura, só Python
+ipcMain.handle('fs:readExternal', async (_e, file) => {
+  const full = path.resolve(String(file || ''));
+  if (!/\.pyi?$/i.test(full)) throw new Error('Tipo de arquivo não permitido.');
+  const st = await fsp.stat(full);
+  if (st.size > 2 * 1024 * 1024) throw new Error('Arquivo grande demais.');
+  return fsp.readFile(full, 'utf8');
+});
+app.on('will-quit', () => pyintel.stop());
+
 /* ---------- Visualizar site: janela do celular/tablet ---------- */
 ipcMain.handle('device:open', (_e, opts) => {
   if (!win || win.isDestroyed()) return false;

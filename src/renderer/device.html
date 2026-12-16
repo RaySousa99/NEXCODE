@@ -19,13 +19,14 @@
   .bar .sep { width: 1px; height: 18px; background: #263449; margin: 0 2px; }
   .bar .close:hover { background: #EF4444; }
   /* aparelho: a borda serve para arrastar a janela */
-  .device { position: relative; background: linear-gradient(145deg, #1f2937, #0b1120 60%, #111827); box-shadow: 0 0 0 1.5px #334155 inset, 0 24px 50px rgba(0,0,0,.55); -webkit-app-region: drag; }
+  .device { position: relative; background: linear-gradient(145deg, #1f2937, #0b1120 60%, #111827); box-shadow: 0 0 0 1.5px #334155 inset, 0 24px 50px rgba(0,0,0,.55); cursor: grab; touch-action: none; }
+  .device.dragging { cursor: grabbing; }
   .device::after { content: ''; position: absolute; inset: 3px; border-radius: inherit; box-shadow: 0 0 0 1px rgba(148,163,184,.12) inset; pointer-events: none; }
-  .screen { position: absolute; overflow: hidden; background: #fff; -webkit-app-region: no-drag; }
+  .screen { position: absolute; overflow: hidden; background: #fff; cursor: auto; }
   .screen iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; background: #fff; }
   .notch { position: absolute; left: 50%; transform: translateX(-50%); background: #0b1120; border-radius: 0 0 14px 14px; z-index: 2; pointer-events: none; }
   .result { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); max-width: calc(100% - 40px); display: none; flex-wrap: wrap; gap: 6px; align-items: center;
-            padding: 8px 10px; border-radius: 10px; background: rgba(17, 24, 39, .96); border: 1px solid #06B6D4; color: #E2E8F0; font-size: 12px; z-index: 3; -webkit-app-region: no-drag; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+            padding: 8px 10px; border-radius: 10px; background: rgba(17, 24, 39, .96); border: 1px solid #06B6D4; color: #E2E8F0; font-size: 12px; z-index: 3; cursor: auto; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
   .result.show { display: flex; }
   .result code { color: #06B6D4; font-family: Consolas, monospace; }
   .result button { border: 1px solid #263449; background: #1F2A3D; color: #E2E8F0; border-radius: 6px; padding: 3px 8px; font-size: 11.5px; cursor: pointer; }
@@ -108,6 +109,15 @@
     if (e.data.nexReady) { S.path = e.data.nexReady; window.device.send({ type: 'path', path: S.path }); if (S.inspect) postInspect(); }
     if (e.data.nexPick) window.device.send({ type: 'pick', pick: e.data.nexPick });
   });
+  // arrastar o aparelho pela borda (a tela do site continua livre para rolar e clicar)
+  const devEl = $('device');
+  devEl.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('#screen, #result')) return;
+    devEl.setPointerCapture(e.pointerId); devEl.classList.add('dragging');
+    window.device.send({ type: 'dragStart' });
+  });
+  const endDrag = () => { if (!devEl.classList.contains('dragging')) return; devEl.classList.remove('dragging'); window.device.send({ type: 'dragEnd' }); };
+  devEl.addEventListener('pointerup', endDrag); devEl.addEventListener('lostpointercapture', endDrag); window.addEventListener('blur', endDrag);
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.device.send({ type: S?.inspect ? 'inspectOff' : 'close' }); });
 </script>
 </body>

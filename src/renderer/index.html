@@ -51,10 +51,24 @@
         </span>
       </div>
       <div class="sbody tree" id="tree" tabindex="0" role="tree"></div>
+      <div class="tl" id="tl">
+        <button class="tl-h" id="tlHead" type="button" aria-expanded="false"><svg class="chev" width="14" height="14" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" fill="none"/></svg><span data-i18n="tl.title"></span><small id="tlFile"></small></button>
+        <div class="tl-body" id="tlBody" hidden></div>
+      </div>
     </section>
     <section id="vSearch" class="sview" hidden>
       <div class="sh"><span data-i18n="srch.title"></span></div>
-      <div style="padding:0 12px 8px"><input class="t" id="sIn" data-i18n-ph="srch.ph" style="height:28px;font-size:13px"></div>
+      <div class="srch">
+        <button class="srch-tog" id="sTog" type="button" aria-expanded="false" data-i18n-title="srch.toggleReplace">›</button>
+        <div class="srch-fields">
+          <div class="srch-row"><input class="t" id="sIn" data-i18n-ph="srch.ph" spellcheck="false">
+            <button class="srch-opt" type="button" data-opt="matchCase" aria-pressed="false" data-i18n-title="srch.case">Aa</button><button class="srch-opt" type="button" data-opt="word" aria-pressed="false" data-i18n-title="srch.word"><u>ab</u></button><button class="srch-opt" type="button" data-opt="regex" aria-pressed="false" data-i18n-title="srch.regex">.*</button></div>
+          <div class="srch-row" id="sRepRow" hidden><input class="t" id="sRep" data-i18n-ph="srch.replacePh" spellcheck="false">
+            <button class="srch-opt wide" type="button" id="sRepAll" data-i18n="srch.replaceAll" disabled></button></div>
+          <input class="t srch-inc" id="sInc" data-i18n-ph="srch.include" spellcheck="false">
+        </div>
+      </div>
+      <div class="srch-sum" id="sSum"></div>
       <div class="sbody" id="sRes"></div>
     </section>
     <section id="vExt" class="sview" hidden><div class="sbody" id="extList"></div></section>
@@ -115,24 +129,34 @@
 <div id="dlg" class="back" hidden>
  <div class="box" role="dialog" aria-modal="true" aria-labelledby="dlgT">
   <div class="bh"><h2 id="dlgT" data-i18n="np.title"></h2><button class="x" id="dlgX" data-i18n-title="tab.close">×</button></div>
-  <div id="form" class="g2">
-   <div>
-    <div class="f" data-i18n="np.template"></div>
+  <ol class="steps" id="pSteps">
+    <li data-step="1"><b>1</b><span data-i18n="np.step1"></span></li>
+    <li data-step="2"><b>2</b><span data-i18n="np.step2"></span></li>
+    <li data-step="3"><b>3</b><span data-i18n="np.step3"></span></li>
+  </ol>
+  <div id="form">
+   <section class="step" data-step="1">
+    <p class="step-lead" data-i18n="np.lead1"></p>
     <div class="tpls" id="pTpls"></div>
-    <label class="f" for="pName" data-i18n="np.name"></label>
-    <input id="pName" class="t" autocomplete="off">
-    <label class="f" for="pBase" data-i18n="np.base"></label>
-    <div class="pathrow"><input id="pBase" class="t mono" autocomplete="off"><button class="btn" id="pBrowse" type="button" data-i18n="s.browse"></button></div>
-    <label class="f" for="pFolder"><span data-i18n="np.folder"></span> <span class="mute" data-i18n="np.canEdit"></span></label>
-    <input id="pFolder" class="t mono" autocomplete="off">
-    <div class="f" data-i18n="np.spaces"></div>
-    <div class="seg" id="pSpace">
+   </section>
+   <section class="step g2" data-step="2" hidden>
+    <div>
+     <label class="f" for="pName" data-i18n="np.name"></label>
+     <input id="pName" class="t" autocomplete="off">
+     <label class="f" for="pBase" data-i18n="np.base"></label>
+     <div class="pathrow"><input id="pBase" class="t mono" autocomplete="off"><button class="btn" id="pBrowse" type="button" data-i18n="s.browse"></button></div>
+     <label class="f" for="pFolder"><span data-i18n="np.folder"></span> <span class="mute" data-i18n="np.canEdit"></span></label>
+     <input id="pFolder" class="t mono" autocomplete="off">
+     <div class="f" data-i18n="np.spaces"></div>
+     <div class="seg" id="pSpace">
       <button type="button" data-v="hifen" aria-pressed="true" data-i18n="sp.hifen"></button>
       <button type="button" data-v="under" aria-pressed="false" data-i18n="sp.under"></button>
       <button type="button" data-v="pascal" aria-pressed="false" data-i18n="sp.pascal"></button>
       <button type="button" data-v="manter" aria-pressed="false" data-i18n="sp.manter"></button>
     </div>
-    <div class="full" id="pFull"></div>
+     <div class="full" id="pFull"></div>
+    </div>
+    <div>
     <div id="pClient" class="client" hidden>
       <div class="f" data-i18n="np.client"></div>
       <div class="client-g">
@@ -142,25 +166,32 @@
         <div class="client-cores"><label><span data-i18n="np.color"></span><input id="cColor" type="color" value="#1f6f5c"></label><label><span data-i18n="np.accent"></span><input id="cAccent" type="color" value="#f2b134"></label></div>
       </div>
     </div>
-    <div class="f np-code" data-i18n="np.platform"></div>
+    <div class="tplprev" id="pTplPrev" hidden><iframe sandbox="allow-scripts" title="Prévia do modelo" tabindex="-1"></iframe></div>
+     <div class="f np-code" data-i18n="np.platform"></div>
     <div class="plat np-code" id="pPlat">
       <button type="button" data-v="desktop" aria-pressed="false"><svg width="28" height="24" viewBox="0 0 30 26" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="2" width="26" height="17" rx="2"/><path d="M10 24h10M15 19v5"/></svg><span data-i18n="pl.desktop"></span></button>
       <button type="button" data-v="mobile" aria-pressed="false"><svg width="28" height="24" viewBox="0 0 30 26" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="9" y="1.5" width="12" height="23" rx="2.5"/><path d="M13.5 21h3"/></svg><span data-i18n="pl.mobile"></span></button>
       <button type="button" data-v="both" aria-pressed="true"><svg width="28" height="24" viewBox="0 0 30 26" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="1.5" y="3" width="20" height="13" rx="2"/><path d="M7 22h8M11 16v6"/><rect x="20" y="9" width="8.5" height="15" rx="2" fill="var(--bg)"/></svg><span data-i18n="pl.both"></span></button>
     </div>
-    <div class="f np-code"><span data-i18n="np.langs"></span> <span class="mute" data-i18n="np.langsHint"></span></div>
-    <div class="stacks np-code" id="pStacks"></div>
-    <div class="chips np-code" id="pLangs"></div>
-    <div class="lh np-code" id="pLangHint"></div>
-   </div>
-   <div>
-    <div class="f" data-i18n="np.exts"></div>
-    <div class="exts" id="pExts"></div>
-    <div class="f" data-i18n="np.theme"></div>
-    <div class="seg" id="pTheme"></div>
-    <pre class="pv" id="pPrev" aria-label="Exemplo do tema"></pre>
-    <div class="tplprev" id="pTplPrev" hidden><iframe sandbox="allow-scripts" title="Prévia do modelo" tabindex="-1"></iframe></div>
-   </div>
+     <div class="f np-code"><span data-i18n="np.langs"></span> <span class="mute" data-i18n="np.langsHint"></span></div>
+     <div class="stacks np-code" id="pStacks"></div>
+     <div class="chips np-code" id="pLangs"></div>
+     <div class="lh np-code" id="pLangHint"></div>
+    </div>
+   </section>
+   <section class="step g2" data-step="3" hidden>
+    <div>
+     <div class="f" data-i18n="np.exts"></div>
+     <div class="exts" id="pExts"></div>
+    </div>
+    <div>
+     <div class="f" data-i18n="np.theme"></div>
+     <div class="seg" id="pTheme"></div>
+     <pre class="pv" id="pPrev" aria-label="Exemplo do tema"></pre>
+     <div class="f" data-i18n="np.summary"></div>
+     <dl class="np-sum" id="pSum"></dl>
+    </div>
+   </section>
   </div>
   <div id="prog" hidden>
     <div class="pgh"><b id="pgT">Criando projeto…</b><span id="pgPct">0%</span></div>
@@ -168,11 +199,29 @@
     <ol id="pgList"></ol>
     <div id="pgMiss"></div>
   </div>
-  <div class="foot"><span class="hint" id="pHint"></span><button class="btn" id="pCancel" type="button" data-i18n="cancel"></button><button class="btn pri" id="pCreate" type="button" data-i18n="np.create"></button></div>
+  <div class="foot"><span class="hint" id="pHint"></span><button class="btn" id="pCancel" type="button" data-i18n="cancel"></button><button class="btn" id="pBack" type="button" data-i18n="np.back2"></button><button class="btn pri" id="pNext" type="button" data-i18n="np.next"></button><button class="btn pri" id="pCreate" type="button" data-i18n="np.create"></button></div>
  </div>
 </div>
 
 <div id="ask" class="back" hidden><div class="box ask" role="alertdialog" aria-modal="true" aria-labelledby="askT"><div class="askb"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="var(--warn)" stroke-width="1.8"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg><div><h3 id="askT"></h3><p id="askD"></p></div></div><div class="foot"><button class="btn" id="askNo"></button><button class="btn pri" id="askYes"></button></div></div></div>
+<div id="imgDlg" class="back" hidden><div class="box imgdlg" role="dialog" aria-modal="true" aria-labelledby="imgT">
+  <div class="bh"><h2 id="imgT" data-i18n="img.title"></h2><button class="x" id="imgX" data-i18n-title="tab.close">×</button></div>
+  <div class="imgdlg-b">
+    <p class="mute" id="imgWhat"></p>
+    <div id="imgOpts">
+      <div class="f" data-i18n="img.format"></div>
+      <div class="seg" id="imgFmt"><button type="button" data-v="webp" aria-pressed="true" data-i18n="img.webp"></button><button type="button" data-v="keep" aria-pressed="false" data-i18n="img.keep"></button></div>
+      <div class="f" data-i18n="img.maxW"></div>
+      <div class="seg" id="imgW"><button type="button" data-v="1280" aria-pressed="false">1280 px</button><button type="button" data-v="1920" aria-pressed="true">1920 px</button><button type="button" data-v="2560" aria-pressed="false">2560 px</button><button type="button" data-v="0" aria-pressed="false" data-i18n="img.noResize"></button></div>
+      <div class="f"><span data-i18n="img.quality"></span> <b id="imgQv">80</b></div>
+      <input type="range" id="imgQ" min="50" max="95" step="1" value="80">
+      <label class="chk"><input type="checkbox" id="imgRefs" checked> <span data-i18n="img.refs"></span></label>
+      <label class="chk"><input type="checkbox" id="imgTrash"> <span data-i18n="img.trash"></span></label>
+    </div>
+    <ol class="imgres" id="imgRes" hidden></ol>
+  </div>
+  <div class="foot"><span class="hint" id="imgHint"></span><button class="btn" id="imgNo" type="button" data-i18n="cancel"></button><button class="btn pri" id="imgGo" type="button" data-i18n="img.go"></button></div>
+</div></div>
 <div id="menu" class="menu" role="menu" hidden></div>
 <div id="dragTip" class="dragtip" hidden></div>
 <div id="toasts"></div>
@@ -188,6 +237,8 @@
 <script src="git-graph.js"></script>
 <script src="ai.js"></script>
 <script src="templates.js"></script>
+<script src="find-replace.js"></script>
+<script src="intel.js"></script>
 <script src="format.js"></script>
 <script src="editor-layout.js"></script>
 <script src="../../node_modules/monaco-editor/min/vs/loader.js"></script>
