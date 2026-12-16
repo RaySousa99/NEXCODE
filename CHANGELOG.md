@@ -1,6 +1,6 @@
 # Histórico de versões
 
-## Próxima versão (ainda não publicada)
+## 0.4.4 — dezembro de 2026
 - Entender o código de verdade: ir para definição (F12), espiar definição (Alt+F12), ver onde é usado (Shift+F12) e renomear em todo o projeto (F2) em JavaScript/TypeScript (todos os arquivos do projeto entram na análise) e em Python (com o Jedi, instalado sozinho na primeira vez, usando o .venv do projeto). Autocompletar do Python entende o código (métodos de classes, funções de outros arquivos, bibliotecas instaladas).
 - Pesquisar e substituir em todos os arquivos: maiúsculas/minúsculas, palavra inteira, expressão regular e filtro de arquivos; prévia de cada troca (antes riscado, depois em verde), escolher quais ocorrências trocar, ver o arquivo lado a lado antes de aplicar e substituir por arquivo.
 - Vários cursores: Ctrl+D seleciona a próxima ocorrência para editar todas juntas (corrigido: antes só a primeira mudava), Ctrl+K Ctrl+D pula uma, Ctrl+Shift+L seleciona todas, Ctrl+U desfaz o último cursor, Ctrl+Alt+↑/↓ e Alt+clique adicionam cursores.

@@ -1803,10 +1803,10 @@ async function renderTimeline() {
   $('#tlHead').setAttribute('aria-expanded', tlOpen); $('#tl').classList.toggle('open', tlOpen); $('#tlBody').hidden = !tlOpen;
   if (!tlOpen) return;
   const body = $('#tlBody');
-  if (!P || !rel) { body.innerHTML = `<div class="tl-empty">${esc(t('tl.noFile'))}</div>`; return; }
+  if (!P || !rel) { body.innerHTML = `<div class="ftl-empty">${esc(t('tl.noFile'))}</div>`; return; }
   const list = await nex.history.list(P.root, rel).catch(() => []);
   if (rel !== tlRel) return;
-  body.innerHTML = list.length ? list.map((e, i) => `<div class="tl-row" data-tl="${e.id}"><i class="tl-dot r-${esc(e.reason)}"></i><span class="tl-what">${esc(t('tl.r.' + e.reason))}</span><span class="tl-when">${esc(tlWhen(e.time))}</span><button class="ib" data-tl-restore="${e.id}" title="${esc(t('tl.restore'))}">↺</button></div>`).join('') : `<div class="tl-empty">${esc(t('tl.empty'))}</div>`;
+  body.innerHTML = list.length ? list.map((e, i) => `<div class="ftl-row" data-tl="${e.id}"><i class="ftl-dot r-${esc(e.reason)}"></i><span class="ftl-what">${esc(t('tl.r.' + e.reason))}</span><span class="ftl-when">${esc(tlWhen(e.time))}</span><button class="ib" data-tl-restore="${e.id}" title="${esc(t('tl.restore'))}">↺</button></div>`).join('') : `<div class="ftl-empty">${esc(t('tl.empty'))}</div>`;
 }
 async function timelineCompare(id) {
   const rel = tlRel; if (!P || !rel) return;

@@ -1,7 +1,7 @@
 // NEXCODE — dados: linguagens, combinações, extensões, temas e novidades
 (() => {
 const SC = '<' + '/script>';
-const VERSION = '0.4.3';
+const VERSION = '0.4.4';
 
 /* rt: o que precisa estar instalado · check: comando para verificar · install: como instalar */
 const LANGS = [
@@ -136,6 +136,17 @@ const RUN = {
 };
 
 const CHANGELOG = [
+  { v: '0.4.4', date: 'dezembro de 2026', title: 'Entender o código, substituir no projeto e linha do tempo', items: [
+    "Entender o código de verdade: ir para definição (F12), espiar definição (Alt+F12), ver onde é usado (Shift+F12) e renomear em todo o projeto (F2) em JavaScript/TypeScript (todos os arquivos do projeto entram na análise) e em Python (com o Jedi, instalado sozinho na primeira vez, usando o .venv do projeto). Autocompletar do Python entende o código (métodos de classes, funções de outros arquivos, bibliotecas instaladas).",
+    "Pesquisar e substituir em todos os arquivos: maiúsculas/minúsculas, palavra inteira, expressão regular e filtro de arquivos; prévia de cada troca (antes riscado, depois em verde), escolher quais ocorrências trocar, ver o arquivo lado a lado antes de aplicar e substituir por arquivo.",
+    "Vários cursores: Ctrl+D seleciona a próxima ocorrência para editar todas juntas (corrigido: antes só a primeira mudava), Ctrl+K Ctrl+D pula uma, Ctrl+Shift+L seleciona todas, Ctrl+U desfaz o último cursor, Ctrl+Alt+↑/↓ e Alt+clique adicionam cursores.",
+    "Linha do tempo do arquivo (no Explorador ou botão direito no editor): versões salvas automaticamente ao abrir, ao salvar, antes de substituir, antes da NEX IA alterar e antes de restaurar, mesmo sem Git. Clique para comparar com o atual e ↺ para restaurar.",
+    "Otimizar imagens: botão direito numa imagem ou pasta > \"Otimizar imagens…\" converte para WebP e/ou reduz a largura e a qualidade, mostra quanto diminuiu e troca o nome da imagem no código (foto.jpg → foto.webp).",
+    "Novo projeto em 3 etapas (o que criar, detalhes, ajustes finais), com miniaturas reais dos modelos e um resumo antes de criar.",
+    "Correção: celular e tablet do Visualizar site agora rolam e aceitam cliques em links e botões (antes ficavam como uma imagem); arrastar continua pela borda do aparelho.",
+    "Correção: depois de instalar ou atualizar, o NEXCODE não reabre o último projeto (como um projeto que estava aberto em outro editor); a versão de desenvolvimento usa configurações separadas da instalada.",
+    "Instalador: ao escolher o local da instalação, a pasta NEXCODE é criada sozinha dentro do local escolhido (o campo já mostra o caminho final), sem precisar criar pasta antes."
+  ] },
   { v: '0.4.3', date: 'dezembro de 2026', title: 'NEX IA, modelos para clientes e novo instalador', items: [
     "NEX IA de verdade (Claude, da Anthropic): painel de conversa que lê o projeto, procura no código, vê os erros do painel Problemas, propõe alterações com comparação lado a lado e só aplica depois do seu \"Aplicar\". Também roda comandos no terminal, sempre pedindo antes. No editor, botão direito > Explicar / Corrigir / Criar testes; nos erros do terminal, \"Explicar com a NEX IA\". A chave de API fica criptografada no computador.",
     "Modelos de site para clientes no Novo projeto: landing page, institucional, cardápio (pedido montado e enviado pelo WhatsApp), agendamento (serviço, dia e horário pelo WhatsApp), portfólio e catálogo com filtros. Nome, WhatsApp, cidade, Instagram e cores do cliente já entram no site, com prévia ao vivo antes de criar.",
