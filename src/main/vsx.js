@@ -108,13 +108,14 @@ async function manifest(id) {
   const out = {
     id, name: loc(pkg.displayName, map) || pkg.name, publisher: pkg.publisher, version: pkg.version, description: loc(pkg.description, map) || '',
     icon: pkg.icon || '', hasCode: !!(pkg.main || pkg.browser),
+    pack: Array.isArray(pkg.extensionPack) ? pkg.extensionPack.filter((x) => /^[\w-]+\.[\w.-]+$/.test(x)).slice(0, 40) : [],
     themes: arr(c.themes).map((th) => ({ label: loc(th.label, map) || th.id || th.path, uiTheme: th.uiTheme || 'vs-dark', path: th.path })),
     iconThemes: arr(c.iconThemes).map((th) => ({ id: th.id, label: loc(th.label, map) || th.id, path: th.path })),
     snippets: arr(c.snippets).filter((s) => s.path).map((s) => ({ language: s.language, path: s.path })),
     languages: arr(c.languages).map((l) => ({ id: l.id, aliases: l.aliases || [], extensions: l.extensions || [], filenames: l.filenames || [], configuration: l.configuration || '' })),
     grammars: arr(c.grammars).filter((g) => g.path && g.scopeName).map((g) => ({ language: g.language || '', scopeName: g.scopeName, path: g.path, embeddedLanguages: g.embeddedLanguages || {}, injectTo: g.injectTo || [] }))
   };
-  out.supported = !!(out.themes.length || out.iconThemes.length || out.snippets.length || out.grammars.length || out.languages.length);
+  out.supported = !!(out.themes.length || out.iconThemes.length || out.snippets.length || out.grammars.length || out.languages.length || out.pack.length);
   return out;
 }
 async function list() {

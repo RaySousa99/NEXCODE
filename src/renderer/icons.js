@@ -22,25 +22,52 @@ const ICONS = {
   file: svg('<path d="M4 1.5h5.5L12.5 4.5v10h-8.5z" fill="none" stroke="#8b98ad" stroke-width="1.1"/>')
 };
 ICONS.htm = ICONS.html;
+/* Conjunto extra (extensão "Ícones de arquivos"): arquivos de ferramentas e pastas com símbolo */
+const RICH_EXT = {
+  vue: g('V', '#41b883', 11), svelte: g('S', '#ff3e00', 11), astro: g('A', '#ff5d01', 11), prisma: g('◮', '#5a67d8', 10), graphql: g('GQ', '#e535ab', 7), gql: g('GQ', '#e535ab', 7),
+  lua: g('LUA', '#5c7cfa', 5.8), swift: g('SW', '#f05138', 7), r: g('R', '#2a6ebb', 11), ipynb: g('NB', '#f37626', 7), csv: g('CSV', '#22a35b', 5.8), tsv: g('TSV', '#22a35b', 5.8),
+  xlsx: g('XL', '#1f9d55', 7), docx: g('W', '#2b579a', 11), pptx: g('P', '#d24726', 11), mp4: g('▶', '#e11d48', 9), mov: g('▶', '#e11d48', 9), webm: g('▶', '#e11d48', 9), mp3: g('♪', '#a855f7', 10), wav: g('♪', '#a855f7', 10),
+  ttf: g('Aa', '#94a3b8', 7.5), woff: g('Aa', '#94a3b8', 7.5), woff2: g('Aa', '#94a3b8', 7.5), otf: g('Aa', '#94a3b8', 7.5), http: g('API', '#f59e0b', 5.8), rest: g('API', '#f59e0b', 5.8),
+  log: g('LOG', '#8b98ad', 5.6), ini: g('INI', '#8b98ad', 5.8), cfg: g('CFG', '#8b98ad', 5.6), conf: g('CFG', '#8b98ad', 5.6), sqlite3: g('DB', '#0f80cc', 7.5), db: g('DB', '#0f80cc', 7.5),
+  apk: g('APK', '#3ddc84', 5.6), jar: g('JAR', '#e2574c', 5.6), gradle: g('G', '#5fb3b3', 11, 900), dockerfile: g('DK', '#2496ed', 7), sln: g('SLN', '#9b6bd6', 5.6)
+};
+const RICH_NAMES = {
+  'Dockerfile': g('DK', '#2496ed', 7), 'docker-compose.yml': g('DC', '#2496ed', 7), 'docker-compose.yaml': g('DC', '#2496ed', 7), '.dockerignore': g('DK', '#5c6b7a', 7),
+  'package.json': g('npm', '#cb3837', 6), 'tsconfig.json': g('TS', '#3d8fd6', 7.5), 'jsconfig.json': g('JS', '#e8c93a', 7.5),
+  'vite.config.js': g('⚡', '#a855f7', 10), 'vite.config.ts': g('⚡', '#a855f7', 10), 'tailwind.config.js': g('~', '#38bdf8', 12, 900), 'tailwind.config.ts': g('~', '#38bdf8', 12, 900),
+  'next.config.js': g('N', '#e2e8f0', 11), 'next.config.mjs': g('N', '#e2e8f0', 11), 'nuxt.config.ts': g('N', '#00dc82', 11), 'webpack.config.js': g('W', '#8dd6f9', 11),
+  '.eslintrc': g('ES', '#8080f2', 7), '.eslintrc.json': g('ES', '#8080f2', 7), 'eslint.config.js': g('ES', '#8080f2', 7), 'eslint.config.mjs': g('ES', '#8080f2', 7),
+  '.prettierrc': g('P', '#c596c7', 11), '.prettierrc.json': g('P', '#c596c7', 11), '.editorconfig': g('EC', '#8b98ad', 7), '.env.example': g('ENV', '#a3a3a3', 5.5), '.env.local': g('ENV', '#e5c07b', 5.5),
+  'README.md': g('i', '#38bdf8', 11, 900), 'LICENSE': g('©', '#e8b23a', 11), 'LICENSE.md': g('©', '#e8b23a', 11), 'CHANGELOG.md': g('↻', '#22c55e', 10), 'Makefile': g('MK', '#6d8086', 7),
+  'pyproject.toml': g('py', '#3e7bb3', 8), 'setup.py': g('py', '#3e7bb3', 8), 'Pipfile': g('py', '#3e7bb3', 8), 'ruff.toml': g('R', '#d7a82c', 11), 'settings.py': g('dj', '#44b78b', 8.5), 'urls.py': g('dj', '#44b78b', 8.5), 'wsgi.py': g('dj', '#44b78b', 8.5), 'asgi.py': g('dj', '#44b78b', 8.5),
+  'Cargo.lock': g('R', '#8b98ad', 11), 'go.sum': g('GO', '#8b98ad', 7.5), 'composer.json': g('C', '#885630', 11), 'build.gradle': g('G', '#3ddc84', 11, 900), 'build.gradle.kts': g('G', '#3ddc84', 11, 900), 'AndroidManifest.xml': g('A', '#3ddc84', 11),
+  'netlify.toml': g('N', '#00c7b7', 11), 'vercel.json': g('▲', '#e2e8f0', 10), 'firebase.json': g('F', '#ffca28', 11), 'supabase': g('S', '#3ecf8e', 11), '.gitattributes': g('G', '#f05133', 11), '.npmrc': g('npm', '#cb3837', 6)
+};
+const FOLDER_GLYPHS = { src: '</>', lib: '</>', app: '</>', components: '◧', component: '◧', pages: '▤', views: '▤', routes: '⇢', api: '⇄', services: '⚙', utils: '⚙', helpers: '⚙', config: '⚙', hooks: '↪', styles: '#', css: '#', scss: '#', assets: '▨', images: '▨', img: '▨', icons: '◈', fonts: 'A', static: '▨', public: '◎', templates: '{}', test: '✓', tests: '✓', __tests__: '✓', spec: '✓', docs: '¶', doc: '¶', '.github': '⌥', '.vscode': '⌥', scripts: '$', bin: '$', models: '◇', migrations: '⇡', db: '◒', database: '◒', locales: '文', i18n: '文', dist: '⇣', build: '⇣', node_modules: '⬢', '.venv': 'py', venv: 'py', android: 'A', web: '◎', server: '▦', backend: '▦', frontend: '◧', middleware: '⧉', store: '◫', types: 'T', layouts: '▭', vendor: '⬢', '.git': '⌥', '.nexcode': 'N' };
+
 const IMG = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'avif']);
 const NAMES = { 'manage.py': 'django', '.gitignore': 'gitignore', '.env': 'env', 'package-lock.json': 'lock', 'yarn.lock': 'lock', 'requirements.txt': 'txt', 'projeto.json': 'nexcode', 'Cargo.toml': 'toml', 'go.mod': 'go', 'pubspec.yaml': 'dart' };
 function fileIcon(p) {
   const name = p.split(/[\\/]/).pop();
   // tema de ícones de uma extensão do VS Code (ex.: Material Icon Theme)
   if (window.NEX_ICON_HOOK) { const h = window.NEX_ICON_HOOK(name, false, false); if (h) return h; }
+  if (window.NEX_ICONS_RICH && RICH_NAMES[name]) return RICH_NAMES[name];
   if (NAMES[name]) return ICONS[NAMES[name]];
   if (/(^|\/)templates\/.*\.html$/.test(p) && false) return ICONS.django;
   const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
   if (IMG.has(ext)) return ICONS.img;
+  if (window.NEX_ICONS_RICH && (RICH_EXT[ext] || /^dockerfile/i.test(name))) return RICH_EXT[ext] || RICH_EXT.dockerfile;
   return ICONS[ext] || ICONS.file;
 }
 const FOLDER_COLORS = { src: '#2563EB', lib: '#2563EB', static: '#06B6D4', assets: '#06B6D4', public: '#06B6D4', templates: '#44b78b', '.venv': '#8b98ad', venv: '#8b98ad', node_modules: '#8b98ad', '.nexcode': '#06B6D4', '.git': '#f05133', test: '#22C55E', tests: '#22C55E', components: '#A78BFA', config: '#8b98ad', dist: '#F59E0B', build: '#F59E0B' };
 function folderIcon(name, open) {
   if (window.NEX_ICON_HOOK) { const h = window.NEX_ICON_HOOK(name, true, open); if (h) return h; }
   const c = FOLDER_COLORS[name] || '#c09553';
+  const glyph = window.NEX_ICONS_RICH ? FOLDER_GLYPHS[name.toLowerCase()] : '';
+  const mark = glyph ? `<circle cx="11.6" cy="11.2" r="3.9" fill="#0b1120" opacity=".55"/><text x="11.6" y="13.1" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="${glyph.length > 2 ? 3.6 : glyph.length > 1 ? 4.4 : 5.4}" font-weight="800" fill="#fff">${glyph.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</text>` : '';
   return open
-    ? svg(`<path d="M1.5 4a1 1 0 011-1h3.6l1.3 1.4h5.1a1 1 0 011 1V6H4.2a1 1 0 00-.95.68L1.5 12z" fill="${c}" opacity=".75"/><path d="M3.2 6.6a1 1 0 01.95-.6h10.1a.6.6 0 01.57.8l-1.7 5.6a1 1 0 01-.96.7H1.9z" fill="${c}"/>`)
-    : svg(`<path d="M1.5 4a1 1 0 011-1h3.6l1.3 1.4h6.1a1 1 0 011 1V12a1 1 0 01-1 1h-11a1 1 0 01-1-1z" fill="${c}"/>`);
+    ? svg(`<path d="M1.5 4a1 1 0 011-1h3.6l1.3 1.4h5.1a1 1 0 011 1V6H4.2a1 1 0 00-.95.68L1.5 12z" fill="${c}" opacity=".75"/><path d="M3.2 6.6a1 1 0 01.95-.6h10.1a.6.6 0 01.57.8l-1.7 5.6a1 1 0 01-.96.7H1.9z" fill="${c}"/>${mark}`)
+    : svg(`<path d="M1.5 4a1 1 0 011-1h3.6l1.3 1.4h6.1a1 1 0 011 1V12a1 1 0 01-1 1h-11a1 1 0 01-1-1z" fill="${c}"/>${mark}`);
 }
 window.NEX_ICONS = { fileIcon, folderIcon, IMG };
 })();

@@ -98,11 +98,21 @@ contextBridge.exposeInMainWorld('nex', {
     command: (cmd) => ipcRenderer.invoke('device:command', cmd),
     onEvent: (fn) => ipcRenderer.on('device:event', (_e, ev) => fn(ev))
   },
+  ext: {
+    run: (tool, args, opts) => ipcRenderer.invoke('ext:run', tool, args, opts),
+    http: (req) => ipcRenderer.invoke('ext:http', req),
+    liveCss: (on) => ipcRenderer.invoke('ext:liveCss', on),
+    eslint: (text, rel) => ipcRenderer.invoke('ext:eslint', text, rel),
+    eslintFix: (text, rel) => ipcRenderer.invoke('ext:eslintFix', text, rel),
+    secretGet: (name) => ipcRenderer.invoke('ext:secretGet', name),
+    secretSet: (name, value) => ipcRenderer.invoke('ext:secretSet', name, value)
+  },
   ai: {
     status: () => ipcRenderer.invoke('ai:status'),
-    setKey: (key) => ipcRenderer.invoke('ai:setKey', key),
-    clearKey: () => ipcRenderer.invoke('ai:clearKey'),
-    stream: (id, body) => ipcRenderer.invoke('ai:stream', id, body),
+    setKey: (provider, key, url) => ipcRenderer.invoke('ai:setKey', provider, key, url),
+    models: (provider) => ipcRenderer.invoke('ai:models', provider),
+    clearKey: (provider) => ipcRenderer.invoke('ai:clearKey', provider),
+    stream: (id, body, provider) => ipcRenderer.invoke('ai:stream', id, body, provider),
     abort: (id) => ipcRenderer.invoke('ai:abort', id),
     run: (root, command) => ipcRenderer.invoke('ai:run', root, command),
     onEvent: (fn) => ipcRenderer.on('ai:event', (_e, payload) => fn(payload))

@@ -32,7 +32,7 @@ const DEF = { termSuggest: true, iconTheme: '',
   theme: 'nexcode', shell: WIN ? 'powershell' : 'bash', venv: true, termFontSize: 13, termCursorBlink: true,
   autosave: true, autosaveDelay: 800, base: info.defaultBase, spaceMode: 'hifen', reopenLast: true, showWelcome: true,
   browser: 'padrao', port: 5500, saveBeforeRun: true, clearOnRun: false, sw: 260, ph: 260, keys: {}, custom: [],
-  aiModel: 'claude-sonnet-5-5', aiAutoApply: false, aiContext: true
+  aiModel: 'claude-sonnet-5-5', aiProvider: 'anthropic', aiModels: {}, aiAutoApply: false, aiContext: true
 };
 const SET = { ...DEF, ...(store.settings || {}) };
 if (!Object.prototype.hasOwnProperty.call(I18N.LANGS, SET.lang)) SET.lang = 'pt';
@@ -48,6 +48,15 @@ function toast(msg, kind = 'ai', ms = 3200) {
   el.className = 'toast ' + kind; el.textContent = msg; box.appendChild(el);
   while (box.children.length > 3) box.firstChild.remove();
   setTimeout(() => el.remove(), ms);
+}
+async function askText(title, placeholder = '') {
+  const inp = document.createElement('input'); inp.className = 't ask-in'; inp.placeholder = placeholder; inp.spellcheck = false;
+  $('#askD').after(inp);
+  const pending = ask(title, '', t('ok'));
+  setTimeout(() => inp.focus(), 30);
+  inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#askYes').click(); } };
+  const ok = await pending; const v = inp.value.trim(); inp.remove();
+  return ok && v ? v : null;
 }
 function ask(title, desc, yes) {
   return new Promise((res) => {
@@ -546,15 +555,41 @@ async function varRows(ref, key, depth) {
   }
   return out || `<div class="dv empty" style="--d:${depth}">${esc(t('dbg.noVars'))}</div>`;
 }
+/* cartão do topo: o que vai ser depurado (parado) ou o estado e os controles (rodando) */
+const DBG_CTL = [['continue', 'F5'], ['pause', 'F6'], ['next', 'F10'], ['stepIn', 'F11'], ['stepOut', 'Shift+F11'], ['restart', 'Ctrl+Shift+F5'], ['stop', 'Shift+F5']];
+function renderDebugCard(cfgs) {
+  const cfgSel = $('#dbgCfg'), cfg = cfgSel.value || 'file', running = !!debugSessionId, paused = running && debugStatusKey === 'debug.paused';
+  cfgSel.hidden = running || cfgs.length < 2;
+  const card = $('#dbgCard');
+  card.className = 'dbg-card' + (paused ? ' paused' : running ? ' running' : debugStarting ? ' starting' : '');
+  let html;
+  if (running || debugStarting) {
+    const where = paused && debugStatusParams.file ? `${baseName(debugStatusParams.file)}:${debugStatusParams.line}` : '';
+    const label = debugStarting ? t(debugStatusKey) : paused ? t('dbg.pausedShort') : t('dbg.running');
+    html = `<span class="dbg-pill">${paused ? '❚❚' : '●'} ${esc(label)}</span>${where ? `<span class="dbg-where" title="${esc(debugStatusParams.file)}">${esc(where)}</span>` : ''}<span class="dbg-kind">${esc(debugKind === 'python' ? 'Python · debugpy' : 'Node.js')}</span>`;
+  } else {
+    const tab = focusedTab();
+    const okFile = tab?.kind === 'file' && !isLoose(tab.p) && DEBUGGABLE.test(tab.p);
+    if (cfg === 'django') html = `<span class="dbg-ic">${fileIcon('manage.py')}</span><span class="dbg-tt"><b>manage.py runserver</b><small>${esc(t('dbg.kindDjango'))}</small></span>`;
+    else if (okFile) html = `<span class="dbg-ic">${fileIcon(tab.p)}</span><span class="dbg-tt"><b>${esc(baseName(tab.p))}</b><small>${esc(/\.py$/i.test(tab.p) ? t('dbg.kindPy') : t('dbg.kindNode'))}</small></span>`;
+    else html = `<span class="dbg-ic dim">▷</span><span class="dbg-tt"><b>${esc(t('dbg.noTarget'))}</b><small>${esc(t('dbg.noTargetHint'))}</small></span>`;
+  }
+  $('#dbgTarget').innerHTML = html;
+  const ctl = $('#dbgCtl'); ctl.hidden = !running;
+  if (running) ctl.innerHTML = DBG_CTL.filter(([a]) => a !== (paused ? 'pause' : 'continue')).map(([a, k]) => `<button data-dbg="${a}" class="${a === 'stop' ? 'dbg-stop' : ''}"${!paused && /^(next|stepIn|stepOut)$/.test(a) ? ' disabled' : ''} title="${esc(t('dbg.k.' + a))} (${k})" aria-label="${esc(t('dbg.k.' + a))}">${$(`#dbgBar [data-dbg="${a}"]`)?.innerHTML || ''}</button>`).join('');
+  const go = $('#dbgGo');
+  go.hidden = running; go.disabled = debugStarting;
+  go.innerHTML = `<svg width="13" height="13" viewBox="0 0 16 16"><path d="M4 2l10 6-10 6z" fill="currentColor"/></svg><span>${esc(t('dbg.start'))}</span><kbd>Ctrl+F5</kbd>`;
+}
+$('#dbgCtl').addEventListener('click', (e) => { const b = e.target.closest('[data-dbg]'); if (!b) return; const a = b.dataset.dbg; if (a === 'stop') stopDebug(); else if (a === 'restart') restartDebug(); else debugControl(a); });
+$('#dbgCfg').addEventListener('change', () => renderDebugView());
 let dvToken = 0;
 async function renderDebugView() {
   const box = $('#dbgView'); if (!box) return;
   const cfgSel = $('#dbgCfg');
   const cfgs = debugConfigs(); const cur = cfgSel.value || 'file';
   cfgSel.innerHTML = cfgs.map((c) => `<option value="${c.id}"${c.id === cur ? ' selected' : ''}>${esc(c.label)}</option>`).join('');
-  $('#dbgGo').disabled = debugStarting;
-  $('#dbgGo').innerHTML = debugSessionId ? `■ ${esc(t('debug.stop'))}` : `▶ ${esc(t('dbg.start'))}`;
-  $('#dbgGo').classList.toggle('stop', !!debugSessionId);
+  renderDebugCard(cfgs);
   const token = ++dvToken;
   const paused = debugStatusKey === 'debug.paused' && debugSessionId;
   // variáveis
@@ -575,15 +610,18 @@ async function renderDebugView() {
     watch.push(`<div class="dw"><span class="dv-n">${esc(expr)}</span><span class="dv-v">${esc(paused ? val : t('dbg.notAvailable'))}</span><button class="ib" data-wdel="${esc(expr)}" title="${esc(t('dbg.removeWatch'))}">×</button></div>`);
   }
   if (token !== dvToken) return;
-  $('#dbgVars').innerHTML = paused ? vars : `<div class="dbg-empty">${esc(t(debugSessionId ? 'dbg.varsRunning' : 'dbg.varsIdle'))}</div>`;
+  $('#dbgVars').innerHTML = paused ? vars : `<div class="dbg-empty"><i>${debugSessionId ? '⏵' : '◇'}</i>${esc(t(debugSessionId ? 'dbg.varsRunning' : 'dbg.varsIdle'))}</div>`;
   $('#dbgWatch').innerHTML = watch.join('') || `<div class="dbg-empty">${esc(t('dbg.watchEmpty'))}</div>`;
   $('#dbgStack').innerHTML = paused && dbgFrames.length ? dbgFrames.map((f, i) => {
     const mine = f.file && P?.files.some((x) => x.p === f.file);
     return `<div class="ds${i === dbgFrame ? ' on' : ''}${mine ? '' : ' ext'}" data-frame="${i}"><span class="ds-n">${esc(f.name)}</span><span class="ds-f">${esc(f.file ? baseName(f.file) : '')}${f.line ? ':' + f.line : ''}</span></div>`;
   }).join('') : `<div class="dbg-empty">${esc(t(debugSessionId ? 'dbg.varsRunning' : 'dbg.stackIdle'))}</div>`;
   const allBps = [...bps].flatMap(([rel, m]) => [...m].map(([line, on]) => ({ rel, line, on })));
-  $('#dbgBps').innerHTML = allBps.length ? allBps.map((b) => `<div class="db${b.on && !bpsAllOff ? '' : ' off'}" data-brel="${esc(b.rel)}" data-bline="${b.line}"><input type="checkbox"${b.on ? ' checked' : ''} aria-label="${esc(t('dbg.bpToggle'))}"><i class="db-dot"></i><span class="db-f">${esc(baseName(b.rel))}</span><span class="db-d">${esc(b.rel.includes('/') ? b.rel.slice(0, b.rel.lastIndexOf('/')) : '')}</span><span class="db-l">${b.line}</span><button class="ib" data-bdel title="${esc(t('dbg.bpRemove'))}">×</button></div>`).join('') : `<div class="dbg-empty">${esc(t('dbg.bpsEmpty'))}</div>`;
+  // cada ponto de parada mostra o código da linha (como no VS Code)
+  const lineText = (rel, line) => { const d = docs.get(rel); try { return d && line <= d.model.getLineCount() ? d.model.getLineContent(line).trim() : ''; } catch { return ''; } };
+  $('#dbgBps').innerHTML = allBps.length ? allBps.map((b) => { const code = lineText(b.rel, b.line); const hit = dbgPausedAt && dbgPausedAt.rel === b.rel && dbgPausedAt.line === b.line; return `<div class="db${b.on && !bpsAllOff ? '' : ' off'}${hit ? ' hit' : ''}" data-brel="${esc(b.rel)}" data-bline="${b.line}" title="${esc(b.rel + ':' + b.line)}"><input type="checkbox"${b.on ? ' checked' : ''} aria-label="${esc(t('dbg.bpToggle'))}"><i class="db-dot"></i><span class="db-main"><span class="db-f">${esc(baseName(b.rel))}<span class="db-d">${esc(b.rel.includes('/') ? b.rel.slice(0, b.rel.lastIndexOf('/')) : '')}</span></span>${code ? `<code class="db-c">${esc(code.slice(0, 80))}</code>` : ''}</span><span class="db-l">${b.line}</span><button class="ib" data-bdel title="${esc(t('dbg.bpRemove'))}">×</button></div>`; }).join('') : `<div class="dbg-empty">${esc(t('dbg.bpsEmpty'))}</div>`;
   $('#dbgBpsN').textContent = allBps.length ? String(allBps.length) : '';
+  $('#dbgStackN').textContent = paused && dbgFrames.length ? String(dbgFrames.length) : '';
   $('#dbgHelp').hidden = !!debugSessionId || allBps.length > 0;
 }
 $('#dbgGo').addEventListener('click', () => (debugSessionId ? stopDebug() : startDebug()));
@@ -920,6 +958,7 @@ async function openPath(rel, pin = false, line = null, focus = false, groupId = 
       doc.sub = model.onDidChangeContent(() => onEdit(doc));
       docs.set(rel, doc);
       if (!loose) nex.history.add(P.root, rel, model.getValue(), 'open').catch(() => {});
+      if (!loose) setTimeout(() => NexExts.onOpen(rel, model), 0);
     }
   }
   if (!group.tabs.some((x) => x.id === id)) {
@@ -939,6 +978,7 @@ function dropDoc(tab) {
 }
 function onEdit(doc) {
   bpSync(doc);
+  NexExts.onChange(doc.rel, doc.model);
   const was = doc.dirty;
   doc.dirty = doc.model.getAlternativeVersionId() !== doc.saved;
   let redraw = was !== doc.dirty;
@@ -957,9 +997,9 @@ async function save(rel, manual = false) {
   }
   clearTimeout(d.timer);
   const editor = [...groups.values()].map((group) => group.editor).find((candidate) => candidate.getModel() === d.model);
-  if (manual && SET.formatOnSave && editor) { try { await editor.getAction('editor.action.formatDocument')?.run(); } catch {} }
+  if (manual && (SET.formatOnSave || NexExts.formatsOnSave(d.model)) && editor) { try { await editor.getAction('editor.action.formatDocument')?.run(); } catch {} }
   const v = d.model.getAlternativeVersionId();
-  try { const text = d.model.getValue(); await nex.write(P.root, d.rel, text); nex.history.add(P.root, d.rel, text, 'save').then(() => refreshTimelineSoon(d.rel)).catch(() => {}); d.saved = v; d.dirty = d.model.getAlternativeVersionId() !== v; renderTabs(); if (sideView === 'scm') refreshScm(); return !d.dirty; }
+  try { const text = d.model.getValue(); await nex.write(P.root, d.rel, text); nex.history.add(P.root, d.rel, text, 'save').then(() => refreshTimelineSoon(d.rel)).catch(() => {}); NexExts.onSave(d.rel, d.model); d.saved = v; d.dirty = d.model.getAlternativeVersionId() !== v; renderTabs(); if (sideView === 'scm') refreshScm(); return !d.dirty; }
   catch (err) { toast(errMsg(err) === 'NEXCODE_PROJECT_GONE' ? t('proj.goneSave') : t('t.saveFail', { e: errMsg(err) }), 'err'); return false; }
 }
 const saveActive = () => { const tb = focusedTab(); if (tb?.kind === 'file') save(tb.p, true); };
@@ -981,6 +1021,7 @@ function renderGroup(group) {
     else if (tb.kind === 'settings') renderSettings(tb.section, group);
     else if (tb.kind === 'extension') renderExtDetails(tb.extId, group);
     else if (tb.kind === 'vsx') renderVsxDetails(tb, group);
+    else if (tb.kind === 'nexext') NexExts.renderTab(tb, group.view);
     else if (tb.kind === 'image') renderImage(tb.p, group);
     else if (tb.kind === 'site') renderSitePreview(tb, group);
     else if (tb.kind === 'db') renderDbTable(tb, group);
@@ -1007,7 +1048,7 @@ function renderGroupTabs(group) {
   group.actions.querySelector('[data-group-action="closeGroup"]').hidden = groups.size < 2;
   group.actions.querySelector('[data-group-action="split"]').setAttribute('aria-pressed', String(groups.size > 1));
   group.tabsEl.innerHTML = group.tabs.map((tb) => {
-    const name = tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'vsx' ? (tb.title || tb.vsxId) : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? `${baseName(tb.path)} (${tb.label})` : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
+    const name = tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'vsx' ? (tb.title || tb.vsxId) : tb.kind === 'nexext' ? (tb.title || tb.view) : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? `${baseName(tb.path)} (${tb.label})` : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
     const dirty = tb.kind === 'file' && docs.get(tb.p)?.dirty;
     const ic = tb.p ? fileIcon(tb.p) : SPECIAL_ICON[tb.kind] || '';
     const title = tb.p ? tb.p + (tb.id === group.previewId ? ` (${t('tab.preview')})` : '') : name;
@@ -1416,6 +1457,7 @@ const crumbSyms = debounce(() => {
 
 /* ---------- Barra de status ---------- */
 function renderStatus() {
+  if (!$('#vDebug').hidden && !debugSessionId) renderDebugCard(debugConfigs());
   document.body.classList.toggle('noproj', !P);
   $('#stProj').textContent = P ? P.name : t('st.noFolder');
   const tb = focusedTab(); const model = tb?.kind === 'file' ? docs.get(tb.p)?.model : null;
@@ -1450,6 +1492,7 @@ async function openProject(root, { openMain = false } = {}) {
   else if (/^vsx-/.test(P.config?.tema || '')) NexVsx.themeObject(P.config.tema).then((o) => { if (o) { T[o.id] = o; applyTheme(o.id); } }).catch(() => {});
   document.title = P.name + ' — NEXCODE';
   renderTree(); renderExtList(); renderStatus(); buildMenus(); if (sideView === 'scm') refreshScm();
+  NexExts.refresh();
   djData = djTables = djPackages = null; djError = ''; updateDjangoActivity(); if (sideView === 'django') refreshDjango();
   if (P.files.some((f) => /\.py$/.test(f.p))) nex.checkRuntime('python --version', 'Python 3').then((v) => { pyVersion = v.ok ? v.version.replace('Python ', '') : ''; renderStatus(); });
   // Volta como estava: abas, terminal aberto ou fechado
@@ -1540,6 +1583,7 @@ async function closeFolder() {
   store.lastProject = null; nex.store.set({ lastProject: null });
   await closeProjectQuiet(); P = null; document.title = 'NEXCODE';
   hidePanelSilent(); renderTree(); renderStatus(); activate(firstGroup.activeId, false, firstGroup.id); buildMenus(); if (sideView === 'scm') refreshScm();
+  NexExts.refresh();
 }
 function mainFile(list) {
   const order = ['index.html', 'templates/index.html', 'src/index.js', 'src/app.ts', 'src/main.py', 'main.py', 'manage.py', 'lib/main.dart', 'src/Main.kt', 'src/Main.java', 'Program.cs', 'src/main.cpp', 'src/main.rs', 'main.go', 'index.php'];
@@ -2310,6 +2354,7 @@ async function setProjectExtension(id, action) {
     await nex.write(root, '.nexcode/projeto.json', JSON.stringify(config, null, 2) + '\n');
     if (P?.root === root) {
       P.config = config;
+      NexExts.refresh();
       renderExtList();
       for (const group of groups.values()) if (activeTab(group)?.kind === 'extension' && activeTab(group)?.extId === id) renderExtDetails(id, group);
     }
@@ -2322,13 +2367,13 @@ function renderExtList() {
   if (extTab === 'vsx') return renderVsxList();
   const installed = new Set(P?.config?.extensoes || []);
   const q = norm(extQuery);
-  const matches = EXTS.filter((ext) => !q || norm(ext.n + ' ' + ext.d + ' ' + ext.id).includes(q));
+  const matches = EXTS.filter((ext) => !q || norm(ext.n + ' ' + extDesc(ext) + ' ' + ext.id).includes(q));
   const installedMatches = matches.filter((ext) => installed.has(ext.id));
   const availableMatches = matches.filter((ext) => !installed.has(ext.id));
   const rows = (items) => items.map((ext) => {
     const action = extensionAction(ext.id);
     const label = action === 'install' ? t('ext.install') : action === 'update' ? t('ext.update') : t('ext.remove');
-    return `<div class="xrow"><button class="xinfo" data-ext-details="${ext.id}" title="${esc(t('ext.details'))}"><i class="xic" style="background:${ext.c}">${esc(ext.n[0])}</i><span><b>${esc(ext.n)}</b><small>${esc(ext.d)}</small></span></button><button class="xb${installed.has(ext.id) ? ' in' : ''}" data-ext-action="${action}" data-ext-id="${ext.id}"${P ? '' : ' disabled'}>${esc(label)}</button></div>`;
+    return `<div class="xrow"><button class="xinfo" data-ext-details="${ext.id}" title="${esc(t('ext.details'))}">${extIcon(ext)}<span><b>${esc(ext.n)}</b><small>${esc(extDesc(ext))}</small></span></button><button class="xb${installed.has(ext.id) ? ' in' : ''}" data-ext-action="${action}" data-ext-id="${ext.id}"${P ? '' : ' disabled'}>${esc(label)}</button></div>`;
   }).join('');
   $('#extList').innerHTML = `<div class="sh"><span>${esc(t('ext.title'))}</span><span style="padding-right:10px">${P ? esc(t('ext.inProject', { n: installed.size })) : ''}</span></div>${extTabsHtml()}
     <div class="ext-tools"><input class="t" id="extSearch" value="${esc(extQuery)}" placeholder="${esc(t('ext.search'))}" aria-label="${esc(t('ext.search'))}"></div>
@@ -2343,10 +2388,19 @@ function renderExtDetails(id, group = activeGroup()) {
   const actionLabel = action === 'install' ? t('ext.install') : action === 'update' ? t('ext.update') : t('ext.remove');
   const currentVersion = extensionVersions()[id] || '0.0.0';
   const supported = ext.f === '*' ? t('ext.allLanguages') : Array.isArray(ext.f) && ext.f.length ? ext.f.map((l) => L[l]?.name || l).join(', ') : t('ext.general');
-  view.innerHTML = `<article class="ext-detail"><header class="ext-detail-head"><i class="xic" style="background:${ext.c}">${esc(ext.n[0])}</i><div><h1>${esc(ext.n)}</h1><span class="publisher">NEXCODE · ${esc(t('ext.details'))}</span></div></header>
-    <p class="description">${esc(ext.d)}</p><div class="actions"><button class="btn pri" data-ext-action="${action}" data-ext-id="${ext.id}"${P ? '' : ' disabled'}>${esc(actionLabel)}</button>${action === 'update' ? `<button class="btn" data-ext-action="remove" data-ext-id="${ext.id}">${esc(t('ext.remove'))}</button>` : ''}</div>
+  const feats = (() => { const k = 'xf.' + id, v = t(k); return v === k ? [] : v.split('|'); })();
+  view.innerHTML = `<article class="ext-detail"><header class="ext-detail-head">${extIcon(ext, true)}<div><h1>${esc(ext.n)}</h1><span class="publisher">NEXCODE${installed ? ` · <span class="ext-on">● ${esc(t('ext.activeHere'))}</span>` : ''}</span></div></header>
+    <p class="description">${esc(extDesc(ext))}</p><div class="actions"><button class="btn pri" data-ext-action="${action}" data-ext-id="${ext.id}"${P ? '' : ' disabled'}>${esc(actionLabel)}</button>${action === 'update' ? `<button class="btn" data-ext-action="remove" data-ext-id="${ext.id}">${esc(t('ext.remove'))}</button>` : ''}</div>
+    ${feats.length ? `<h2 class="ext-h2">${esc(t('ext.whatItDoes'))}</h2><ul class="ext-feats">${feats.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>` : ''}
+    <div class="ext-needs" id="extNeeds"></div>
     <div class="version-info">${installed ? `<span>${esc(t('ext.installedVersion', { v: currentVersion }))}</span>` : ''}<span>${esc(t('ext.availableVersion', { v: VERSION }))}</span><span>${esc(t('ext.supported'))}: ${esc(supported)}</span></div>
-    <p class="notice">${esc(t('ext.bundledNote'))}</p></article>`;
+    <p class="notice">${esc(t('ext.inThisProject'))} ${esc(t('ext.cmdHint'))}</p></article>`;
+  const needsBox = view.querySelector('#extNeeds');
+  needsBox.innerHTML = `<span class="mute">${esc(t('ext.checking'))}</span>`;
+  NexExts.checkNeeds(id).then((r) => {
+    if (!needsBox.isConnected) return;
+    needsBox.innerHTML = r ? `<h2 class="ext-h2">${esc(t('ext.needs'))}</h2><div class="ext-need ${r.ok ? 'ok' : 'miss'}">${r.ok ? '✓ ' + esc(t('ext.found', { t: r.tool, v: r.version || 'ok' })) : '! ' + esc(t('ext.notFound', { t: r.tool, s: r.site }))}</div>` : '';
+  }).catch(() => { needsBox.innerHTML = ''; });
 }
 $('#extList').addEventListener('input', (e) => {
   if (e.target.id === 'vsxQ') { vsx.q = e.target.value; vsxSearchSoon(); return; }
@@ -2365,14 +2419,32 @@ $('#extList').addEventListener('click', (e) => {
 
 /* ---------- Extensões do VS Code (loja aberta Open VSX) ---------- */
 const vsx = { q: '', items: [], total: 0, loading: false, error: '', busy: new Map(), timer: 0, searched: false };
+/* ícone da extensão: símbolo claro ou escuro conforme a cor do fundo */
+function extIcon(ext, big) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(ext.c.slice(i, i + 2), 16));
+  const ink = 0.299 * r + 0.587 * g + 0.114 * b > 165 ? '#0b1120' : '#ffffff';
+  return `<i class="xic${big ? ' big' : ''}" style="background:${ext.c};color:${ink}">${ext.ic ? `<svg viewBox="0 0 24 24" width="${big ? 34 : 20}" height="${big ? 34 : 20}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ext.ic}</svg>` : esc(ext.n[0])}</i>`;
+}
+const extDesc = (ext) => { const k = 'xd.' + ext.id; const v = t(k); return v === k ? ext.d : v; };
 const extTabsHtml = () => `<div class="ext-tabs" role="tablist"><button data-exttab="nexcode" aria-pressed="${extTab === 'nexcode'}">${esc(t('vsx.tabNex'))}</button><button data-exttab="vsx" aria-pressed="${extTab === 'vsx'}">${esc(t('vsx.tabVsx'))}</button></div>`;
 const fmtCount = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' mi' : n >= 1e3 ? Math.round(n / 1e3) + ' mil' : String(n));
+/* extensões do VS Code que só rodam código: o NEXCODE tem o equivalente embutido */
+const VSX_EQUIV = {
+  'esbenp.prettier-vscode': 'prettier', 'dbaeumer.vscode-eslint': 'eslint', 'charliermarsh.ruff': 'ruff', 'ms-python.black-formatter': 'ruff', 'ms-python.flake8': 'ruff', 'ms-python.pylint': 'ruff',
+  'ms-python.python': 'venv', 'ms-python.vscode-pylance': 'venv', 'golang.go': 'gotools', 'rust-lang.rust-analyzer': 'rust', 'ms-vscode.cpptools': 'cppb', 'llvm-vs-code-extensions.vscode-clangd': 'cppb',
+  'ms-dotnettools.csharp': 'dotnet', 'ms-dotnettools.csdevkit': 'dotnet', 'dart-code.flutter': 'flutter', 'dart-code.dart-code': 'flutter', 'bmewburn.vscode-intelephense-client': 'phps', 'xdebug.php-debug': 'phps',
+  'humao.rest-client': 'rest', 'rangav.vscode-thunder-client': 'rest', 'gruntfuggly.todo-tree': 'todo', 'wayou.vscode-todo-highlight': 'todo', 'eamodio.gitlens': 'git', 'mhutchie.git-graph': 'git', 'donjayamanne.githistory': 'git',
+  'ritwickdey.liveserver': 'live', 'ms-vscode.live-server': 'live', 'batisteo.vscode-django': 'djangox', 'supabase.vscode-supabase-extension': 'supa', 'vscjava.vscode-java-pack': 'android', 'mathiasfrohlich.kotlin': 'android'
+};
+const vsxEquiv = (id) => X[VSX_EQUIV[String(id).toLowerCase()]] || null;
 function vsxWorks(m) {
   if (!m) return '';
   const tags = [];
   if (m.themes.length) tags.push(t('vsx.w.theme')); if (m.iconThemes.length) tags.push(t('vsx.w.icons')); if (m.snippets.length) tags.push(t('vsx.w.snippets'));
   if (m.grammars.length || m.languages.length) tags.push(t('vsx.w.lang'));
-  return tags.map((x) => `<span class="vsx-tag ok">${esc(x)}</span>`).join('') + (m.hasCode ? `<span class="vsx-tag warn" title="${esc(t('vsx.codeNote'))}">${esc(t('vsx.w.code'))}</span>` : '');
+  if (m.pack?.length) tags.push(t('vsx.w.pack', { n: m.pack.length }));
+  const eq = vsxEquiv(m.id);
+  return tags.map((x) => `<span class="vsx-tag ok">${esc(x)}</span>`).join('') + (eq ? `<span class="vsx-tag ok">${esc(t('vsx.w.equiv', { n: eq.n }))}</span>` : m.hasCode ? `<span class="vsx-tag warn" title="${esc(t('vsx.codeNote'))}">${esc(t('vsx.w.code'))}</span>` : '');
 }
 function vsxRow(it, mine) {
   const busy = vsx.busy.get(it.id), installed = NexVsx.installed().find((m) => m.id === it.id);
@@ -2435,9 +2507,15 @@ async function vsxAction(act, ns, name) {
       const m = await nex.vsx.install(ns, name);
       await NexVsx.register(m);
       logOutput('extensions', t('vsx.installedLog', { n: m.name, v: m.version }) + '\n');
-      if (!m.supported) toast(t('vsx.nothing', { n: m.name }), 'info');
+      const eq = vsxEquiv(m.id);
+      if (!m.supported && !eq) toast(t('vsx.nothing', { n: m.name }), 'info');
       else toast(t('vsx.installedToast', { n: m.name }), 'ok');
       vsx.busy.delete(id); renderExtList(); refreshVsxDetails(id);
+      // a extensão roda código do VS Code, mas o NEXCODE tem o mesmo recurso embutido: oferece ligar no projeto
+      if (eq && P && !(P.config?.extensoes || []).includes(eq.id) && await ask(t('vsx.equivT', { n: m.name, e: eq.n }), t('vsx.equivD', { e: eq.n }), t('vsx.equivYes'))) await setProjectExtension(eq.id, 'install');
+      if (m.pack?.length && await ask(t('vsx.packT', { n: m.name, c: m.pack.length }), m.pack.join(', '), t('vsx.packYes'))) {
+        for (const member of m.pack) { const [mns, ...rest] = member.split('.'); if (!NexVsx.installed().some((x) => x.id.toLowerCase() === member.toLowerCase())) await vsxAction('install', mns, rest.join('.')); }
+      }
       // tema ou ícones: pergunta se já quer usar (como o VS Code)
       const themes = NexVsx.themes().filter((th) => th.ext === id), icons = NexVsx.iconThemes().filter((it) => it.ext === id);
       if (themes.length && await ask(t('vsx.useThemeT', { n: themes[0].label }), themes.length > 1 ? t('vsx.useThemeMore', { n: themes.length }) : '', t('vsx.use'))) useExtTheme(themes[0].key);
@@ -2469,7 +2547,9 @@ async function renderVsxDetails(tb, group, quick = false) {
   const paint = () => {
     const btn = busy ? `<button class="btn" disabled>${esc(busy)}</button>` : m ? `<button class="btn" data-vsx-act="remove" data-ns="${esc(tb.ns)}" data-name="${esc(tb.name)}">${esc(t('ext.remove'))}</button>` : `<button class="btn pri" data-vsx-act="install" data-ns="${esc(tb.ns)}" data-name="${esc(tb.name)}">${esc(t('ext.install'))}</button>`;
     const uses = m ? [...NexVsx.themes().filter((th) => th.ext === id).map((th) => `<button class="btn sm" data-vsx-theme="${esc(th.key)}">${esc(t('vsx.useTheme', { n: th.label }))}</button>`), ...NexVsx.iconThemes().filter((it) => it.ext === id).map((it) => `<button class="btn sm" data-vsx-icons="${esc(it.key)}">${esc(t('vsx.useIcons', { n: it.label }))}</button>`)].join('') : '';
-    const works = m ? `<div class="vsx-works"><b>${esc(t('vsx.worksTitle'))}</b> ${vsxWorks(m) || esc(t('vsx.worksNone'))}${m.hasCode ? `<p class="notice">${esc(t('vsx.codeNote'))}</p>` : ''}</div>` : `<p class="notice">${esc(t('vsx.beforeNote'))}</p>`;
+    const eqx = vsxEquiv(id);
+    const eqNote = eqx ? `<p class="notice vsx-eq">${esc(t('vsx.equivNote', { e: eqx.n }))} ${P ? ((P.config?.extensoes || []).includes(eqx.id) ? `<b>${esc(t('vsx.equivOn'))}</b>` : `<button class="btn sm" data-nex-equiv="${eqx.id}">${esc(t('vsx.equivYes'))}</button>`) : ''}</p>` : '';
+    const works = m ? `<div class="vsx-works"><b>${esc(t('vsx.worksTitle'))}</b> ${vsxWorks(m) || esc(t('vsx.worksNone'))}${m.hasCode && !eqx ? `<p class="notice">${esc(t('vsx.codeNote'))}</p>` : ''}</div>${eqNote}` : `${eqNote}<p class="notice">${esc(t('vsx.beforeNote'))}</p>`;
     view.innerHTML = `<article class="ext-detail vsx-detail"><header class="ext-detail-head">${d?.icon ? `<img class="vsx-ic big" src="${esc(d.icon)}" alt="">` : `<i class="xic" style="background:var(--p3)">${esc((tb.title || '?')[0])}</i>`}<div><h1>${esc(d?.displayName || tb.title || id)}</h1><span class="publisher">${esc(d?.namespace || tb.ns)}${d ? ` · v${esc(d.version)} · ⬇ ${fmtCount(d.downloads)}${d.license ? ' · ' + esc(d.license) : ''}` : ''}</span></div></header>
       <p class="description">${esc(d?.description || m?.description || '')}</p>
       <div class="actions">${btn}${uses}</div>${works}
@@ -2478,6 +2558,7 @@ async function renderVsxDetails(tb, group, quick = false) {
       const a = e.target.closest('[data-vsx-act]'); if (a) { vsxAction(a.dataset.vsxAct, a.dataset.ns, a.dataset.name); return; }
       const th = e.target.closest('[data-vsx-theme]'); if (th) { useExtTheme(th.dataset.vsxTheme); return; }
       const ic = e.target.closest('[data-vsx-icons]'); if (ic) useIconTheme(ic.dataset.vsxIcons);
+      const eqb = e.target.closest('[data-nex-equiv]'); if (eqb) { setProjectExtension(eqb.dataset.nexEquiv, 'install').then(() => renderVsxDetails(tb, group, true)); return; }
       const link = e.target.closest('a[href]'); if (link) { e.preventDefault(); if (/^https?:/.test(link.href)) nex.openUrl(link.href, SET.browser).catch(() => {}); }
     };
   };
@@ -2597,6 +2678,7 @@ $('#scmView').addEventListener('click', async (e) => {
     if ([...docs.values()].some((doc) => doc.dirty)) { toast(t('scm.saveFirst'), 'info'); return; }
     try {
       await nex.scm.commit(root, commitMessage);
+      NexExts.onScmChange();
       commitMessage = ''; toast(t('scm.commitSuccess'), 'ok');
     } catch (err) { toast(errMsg(err), 'err'); }
     await refreshScm();
@@ -2871,6 +2953,7 @@ const allCommands = () => [
   ...customCmds().map((c) => ({ t: c.label, k: c.k, run: c.run })),
   ...Object.entries(SHELL_NAME).filter(([k]) => WIN || k === 'bash').map(([k, n]) => ({ t: t('cmd.newTermOf', { n }), run: () => newTerminal(k) })),
   ...THEMES.map((th) => ({ t: t('cmd.themeOf', { n: th.n }), run: () => setSetting('theme', th.id) })),
+  ...NexExts.commands(),
   ...NexVsx.themes().map((th) => ({ t: t('cmd.themeOf', { n: th.label + ' · VS Code' }), run: () => useExtTheme(th.key) })),
   { t: t('vsx.iconsOf', { n: t('vsx.iconsDefault') }), run: () => useIconTheme('') },
   ...NexVsx.iconThemes().map((it) => ({ t: t('vsx.iconsOf', { n: it.label }), run: () => useIconTheme(it.key) })),
@@ -3822,6 +3905,38 @@ NexAI.init({
   log: (text) => logOutput('nexia', text)
 });
 function relOfModel(uri) { for (const [rel, d] of docs) if (d.model.uri.toString() === uri.toString()) return rel; return uri.path.split('/').pop(); }
+/* extensões do NEXCODE: o que cada uma faz quando está instalada no projeto */
+NexExts.init({
+  monaco, nex, t, toast, esc, errMsg, win: WIN,
+  lang: () => SET.lang || 'pt',
+  project: () => (P && !P.gone ? P : null),
+  isOn: (id) => !!(P && !P.gone && (P.config?.extensoes || []).includes(id)),
+  docs: () => docs,
+  openFile: (rel, line) => openPath(rel, true, line).catch((err) => toast(errMsg(err), 'err')),
+  currentRel: () => { const tb = focusedTab(); return tb?.kind === 'file' && !isLoose(tb.p) ? tb.p : null; },
+  fileExists: (rel) => !!P?.files.some((f) => f.p === rel && !f.dir),
+  runTerminal: async (cmd) => { if (!P) return; const tm = await newTerminal(); showPanel(); selectPanel('terminal'); logOutput('runtime', t('out.running', { c: cmd }) + '\n'); if (tm.mode === 'pipe') tm.xt.write(cmd + '\r\n'); nex.term.write(tm.id, cmd + '\r'); tm.xt.focus(); },
+  prompt: (title) => askText(title),
+  ask,
+  uniqueName: (base, ext) => { let n = `${base}.${ext}`, i = 2; while (P.files.some((f) => f.p === n)) n = `${base}-${i++}.${ext}`; return n; },
+  refreshFiles,
+  replaceAll: (model, text, who) => { model.pushEditOperations([], [{ range: model.getFullModelRange(), text }], () => null); toast(t('nx.fixed', { w: who }), 'ok'); },
+  aiAsk: (text) => { showSide('ai'); setTimeout(() => NexAI.send(text), 50); },
+  aiReady: () => NexAI.hasKey(),
+  isDjango, venvPy: () => (P?.venv ? (WIN ? '.venv\\Scripts\\python.exe' : '.venv/bin/python') : 'python'),
+  lineDiff: (a, b) => NexAI.lineDiff(a, b),
+  icon: (p) => fileIcon(p),
+  copy: (text) => nex.clipboard.writeText(text),
+  search: (q) => nex.searchText(P.root, q),
+  showDiff: (rel, before, after) => openDiff({ path: rel, left: 'TEXT', right: 'TEXT', leftText: before, rightText: after, commit: 'HEAD' }),
+  rerenderIcons: () => { renderTree(); renderTabs(); },
+  openNexTab: (view, title) => {
+    const group = activeGroup(), id = 'nx:' + view;
+    for (const g of groups.values()) { const tb = g.tabs.find((x) => x.id === id); if (tb) { tb.title = title; activate(id, false, g.id); return; } }
+    group.tabs.push({ id, kind: 'nexext', view, title }); activate(id, false, group.id);
+  }
+});
+NexExts.refresh();
 $('#aiView').addEventListener('click', (e) => NexAI.onClick(e));
 $('#aiView').addEventListener('change', (e) => NexAI.onChange(e));
 $('#aiView').addEventListener('keydown', (e) => NexAI.onKey(e));

@@ -1,7 +1,7 @@
 // NEXCODE — dados: linguagens, combinações, extensões, temas e novidades
 (() => {
 const SC = '<' + '/script>';
-const VERSION = '0.4.4';
+const VERSION = '0.5.0';
 
 /* rt: o que precisa estar instalado · check: comando para verificar · install: como instalar */
 const LANGS = [
@@ -66,26 +66,26 @@ const STACKS = [
 ];
 
 const EXTS = [
-  { id: 'ai', n: 'NEX IA', d: 'Sugere o resto da linha e corrige erros de digitação', f: '*', c: '#A78BFA', ia: 1 },
-  { id: 'git', n: 'Git integrado', d: 'Commit, branch e push pro GitHub sem sair do editor', f: '*', c: '#f05133' },
-  { id: 'icons', n: 'Ícones de arquivos', d: 'Um ícone por tipo de arquivo no explorador', f: '*', c: '#06B6D4' },
-  { id: 'prettier', n: 'Formatador Prettier', d: 'Formata JS, TS, HTML e CSS ao salvar', f: ['js', 'ts', 'html'], c: '#c596c7' },
-  { id: 'eslint', n: 'ESLint', d: 'Aponta erros e más práticas em JS/TS', f: ['js', 'ts'], c: '#8080f2' },
-  { id: 'live', n: 'Recarregar ao vivo', d: 'Atualiza o navegador sozinho quando você salva', f: ['html'], c: '#e96d3f' },
-  { id: 'ruff', n: 'Ruff', d: 'Linter e formatador de Python muito rápido', f: ['py'], c: '#d7ff64' },
-  { id: 'djangox', n: 'Django Tools', d: 'Templates, manage.py e servidor de desenvolvimento', f: ['django'], c: '#44b78b' },
-  { id: 'venv', n: 'Ambientes Python', d: 'Cria e ativa a .venv do projeto sozinho', f: ['py', 'django'], c: '#4b8bbe' },
-  { id: 'flutter', n: 'Flutter Tools', d: 'Hot reload, emulador e build de APK', f: ['dart'], c: '#40c4ff' },
-  { id: 'android', n: 'Android Toolkit', d: 'Gradle, emulador e build de APK', f: ['kotlin', 'java'], p: 'mobile', c: '#3ddc84' },
-  { id: 'electron', n: 'Electron Starter', d: 'Empacota o projeto como app de desktop (.exe)', f: ['js', 'ts', 'html'], p: 'desktop', c: '#9feaf9' },
-  { id: 'dotnet', n: '.NET Tools', d: 'Build, debug e pacotes NuGet para C#', f: ['cs'], c: '#9b6bd6' },
-  { id: 'rust', n: 'Rust Analyzer', d: 'Autocompletar e checagem para Rust', f: ['rs'], c: '#dea584' },
-  { id: 'gotools', n: 'Go Tools', d: 'gopls, testes e formatação', f: ['go'], c: '#00add8' },
-  { id: 'cppb', n: 'C/C++ Build', d: 'Compila com g++ e depura', f: ['cpp'], c: '#659ad2' },
-  { id: 'phps', n: 'PHP Server', d: 'Servidor local e Composer', f: ['php'], c: '#8892bf' },
-  { id: 'rest', n: 'Cliente REST', d: 'Testa APIs dentro do editor', f: [], c: '#F59E0B' },
-  { id: 'supa', n: 'Supabase', d: 'Navega nas tabelas e roda SQL do projeto', f: [], c: '#3ecf8e' },
-  { id: 'todo', n: 'Tarefas TODO', d: 'Junta todos os TODO do projeto num painel', f: [], c: '#E2E8F0' }
+  { id: 'ai', n: 'NEX IA', d: 'Corrige erros com a IA pela lâmpada (Ctrl+.) e explica o código', f: '*', c: '#A78BFA', ia: 1, ic: '<path d="M11 3l1.9 5.4L18.3 10l-5.4 1.9L11 17.3l-1.9-5.4L3.7 10l5.4-1.6z" fill="currentColor" stroke="none"/><path d="M18 14.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" fill="currentColor" stroke="none"/>' },
+  { id: 'git', n: 'Git no editor', d: 'Marca na margem as linhas novas, alteradas e apagadas desde o último commit', f: '*', c: '#f05133', ic: '<circle cx="7" cy="6" r="2.2"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="8.5" r="2.2"/><path d="M7 8.2v7.6M17 10.7c0 3.6-3.6 4.2-8.6 5.8"/>' },
+  { id: 'icons', n: 'Ícones de arquivos', d: 'Ícones para Docker, Vite, Tailwind, tsconfig e mais, e pastas com símbolo', f: '*', c: '#06B6D4', ic: '<rect x="4" y="4" width="7" height="7" rx="1.6"/><rect x="13" y="4" width="7" height="7" rx="3.5"/><rect x="4" y="13" width="7" height="7" rx="1.6"/><path d="M16.5 13l3.5 6.5h-7z"/>' },
+  { id: 'prettier', n: 'Prettier', d: 'Formata JS, TS, HTML, CSS, JSON, Markdown e YAML ao salvar', f: ['js', 'ts', 'html'], c: '#c596c7', ic: '<path d="M5 6h9M5 10h14M5 14h7M5 18h11"/><circle cx="18" cy="6" r="1" fill="currentColor"/><circle cx="16" cy="14" r="1" fill="currentColor"/>' },
+  { id: 'eslint', n: 'ESLint', d: 'Aponta erros e más práticas no JavaScript enquanto você digita', f: ['js'], c: '#8080f2', ic: '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M7.8 10.6l1.9 1.9 3.6-3.8"/>' },
+  { id: 'live', n: 'Recarregar ao vivo', d: 'Ao salvar o CSS, o site atualiza o estilo sem recarregar a página', f: ['html'], c: '#e96d3f', ic: '<path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M19.6 3.8v4.6H15"/><path d="M12.6 8.3l-2.4 4.1h3.2l-2.5 4.3"/>' },
+  { id: 'ruff', n: 'Ruff', d: 'Verifica e formata Python (instalado sozinho na primeira vez)', f: ['py', 'django'], c: '#d7a82c', ic: '<path d="M13.5 2L5 13.5h6.2L10 22l9-12.2h-6.3z" fill="currentColor" stroke="none"/>' },
+  { id: 'djangox', n: 'Django Tools', d: 'Snippets de template ({% %}) e comandos do manage.py na paleta', f: ['django'], c: '#44b78b', ic: '<text x="12" y="15.6" text-anchor="middle" font-family="Segoe UI,system-ui,sans-serif" font-size="9.5" font-weight="800" fill="currentColor" stroke="none">{%}</text>' },
+  { id: 'venv', n: 'Ambientes Python', d: 'Cria a .venv, instala o requirements.txt e ativa nos terminais', f: ['py', 'django'], c: '#4b8bbe', ic: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>' },
+  { id: 'flutter', n: 'Flutter Tools', d: 'Comandos para rodar, gerar APK e snippets de widgets', f: ['dart'], c: '#40c4ff', ic: '<rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M13 6.8l-2.8 4.8h3.6l-2.6 4.9"/>' },
+  { id: 'android', n: 'Android Toolkit', d: 'Comandos do Gradle: gerar APK, instalar no celular, emuladores', f: ['kotlin', 'java'], p: 'mobile', c: '#3ddc84', ic: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.2"/><path d="M12 7v7M9 11l3 3 3-3M10 18h4"/>' },
+  { id: 'electron', n: 'Electron Starter', d: 'Transforma o site em app de desktop e gera o instalador .exe', f: ['js', 'ts', 'html'], p: 'desktop', c: '#47848f', ic: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M7 8h4"/>' },
+  { id: 'dotnet', n: '.NET Tools', d: 'Comandos dotnet run, build, test, watch e pacotes NuGet', f: ['cs'], c: '#9b6bd6', ic: '<text x="12" y="15" text-anchor="middle" font-family="Segoe UI,system-ui,sans-serif" font-size="6.8" font-weight="800" fill="currentColor" stroke="none">.NET</text>' },
+  { id: 'rust', n: 'Rust Tools', d: 'Erros do cargo check ao salvar, rustfmt e comandos do cargo', f: ['rs'], c: '#dea584', ic: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M5.5 18.5l2.1-2.1M16.4 7.6l2.1-2.1"/>' },
+  { id: 'gotools', n: 'Go Tools', d: 'gofmt ao salvar, go vet aponta erros e comandos do Go', f: ['go'], c: '#00add8', ic: '<text x="12" y="15.6" text-anchor="middle" font-family="Segoe UI,system-ui,sans-serif" font-size="9" font-weight="800" fill="currentColor" stroke="none">GO</text>' },
+  { id: 'cppb', n: 'C/C++ Build', d: 'Mostra erros de compilação ao salvar e compila e roda o arquivo', f: ['cpp'], c: '#659ad2', ic: '<text x="12" y="15" text-anchor="middle" font-family="Segoe UI,system-ui,sans-serif" font-size="7.6" font-weight="800" fill="currentColor" stroke="none">C++</text>' },
+  { id: 'phps', n: 'PHP Tools', d: 'Checa a sintaxe ao salvar e inicia o servidor do PHP', f: ['php'], c: '#8892bf', ic: '<rect x="4" y="4" width="16" height="7" rx="1.6"/><rect x="4" y="13" width="16" height="7" rx="1.6"/><path d="M8 7.5h.01M8 16.5h.01M12 7.5h4M12 16.5h4"/>' },
+  { id: 'rest', n: 'Cliente REST', d: 'Testa APIs com arquivos .http: clique em "Enviar pedido" e veja a resposta', f: [], c: '#F59E0B', ic: '<path d="M4 8h14M14.5 4.5L18 8l-3.5 3.5M20 16H6M9.5 12.5L6 16l3.5 3.5"/>' },
+  { id: 'supa', n: 'Supabase', d: 'Vê as tabelas e os dados do seu banco Supabase no editor', f: [], c: '#3ecf8e', ic: '<ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V6M5 12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8"/>' },
+  { id: 'todo', n: 'Tarefas TODO', d: 'Junta todos os TODO e FIXME do projeto numa lista e destaca no código', f: [], c: '#e2b93d', ic: '<path d="M4 6.5l1.6 1.6L8.6 5M4 12.5l1.6 1.6 3-3.1M5 18.5h3M11 7h9M11 13h9M11 19h9"/>' }
 ];
 
 /* Temas completos: interface (ui), código (syn) e terminal */
@@ -136,6 +136,16 @@ const RUN = {
 };
 
 const CHANGELOG = [
+  { v: '0.5.0', date: 'dezembro de 2026', title: 'Depurar, editar fotos, outras IAs e extensões de verdade', items: [
+    "Abrir qualquer arquivo sem abrir pasta (Ctrl+O; Abrir pasta agora é Ctrl+Alt+O): o arquivo abre numa aba própria, salva, roda com F5 e volta ao reabrir o NEXCODE.",
+    "Editor de fotos: brilho, contraste, luz, sombras, saturação, temperatura e nitidez; girar, espelhar e cortar; remover fundo automático (cor ou IA que roda no computador) ou manual com borracha, restaurar e varinha.",
+    "Sugestões no terminal enquanto digita: o resto do comando aparece em cinza e o Tab completa, com base no histórico, scripts do package.json, git, npm, pip, Django e arquivos do projeto.",
+    "Pontos de parada (bolinha vermelha, F9) e Executar e Depurar com visual novo para JavaScript, TypeScript, Python e Django: variáveis, observação, pilha de chamadas e passo a passo (Ctrl+F5 inicia).",
+    "Atualizações de verdade: Procurar atualizações mostra o progresso do download e as novidades, e o botão Reiniciar e atualizar instala.",
+    "NEX IA com outras IAs: Claude, ChatGPT, Gemini, DeepSeek, Groq, OpenRouter, Ollama (no seu computador, grátis) ou outro serviço compatível com a OpenAI.",
+    "Extensões do NEXCODE funcionando de verdade: Prettier, ESLint, Ruff, Git na margem, Tarefas TODO, Cliente REST (.http), Supabase, CSS ao vivo, ícones extras, Go, Rust, C/C++, PHP, Django, .venv, Flutter, Android, Electron e .NET, com ícones e descrições novos.",
+    "Extensões do VS Code pela Open VSX: temas, ícones, snippets e linguagens funcionam; as que só rodam código ativam o equivalente embutido do NEXCODE."
+  ] },
   { v: '0.4.4', date: 'dezembro de 2026', title: 'Entender o código, substituir no projeto e linha do tempo', items: [
     "Entender o código de verdade: ir para definição (F12), espiar definição (Alt+F12), ver onde é usado (Shift+F12) e renomear em todo o projeto (F2) em JavaScript/TypeScript (todos os arquivos do projeto entram na análise) e em Python (com o Jedi, instalado sozinho na primeira vez, usando o .venv do projeto). Autocompletar do Python entende o código (métodos de classes, funções de outros arquivos, bibliotecas instaladas).",
     "Pesquisar e substituir em todos os arquivos: maiúsculas/minúsculas, palavra inteira, expressão regular e filtro de arquivos; prévia de cada troca (antes riscado, depois em verde), escolher quais ocorrências trocar, ver o arquivo lado a lado antes de aplicar e substituir por arquivo.",

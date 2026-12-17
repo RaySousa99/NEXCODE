@@ -1,7 +1,7 @@
 {
   "name": "nexcode",
   "productName": "NEXCODE",
-  "version": "0.4.4",
+  "version": "0.5.0",
   "description": "Editor de código multi-linguagem com projetos prontos, terminal, extensões e sugestões inteligentes.",
   "main": "src/main/main.js",
   "author": "Ray Sousa",
@@ -17,8 +17,10 @@
     "@xterm/addon-fit": "0.10.0",
     "@xterm/xterm": "5.5.0",
     "electron-updater": "6.8.11",
+    "eslint-linter-browserify": "10.17.0",
     "monaco-editor": "0.52.2",
     "onnxruntime-web": "1.31.1",
+    "prettier": "3.10.3",
     "vscode-oniguruma": "2.0.1",
     "vscode-textmate": "9.4.1"
   },
@@ -50,7 +52,15 @@
       "!node_modules/onnxruntime-web/dist/ort.{all,jspi,node,webgpu,webgl,bundle}*",
       "!node_modules/onnxruntime-web/dist/ort.{js,mjs,min.js,min.mjs}",
       "!node_modules/onnxruntime-web/dist/*bundle*",
-      "!node_modules/onnxruntime-web/dist/ort.wasm.{js,mjs,min.mjs}"
+      "!node_modules/onnxruntime-web/dist/ort.wasm.{js,mjs,min.mjs}",
+      "!node_modules/prettier/**/*.mjs",
+      "!node_modules/prettier/**/*.d.ts",
+      "!node_modules/prettier/index.cjs",
+      "!node_modules/prettier/doc.js",
+      "!node_modules/prettier/internal/**",
+      "!node_modules/prettier/bin/**",
+      "!node_modules/prettier/plugins/{acorn,angular,flow,glimmer,graphql,meriyah}.js",
+      "!node_modules/eslint-linter-browserify/linter.{js,min.js,mjs}"
     ],
     "asarUnpack": [
       "node_modules/@lydell/**"

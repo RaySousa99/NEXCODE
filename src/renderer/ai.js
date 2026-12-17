@@ -99,6 +99,27 @@
   async function refreshStatus() { try { state.status = await A.nex.ai.status(); } catch { state.status = { hasKey: false }; } render(); }
   const t = (k, p) => A.t(k, p);
 
+  /* provedores: Claude e outras IAs (a lista e o estado vêm do processo principal) */
+  const CLAUDE_NAMES = { 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-opus-5-5': 'Opus 5.5', 'claude-haiku-5-5': 'Haiku 5.5', 'claude-fable-5-2': 'Fable 5.2' };
+  function providers() {
+    const st = state.status || {};
+    return st.providers || [{ id: 'anthropic', name: 'Claude (Anthropic)', configured: !!st.hasKey, hint: st.hint || '', models: st.models || Object.keys(CLAUDE_NAMES), keyUrl: 'https://platform.claude.com/settings/keys', placeholder: 'sk-ant-…' }];
+  }
+  function active() {
+    const S = A.settings(), list = providers().filter((p) => p.configured);
+    const prov = list.find((p) => p.id === (S.aiProvider || 'anthropic')) || list[0] || null;
+    if (!prov) return { prov: null, model: '' };
+    const want = prov.id === 'anthropic' ? (S.aiModel || 'claude-sonnet-5-5') : (S.aiModels || {})[prov.id];
+    return { prov, model: prov.models.includes(want) ? want : prov.models[0] || '' };
+  }
+  const modelName = (pid, m) => (pid === 'anthropic' ? CLAUDE_NAMES[m] || m : m);
+  function choose(pid, model) {
+    const S = A.settings();
+    A.setSetting('aiProvider', pid);
+    if (pid === 'anthropic') A.setSetting('aiModel', model);
+    else A.setSetting('aiModels', { ...(S.aiModels || {}), [pid]: model });
+  }
+
   function systemPrompt() {
     const P = A.project();
     const lang = A.settings().lang || 'pt';
@@ -222,23 +243,27 @@
         } else if (ev.type === 'content_block_stop') {
           const b = blocks[ev.index];
           if (b?.type === 'tool_use') { try { b.input = b._json ? JSON.parse(b._json) : {}; } catch { b.input = {}; } delete b._json; }
-        } else if (ev.type === 'message_delta') { if (ev.delta?.stop_reason) stop = ev.delta.stop_reason; if (ev.usage?.output_tokens) state.usage.lastOut = ev.usage.output_tokens; }
+        } else if (ev.type === 'message_delta') { if (ev.delta?.stop_reason) stop = ev.delta.stop_reason; if (ev.usage?.output_tokens) state.usage.lastOut = ev.usage.output_tokens; if (ev.usage?.input_tokens) state.usage.input += ev.usage.input_tokens; }
         onUpdate(blocks);
       });
+      const { prov, model } = active();
+      const pid = prov?.id || 'anthropic';
+      // blocos de raciocínio de outra IA não têm assinatura: o Claude recusaria, então ficam de fora
+      const messages = pid === 'anthropic' ? state.messages.map((m) => (m.role === 'assistant' && Array.isArray(m.content) ? { ...m, content: m.content.filter((b) => b.type !== 'thinking' || b.signature) } : m)) : state.messages;
       A.nex.ai.stream(id, {
-        model: A.settings().aiModel || 'claude-sonnet-5-5',
+        model,
         max_tokens: 16000,
         system: [{ type: 'text', text: systemPrompt(), cache_control: { type: 'ephemeral' } }],
         tools: TOOLS,
-        messages: state.messages
-      }).catch((err) => { if (listeners.has(id)) finish({ error: A.errMsg(err) }); });
+        messages
+      }, pid).catch((err) => { if (listeners.has(id)) finish({ error: A.errMsg(err) }); });
     });
   }
 
   async function send(text, { context = true } = {}) {
     text = String(text || '').trim();
     if (!text || state.busy) return;
-    if (!state.status?.hasKey) { render(); return; }
+    if (!active().prov) { render(); return; }
     const ctx = context && A.settings().aiContext !== false ? A.editorContext() : null;
     let full = text;
     if (ctx?.selection) full += `\n\n[Seleção em ${ctx.file}, linhas ${ctx.selStart}–${ctx.selEnd}]\n\`\`\`\n${ctx.selection}\n\`\`\``;
@@ -294,7 +319,7 @@
   function friendlyError(err) {
     const m = A.errMsg(err);
     const code = m.split(':')[0];
-    const map = { NEXIA_NO_KEY: 'ai.err.noKey', NEXIA_KEY_REJECTED: 'ai.err.key', NEXIA_RATE: 'ai.err.rate', NEXIA_OVERLOADED: 'ai.err.overloaded', NEXIA_CREDIT: 'ai.err.credit', NEXIA_BAD_KEY: 'ai.err.badKey' };
+    const map = { NEXIA_NO_KEY: 'ai.err.noKey', NEXIA_KEY_REJECTED: 'ai.err.key', NEXIA_RATE: 'ai.err.rate', NEXIA_OVERLOADED: 'ai.err.overloaded', NEXIA_CREDIT: 'ai.err.credit', NEXIA_BAD_KEY: 'ai.err.badKey', NEXIA_OFFLINE_LOCAL: 'ai.err.ollama', NEXIA_NO_MODELS_LOCAL: 'ai.err.ollamaModels', NEXIA_NO_MODELS: 'ai.err.noModels', NEXIA_BAD_URL: 'ai.err.badUrl', NEXIA_MODEL: 'ai.err.model', NEXIA_NO_TOOLS: 'ai.err.noTools' };
     if (map[code]) return t(map[code]);
     if (/fetch failed|ENOTFOUND|ECONNRESET|network/i.test(m)) return t('ai.err.network');
     return m;
@@ -321,19 +346,37 @@
     const focused = document.activeElement?.id === 'aiInput';
     if (!st) { box.innerHTML = `<div class="ai"><div class="dj-muted">${escHtml(t('scm.loading'))}</div></div>`; return; }
     const S = A.settings();
-    const modelNames = { 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-opus-5-5': 'Opus 5.5', 'claude-haiku-5-5': 'Haiku 5.5', 'claude-fable-5-2': 'Fable 5.2' };
+    const cur = active();
+    const configuredList = providers().filter((p) => p.configured);
     const header = `<header class="ai-head"><h2><span class="ai-star">✦</span> NEX IA</h2>
-      ${st.hasKey ? `<select id="aiModel" title="${escHtml(t('ai.model'))}">${(st.models || Object.keys(modelNames)).map((m) => `<option value="${m}"${(S.aiModel || 'claude-sonnet-5-5') === m ? ' selected' : ''}>${escHtml(modelNames[m] || m)}</option>`).join('')}</select>
+      ${cur.prov ? `<select id="aiModel" title="${escHtml(t('ai.model'))}">${configuredList.map((p) => `<optgroup label="${escHtml(p.name)}">${p.models.map((m) => `<option value="${escHtml(p.id + '|' + m)}"${cur.prov.id === p.id && cur.model === m ? ' selected' : ''}>${escHtml(modelName(p.id, m))}</option>`).join('')}</optgroup>`).join('')}</select>
       <button class="ib" data-ai="new" title="${escHtml(t('ai.newChat'))}">＋</button><button class="ib" data-ai="settings" title="${escHtml(t('ai.settings'))}">⚙</button>` : ''}</header>`;
-    if (!st.hasKey || state.showSettings) {
+    if (!cur.prov || state.showSettings) {
+      const openId = state.openProv ?? (cur.prov ? null : 'anthropic');
+      const cards = providers().map((p) => {
+        const open = openId === p.id;
+        const badges = `${p.free ? `<em class="aip-badge free">${escHtml(t('ai.p.free'))}</em>` : ''}${p.local ? `<em class="aip-badge local">${escHtml(t('ai.p.local'))}</em>` : ''}`;
+        const stateTxt = p.configured ? `<span class="aip-ok">● ${escHtml(p.hint ? t('ai.p.connectedKey', { h: p.hint }) : t('ai.p.connected'))} · ${escHtml(t('ai.p.models', { n: p.models.length }))}</span>` : `<span class="aip-off">${escHtml(t('ai.p.notConnected'))}</span>`;
+        let body = '';
+        if (open) {
+          body = `<div class="aip-body"><p>${escHtml(t('ai.p.help.' + p.id))}</p>
+            ${p.keyUrl ? `<p><a data-href="${escHtml(p.keyUrl)}">${escHtml(p.noKey ? t('ai.p.download') : t('ai.p.getKey'))} ↗</a></p>` : ''}
+            ${p.editUrl ? `<label class="aip-lab">${escHtml(t('ai.p.url'))}<input id="aiUrl" value="${escHtml(p.base || '')}" placeholder="http://localhost:1234/v1" spellcheck="false"></label>` : ''}
+            ${p.noKey ? '' : `<label class="aip-lab">${escHtml(t(p.keyOptional ? 'ai.p.keyOptional' : 'ai.p.key'))}<input id="aiKey" type="password" placeholder="${escHtml(p.configured && p.hint ? '•••• ' + p.hint : p.placeholder || '')}" autocomplete="off" spellcheck="false"></label>`}
+            <div class="dj-row"><button class="btn sm pri" data-ai="saveKey" data-prov="${p.id}">${escHtml(t(p.noKey ? 'ai.p.connect' : p.configured ? 'ai.replaceKey' : 'ai.saveKey'))}</button>
+            ${p.configured && p.id !== 'anthropic' ? `<button class="btn sm" data-ai="refreshModels" data-prov="${p.id}">${escHtml(t('ai.p.refresh'))}</button>` : ''}
+            ${p.configured ? `<button class="btn sm" data-ai="clearKey" data-prov="${p.id}">${escHtml(t(p.noKey ? 'ai.p.disconnect' : 'ai.removeKey'))}</button>` : ''}</div>
+            ${state.keyError && state.keyErrorProv === p.id ? `<div class="dj-error">${escHtml(state.keyError)}</div>` : ''}</div>`;
+        }
+        return `<div class="aip${open ? ' open' : ''}${p.configured ? ' on' : ''}"><button class="aip-head" data-ai-prov="${p.id}"><span class="aip-name">${escHtml(p.name)}${badges}</span>${stateTxt}</button>${body}</div>`;
+      }).join('');
       box.innerHTML = `<div class="ai">${header}<div class="ai-setup">
-        ${st.hasKey ? `<div class="dj-state ok">${escHtml(t('ai.keySaved', { h: st.hint }))}</div>` : `<p>${escHtml(t('ai.setup1'))}</p><ol><li>${escHtml(t('ai.setup2'))} <a data-href="https://platform.claude.com/settings/keys">platform.claude.com</a></li><li>${escHtml(t('ai.setup3'))}</li><li>${escHtml(t('ai.setup4'))}</li></ol>`}
-        <div class="dj-row"><input id="aiKey" type="password" placeholder="sk-ant-…" autocomplete="off" spellcheck="false"><button class="btn sm pri" data-ai="saveKey">${escHtml(t(st.hasKey ? 'ai.replaceKey' : 'ai.saveKey'))}</button></div>
-        <div class="ai-note">${escHtml(t(st.encrypted ? 'ai.keySafe' : 'ai.keyPlain'))} ${escHtml(t('ai.cost'))}</div>
-        ${st.hasKey ? `<label class="ai-check"><input type="checkbox" id="aiAuto"${S.aiAutoApply ? ' checked' : ''}> ${escHtml(t('ai.autoApply'))}</label>
+        <p>${escHtml(t(cur.prov ? 'ai.p.intro2' : 'ai.p.intro'))}</p>
+        <div class="aip-list">${cards}</div>
+        <div class="ai-note">${escHtml(t(st.encrypted ? 'ai.keySafe' : 'ai.keyPlain'))} ${escHtml(t('ai.p.cost'))}</div>
+        ${cur.prov ? `<label class="ai-check"><input type="checkbox" id="aiAuto"${S.aiAutoApply ? ' checked' : ''}> ${escHtml(t('ai.autoApply'))}</label>
         <label class="ai-check"><input type="checkbox" id="aiCtx"${S.aiContext !== false ? ' checked' : ''}> ${escHtml(t('ai.sendContext'))}</label>
-        <div class="dj-row"><button class="btn sm" data-ai="back">${escHtml(t('ai.back'))}</button><button class="btn sm" data-ai="clearKey">${escHtml(t('ai.removeKey'))}</button></div>` : ''}
-        ${state.keyError ? `<div class="dj-error">${escHtml(state.keyError)}</div>` : ''}
+        <div class="dj-row"><button class="btn sm" data-ai="back">${escHtml(t('ai.back'))}</button></div>` : ''}
       </div></div>`;
       return;
     }
@@ -386,6 +429,7 @@
     const code = el.closest('.ai-code');
     if (code && el.closest('[data-ai-copy]')) { A.copy(code.querySelector('code').textContent); A.toast(t('ai.copied'), 'ok'); return; }
     if (code && el.closest('[data-ai-insert]')) { A.insert(code.querySelector('code').textContent); return; }
+    const provBtn = el.closest('[data-ai-prov]'); if (provBtn) { state.openProv = state.openProv === provBtn.dataset.aiProv ? '' : provBtn.dataset.aiProv; state.keyError = ''; render(); return; }
     const a = el.closest('[data-ai]')?.dataset.ai; if (!a) return;
     const box = A.container();
     if (a === 'send') { const input = box.querySelector('#aiInput'); const v = input.value; input.value = ''; send(v); }
@@ -393,16 +437,21 @@
     else if (a === 'new') newChat();
     else if (a === 'settings') { state.showSettings = true; state.keyError = ''; render(); }
     else if (a === 'back') { state.showSettings = false; render(); }
-    else if (a === 'saveKey') {
-      const key = box.querySelector('#aiKey').value;
-      state.keyError = ''; el.disabled = true;
-      try { state.status = await A.nex.ai.setKey(key); state.showSettings = false; A.toast(t('ai.keyOk'), 'ok'); }
-      catch (err) { state.keyError = friendlyError(err); }
+    else if (a === 'saveKey' || a === 'refreshModels') {
+      const pid = el.closest('[data-prov]').dataset.prov;
+      const key = box.querySelector('#aiKey')?.value || '', url = box.querySelector('#aiUrl')?.value || '';
+      state.keyError = ''; el.disabled = true; el.textContent = t('ai.p.checking');
+      try {
+        state.status = a === 'saveKey' ? await A.nex.ai.setKey(pid, key, url) : await A.nex.ai.models(pid);
+        const p = providers().find((x) => x.id === pid);
+        if (a === 'saveKey') { choose(pid, active().prov?.id === pid ? active().model : (pid === 'anthropic' ? 'claude-sonnet-5-5' : p.models[0])); state.showSettings = false; state.openProv = null; }
+        A.toast(t('ai.p.ready', { n: p.name, m: p.models.length }), 'ok');
+      } catch (err) { state.keyError = friendlyError(err); state.keyErrorProv = pid; }
       render();
-    } else if (a === 'clearKey') { state.status = await A.nex.ai.clearKey(); state.showSettings = false; render(); }
+    } else if (a === 'clearKey') { const pid = el.closest('[data-prov]')?.dataset.prov || 'anthropic'; state.status = await A.nex.ai.clearKey(pid); render(); }
   }
   function onChange(event) {
-    if (event.target.id === 'aiModel') A.setSetting('aiModel', event.target.value);
+    if (event.target.id === 'aiModel') { const [pid, ...m] = event.target.value.split('|'); choose(pid, m.join('|')); }
     if (event.target.id === 'aiAuto') A.setSetting('aiAutoApply', event.target.checked);
     if (event.target.id === 'aiCtx') A.setSetting('aiContext', event.target.checked);
   }
@@ -411,7 +460,7 @@
     if (event.target.id === 'aiKey' && event.key === 'Enter') A.container().querySelector('[data-ai="saveKey"]').click();
   }
 
-  const api = { init, send, stop, newChat, render, refreshStatus, onClick, onChange, onKey, isBusy: () => state.busy, hasKey: () => !!state.status?.hasKey, markdown, lineDiff, replaceOnce, TOOLS };
+  const api = { init, send, stop, newChat, render, refreshStatus, onClick, onChange, onKey, isBusy: () => state.busy, hasKey: () => !!active().prov, activeProvider: () => active(), markdown, lineDiff, replaceOnce, TOOLS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.NexAI = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -3,7 +3,7 @@
 Editor de código multi-linguagem para Windows, feito com Electron e o mesmo editor do VS Code (Monaco).
 Cria projetos prontos, instala o que cada linguagem precisa, roda o código num terminal de verdade e ajuda a digitar com sugestões e correções automáticas.
 
-**Versão atual:** 0.4.4 · gratuito
+**Versão atual:** 0.5.0 · gratuito
 
 ![NEXCODE rodando um projeto Django com editor dividido, terminal e sugestão de linha inteira](docs/capa.webp)
 
@@ -50,6 +50,13 @@ O NEXCODE instalado confere os Releases ao abrir e a cada 4 horas, baixa a vers�
 - **Git visual:** histórico em gráfico, comparação lado a lado e resolução de conflitos com botões.
 - **Configurações** em seções, com pesquisa, e exportar/importar para outro computador. **Boas-vindas** com as novidades de cada versão (abre sozinha depois de atualizar).
 
+## Novidades da 0.5.0
+
+- **Executar e Depurar** (Ctrl+F5) para JavaScript, TypeScript, Python e Django, com pontos de parada (F9), variáveis, pilha de chamadas e passo a passo.
+- **NEX IA com várias IAs**: Claude, ChatGPT, Gemini, DeepSeek, Groq, OpenRouter, Ollama (grátis, no seu computador) ou qualquer serviço compatível com a OpenAI.
+- **Extensões que funcionam de verdade**: Prettier, ESLint, Ruff, Git na margem, Tarefas TODO, Cliente REST, Supabase, CSS ao vivo, Go, Rust, C/C++, PHP e mais; e extensões do VS Code pela Open VSX (temas, ícones, snippets e linguagens).
+- **Abrir arquivo sem pasta** (Ctrl+O), **editor de fotos** com remover fundo, **sugestões no terminal** com Tab e **atualização automática** com progresso.
+
 ## Novidades da 0.4.4
 
 - **Entender o código** em JavaScript/TypeScript e Python: ir para definição (F12), ver onde é usado (Shift+F12) e renomear em todo o projeto (F2).
@@ -59,7 +66,7 @@ O NEXCODE instalado confere os Releases ao abrir e a cada 4 horas, baixa a vers�
 
 ## Novidades da 0.4.3
 
-- **NEX IA**: conversa com o Claude (Anthropic) que lê o projeto e propõe alterações, aplicadas só com a sua aprovação. Precisa de uma chave de API em console.anthropic.com.
+- **NEX IA**: conversa com a IA que lê o projeto e propõe alterações, aplicadas só com a sua aprovação.
 - **Modelos para clientes** no Novo projeto: landing page, institucional, cardápio, agendamento, portfólio e catálogo, já com nome, WhatsApp e cores do cliente.
 - **Visualizar site**: computador em tela cheia no editor; celular e tablet como aparelho solto e arrastável.
 - **Instalador novo** com escolha de pasta e atalhos, e correção do projeto excluído fora do NEXCODE.

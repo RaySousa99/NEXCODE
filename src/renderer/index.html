@@ -77,12 +77,12 @@
     <section id="vDjango" class="sview" hidden><div class="sbody" id="djangoView"></div></section>
     <section id="vDebug" class="sview" hidden>
       <div class="sh"><span data-i18n="dbg.title"></span></div>
-      <div class="dbg-top"><button class="btn pri" id="dbgGo" type="button"></button><select id="dbgCfg" aria-label="Configuração"></select></div>
+      <div class="dbg-card" id="dbgCard"><div class="dbg-target" id="dbgTarget"></div><select id="dbgCfg" data-i18n-title="dbg.cfgTitle"></select><div class="dbg-ctl" id="dbgCtl" hidden></div><button class="btn dbg-go" id="dbgGo" type="button"></button></div>
       <div class="sbody dbg-body" id="dbgView">
         <p class="dbg-help" id="dbgHelp" data-i18n="dbg.help"></p>
-        <details class="dbg-sec" open><summary data-i18n="dbg.vars"></summary><div id="dbgVars"></div></details>
+        <details class="dbg-sec" open><summary><span data-i18n="dbg.vars"></span><small id="dbgVarsN"></small></summary><div id="dbgVars"></div></details>
         <details class="dbg-sec" id="dbgWatchSec" open><summary><span data-i18n="dbg.watch"></span><button class="ib" id="dbgWatchAdd" type="button" data-i18n-title="dbg.addWatch">+</button></summary><input class="t dbg-win" id="dbgWatchIn" hidden data-i18n-ph="dbg.addWatchPh" spellcheck="false"><div id="dbgWatch"></div></details>
-        <details class="dbg-sec" open><summary data-i18n="dbg.stack"></summary><div id="dbgStack"></div></details>
+        <details class="dbg-sec" open><summary><span data-i18n="dbg.stack"></span><small id="dbgStackN"></small></summary><div id="dbgStack"></div></details>
         <details class="dbg-sec" open><summary><span data-i18n="dbg.bps"></span><small id="dbgBpsN"></small><button class="ib" id="dbgBpsOff" type="button" data-i18n-title="dbg.bpsOff">◌</button><button class="ib" id="dbgBpsClear" type="button" data-i18n-title="dbg.bpsClear">⨯</button></summary><div id="dbgBps"></div></details>
       </div>
     </section>
@@ -274,6 +274,7 @@
 <script src="image-core.js"></script>
 <script src="image-editor.js"></script>
 <script src="vscode-ext.js"></script>
+<script src="nex-exts.js"></script>
 <script src="intel.js"></script>
 <script src="format.js"></script>
 <script src="editor-layout.js"></script>

@@ -140,4 +140,4 @@ async function request(root, req, timeout = 20000) {
   });
 }
 
-module.exports = { init, request, stop, findPython, ensureDebugpy };
+module.exports = { init, request, stop, findPython, ensureDebugpy, installPkg };

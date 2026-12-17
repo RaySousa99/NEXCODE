@@ -10,6 +10,7 @@ const terminals = require('./terminals');
 const server = require('./server');
 const django = require('./django');
 const ai = require('./ai');
+const exttools = require('./exttools');
 const device = require('./device');
 const pyintel = require('./pyintel');
 const history = require('./history');
@@ -121,6 +122,7 @@ app.whenReady().then(() => {
     return net.fetch(pathToFileURL(file).toString());
   });
   ai.init(app.getPath('userData'));
+  exttools.init(app.getPath('userData'));
   pyintel.init(app.getPath('userData'), (st) => send('py:status', st));
   history.init(app.getPath('userData'));
   models.init(app.getPath('userData'));
@@ -345,7 +347,7 @@ ipcMain.handle('fs:write', async (_e, root, rel, content) => {
   const full = projectPath(root, rel);
   await fsp.mkdir(path.dirname(full), { recursive: true });
   await fsp.writeFile(full, content, 'utf8');
-  if (/\.(html?|css|js)$/i.test(rel)) server.reload();
+  if (/\.(html?|css|js)$/i.test(rel)) server.reload(150, rel);
   return true;
 });
 ipcMain.handle('fs:mkdir', async (_e, root, rel) => { await fsp.mkdir(projectPath(root, rel), { recursive: true }); return true; });
@@ -698,14 +700,24 @@ ipcMain.on('device:event', (e, ev) => {
   send('device:event', ev);
 });
 
+/* ---------- Extensões do NEXCODE: ferramentas, HTTP e chaves ---------- */
+ipcMain.handle('ext:run', (_e, tool, args, opts) => exttools.run(String(tool), args, opts || {}));
+ipcMain.handle('ext:http', (_e, req) => exttools.http(req));
+ipcMain.handle('ext:eslint', (_e, text, rel) => require('./eslintrun').verify(text, rel));
+ipcMain.handle('ext:eslintFix', (_e, text, rel) => require('./eslintrun').fix(text, rel));
+ipcMain.handle('ext:liveCss', (_e, on) => { server.setHotCss(on); return true; });
+ipcMain.handle('ext:secretGet', (_e, name) => (/^supa:/.test(String(name)) ? exttools.secretGet(name) : ''));
+ipcMain.handle('ext:secretSet', (_e, name, value) => (/^supa:/.test(String(name)) ? exttools.secretSet(name, value) : false));
+
 /* ---------- NEX IA ---------- */
 ipcMain.handle('ai:status', () => ai.status());
-ipcMain.handle('ai:setKey', (_e, key) => ai.setKey(key));
-ipcMain.handle('ai:clearKey', () => ai.clearKey());
-ipcMain.handle('ai:stream', async (_e, id, body) => {
+ipcMain.handle('ai:setKey', (_e, provider, key, url) => (key === undefined && url === undefined ? ai.setKey(provider) : ai.setKey(provider, key ?? '', url ?? '')));
+ipcMain.handle('ai:models', (_e, provider) => ai.refreshModels(String(provider)));
+ipcMain.handle('ai:clearKey', (_e, provider) => ai.clearKey(provider || 'anthropic'));
+ipcMain.handle('ai:stream', async (_e, id, body, provider) => {
   // o fim vai pelo mesmo canal dos eventos: assim a janela sempre recebe todos os eventos antes do "terminou"
   const key = String(id);
-  try { const finished = await ai.stream(key, body, (event) => send('ai:event', { id: key, event })); send('ai:event', { id: key, done: true, finished }); }
+  try { const finished = await ai.stream(key, body, (event) => send('ai:event', { id: key, event }), provider || 'anthropic'); send('ai:event', { id: key, done: true, finished }); }
   catch (err) { send('ai:event', { id: key, done: true, error: String(err?.message || err) }); }
   return true;
 });

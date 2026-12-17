@@ -4,7 +4,8 @@ const fs = require('fs');
 const path = require('path');
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff', '.mp4': 'video/mp4', '.mp3': 'audio/mpeg', '.txt': 'text/plain; charset=utf-8' };
-const RELOAD_ONLY = '<script>(()=>{try{new EventSource("/__nexcode_reload").onmessage=()=>location.reload()}catch(e){}})()</script>';
+// "css": troca só as folhas de estilo (sem recarregar a página nem perder o que foi digitado); o resto recarrega
+const RELOAD_ONLY = '<script>(()=>{try{new EventSource("/__nexcode_reload").onmessage=(e)=>{if(e.data==="css"){for(const l of document.querySelectorAll(\'link[rel="stylesheet"]\')){const u=new URL(l.href);u.searchParams.set("nx",Date.now());l.href=u.href}}else location.reload()}}catch(e){}})()</script>';
 /* Inspecionar (só quando a página está dentro da visualização do NEXCODE): destaca o elemento sob o mouse e,
    no clique, manda para o editor a tag, id, classes e texto, para o NEXCODE abrir a linha do código. */
 const INSPECT = `<script>(()=>{if(window.parent===window)return;let on=false,box=null;
@@ -65,13 +66,16 @@ function start(dir, wanted) {
 /* ---------- Atualização em tempo real ----------
    reload() avisa todas as páginas abertas (site estático e Django pelo proxy).
    Vários avisos seguidos viram um só; mudança em .py espera o servidor Django reiniciar. */
-let reloadTimer = null, reloadDelay = 0;
-function reload(delay = 150) {
+let reloadTimer = null, reloadDelay = 0, onlyCss = true, hotCss = false;
+function setHotCss(v) { hotCss = !!v; }
+function reload(delay = 150, rel = '') {
   reloadDelay = Math.max(reloadDelay, delay);
+  onlyCss = onlyCss && /\.css$/i.test(String(rel));
   clearTimeout(reloadTimer);
   reloadTimer = setTimeout(() => {
-    reloadDelay = 0;
-    for (const c of clients) c.write('data: reload\n\n');
+    const kind = hotCss && onlyCss ? 'css' : 'reload';
+    reloadDelay = 0; onlyCss = true;
+    for (const c of clients) c.write(`data: ${kind}\n\n`);
   }, reloadDelay);
 }
 
@@ -85,7 +89,7 @@ function watch(dir) {
     watcher = fs.watch(dir, { recursive: true }, (_event, name) => {
       const rel = String(name || '');
       if (!rel || IGNORED.test(rel)) return;
-      reload(/\.py$/i.test(rel) ? 1800 : 150);
+      reload(/\.py$/i.test(rel) ? 1800 : 150, rel);
     });
     watcher.on('error', () => unwatch());
     watchedRoot = dir;
@@ -154,4 +158,4 @@ function stopProxy() { if (proxy) { proxy.close(); proxy.closeAllConnections?.()
 function stopStatic() { if (srv) { srv.close(); srv.closeAllConnections?.(); srv = null; } if (!proxy) { unwatch(); closeClients(); } }
 function stop() { stopProxy(); stopStatic(); }
 
-module.exports = { start, startProxy, reload, watch, stop, stopProxy, stopStatic };
+module.exports = { start, startProxy, reload, watch, stop, stopProxy, stopStatic, setHotCss };
