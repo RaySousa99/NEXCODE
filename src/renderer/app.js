@@ -14,7 +14,10 @@ const debounce = (fn, ms) => { let h; return (...a) => { clearTimeout(h); h = se
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const extOf = (p) => { const n = p.split('/').pop(); return n.includes('.') ? n.split('.').pop().toLowerCase() : ''; };
 const parentOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
-const baseName = (p) => p.split('/').pop();
+const baseName = (p) => p.split(/[\\/]/).pop();
+/* arquivo avulso: caminho completo do computador, aberto sem abrir a pasta como projeto */
+const isLoose = (p) => /^([A-Za-z]:[\\/]|\\\\|\/)/.test(p || '');
+const imgUrl = (p) => (isLoose(p) ? nex.loose.dataUrl(p) : nex.dataUrl(P.root, p));
 const errMsg = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
 const info = await nex.info();
@@ -22,7 +25,7 @@ const WIN = info.platform === 'win32';
 if (WIN) document.body.classList.add('win');
 const store = await nex.store.get();
 const FONTS = { cascadia: '"Cascadia Code", "Cascadia Mono", Consolas, monospace', consolas: 'Consolas, "Courier New", monospace', jetbrains: '"JetBrains Mono", Consolas, monospace', fira: '"Fira Code", Consolas, monospace' };
-const DEF = {
+const DEF = { termSuggest: true, iconTheme: '',
   lang: 'pt', fontSize: 14, fontFamily: 'cascadia', tabSize: 2, wrap: false, minimap: true, lineNumbers: true, cursorStyle: 'line', smoothCaret: true,
   inlineSuggest: true, suggestions: true, autoCloseBrackets: true, autoHtmlClose: true, autoHtmlTags: true, autoFixTypos: true, autoSemicolon: true, autoCloseLine: true, pythonColon: true,
   formatOnPaste: true, formatOnType: true, formatOnSave: false,
@@ -68,7 +71,11 @@ for (const th of THEMES) {
     { token: 'number', foreground: c(s.num) }, { token: 'comment', foreground: c(s.com), fontStyle: 'italic' }, { token: 'type', foreground: c(s.type) }, { token: 'type.identifier', foreground: c(s.type) },
     { token: 'identifier', foreground: c(s.vr) }, { token: 'variable', foreground: c(s.vr) }, { token: 'predefined', foreground: c(s.fn) }, { token: 'function', foreground: c(s.fn) },
     { token: 'tag', foreground: c(s.tag) }, { token: 'metatag', foreground: c(s.tag) }, { token: 'attribute.name', foreground: c(s.attr) }, { token: 'attribute.value', foreground: c(s.str) },
-    { token: 'annotation', foreground: c(s.num) }, { token: 'delimiter', foreground: c(s.fg) }, { token: 'regexp', foreground: c(s.num) }],
+    { token: 'annotation', foreground: c(s.num) }, { token: 'delimiter', foreground: c(s.fg) }, { token: 'regexp', foreground: c(s.num) },
+    // nomes usados pelas gramáticas TextMate (linguagens vindas de extensões do VS Code)
+    { token: 'keyword.control', foreground: c(s.ctl) }, { token: 'storage', foreground: c(s.kw) }, { token: 'storage.type', foreground: c(s.type) }, { token: 'constant.numeric', foreground: c(s.num) }, { token: 'constant.language', foreground: c(s.kw) },
+    { token: 'entity.name.function', foreground: c(s.fn) }, { token: 'support.function', foreground: c(s.fn) }, { token: 'entity.name.type', foreground: c(s.type) }, { token: 'support.type', foreground: c(s.type) }, { token: 'entity.name.class', foreground: c(s.type) },
+    { token: 'entity.name.tag', foreground: c(s.tag) }, { token: 'entity.other.attribute-name', foreground: c(s.attr) }, { token: 'variable', foreground: c(s.vr) }, { token: 'punctuation', foreground: c(s.fg) }, { token: 'markup.heading', foreground: c(s.kw), fontStyle: 'bold' }],
     colors: { 'editor.background': s.bg, 'editor.foreground': s.fg, 'editorLineNumber.foreground': s.ln, 'editorLineNumber.activeForeground': s.fg, 'editor.selectionBackground': s.sel, 'editor.lineHighlightBackground': s.sel + '44', 'editor.lineHighlightBorder': '#00000000', 'editorCursor.foreground': u.acc2, 'editorGutter.background': s.bg, 'minimap.background': s.bg, 'editorGhostText.foreground': th.type === 'light' ? '#9aa3b2' : '#66768f', 'editorWidget.background': u.p1, 'editorWidget.border': u.ln, 'editorSuggestWidget.background': u.p1, 'editorSuggestWidget.border': u.ln, 'editorSuggestWidget.selectedBackground': u.sel, 'editorHoverWidget.background': u.p1, 'editorHoverWidget.border': u.ln, 'input.background': u.bg, 'input.border': u.ln, 'focusBorder': u.acc2, 'list.hoverBackground': u.p2, 'editorIndentGuide.background1': u.ln + '88', 'editorBracketMatch.border': u.acc2 } });
 }
 const editorOpts = () => ({
@@ -127,6 +134,9 @@ function bindEditor(editor, groupId) {
   editor.onMouseDown((event) => {
     if (event.target.type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN && event.target.position) toggleBreakpoint(groupId, event.target.position.lineNumber);
   });
+  // ponto apagado ao passar o mouse na margem, como no VS Code
+  editor.onMouseMove((event) => { const g = groups.get(groupId); if (g) bpHint(g, event.target.type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN ? event.target.position?.lineNumber : 0); });
+  editor.onMouseLeave(() => { const g = groups.get(groupId); if (g) bpHint(g, 0); });
 }
 let fixCount = 0;
 const attachSmart = NexSmart.install(monaco, () => SET, (m) => {
@@ -339,28 +349,64 @@ $('#portsList').addEventListener('click', (event) => {
   nex.openUrl(`http://${host}:${port}`, SET.browser).catch((err) => toast(errMsg(err), 'err'));
 });
 setInterval(() => { if (panelOpen() && selectedPanel === 'ports') refreshPorts(); }, 5000);
-const debugBreakpoints = new Map(), debugMessages = [], pendingDebugEvents = [];
-let debugSessionId = null, debugStarting = false, debugStatusKey = 'debug.idle', debugStatusParams = {};
-function renderBreakpointDecorations(group) {
-  const tab = activeTab(group), lines = tab?.kind === 'file' ? [...(debugBreakpoints.get(tab.p) || [])] : [];
-  group.breakpointDecorations = group.editor.deltaDecorations(group.breakpointDecorations, lines.map((line) => ({
+/* ================= Executar e Depurar =================
+   Pontos de interrupção (ponto vermelho ao lado do número da linha, como no VS Code), sessões de depuração
+   de Node.js/TypeScript e Python (debugpy), painel lateral com variáveis, observação, pilha e pontos,
+   barra flutuante de controles e console de depuração no painel de baixo. */
+const DEBUGGABLE = /\.(m?js|cjs|ts|mts|cts|py)$/i;
+const bps = new Map();           // rel -> Map(line -> ativo?)
+let bpsAllOff = false;           // "desativar todos"
+const debugMessages = [], pendingDebugEvents = [];
+let debugSessionId = null, debugKind = null, debugStarting = false, debugStatusKey = 'debug.idle', debugStatusParams = {};
+let dbgFrames = [], dbgFrame = 0, dbgLastConfig = null, dbgWatch = [], dbgPausedAt = null;
+const dbgOpen = new Set(['s:0']); // nós abertos na árvore de variáveis
+const activeLines = (rel) => [...(bps.get(rel) || [])].filter(([, on]) => on && !bpsAllOff).map(([l]) => l);
+function bpRender(rel) {
+  const d = docs.get(rel); if (!d) return;
+  const map = bps.get(rel) || new Map();
+  d.bpIds = d.model.deltaDecorations(d.bpIds || [], [...map].map(([line, on]) => ({
     range: new monaco.Range(line, 1, line, 1),
-    options: { glyphMarginClassName: 'nex-breakpoint', glyphMarginHoverMessage: { value: t('debug.breakpoint', { file: tab.p, line }) } }
+    options: { stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges, glyphMarginClassName: 'nex-bp' + (on && !bpsAllOff ? '' : ' off'), glyphMarginHoverMessage: { value: t(on ? 'dbg.bpHover' : 'dbg.bpHoverOff', { line }) } }
   })));
+  d.bpKey = [...map.keys()].join(',');
 }
-function setBreakpointLines(rel, lines) {
-  const next = new Set([...lines].filter((line) => Number.isInteger(line) && line > 0));
-  if (next.size) debugBreakpoints.set(rel, next); else debugBreakpoints.delete(rel);
-  for (const group of groups.values()) if (activeTab(group)?.p === rel) renderBreakpointDecorations(group);
-  if (debugSessionId && P) nex.debug.setBreakpoints(debugSessionId, P.root, rel, [...next]).catch((err) => { toast(errMsg(err), 'err'); logOutput('debug', `${errMsg(err)}\n`); });
+/* o ponto acompanha a linha quando o texto muda (como no VS Code) */
+function bpSync(doc) {
+  if (!doc.bpIds?.length) return;
+  const map = bps.get(doc.rel); if (!map) return;
+  const next = new Map(), entries = [...map];
+  doc.bpIds.forEach((id, i) => { const r = doc.model.getDecorationRange(id); if (r && entries[i] && !next.has(r.startLineNumber)) next.set(r.startLineNumber, entries[i][1]); });
+  if ([...next.keys()].join(',') === doc.bpKey) return;
+  bps.set(doc.rel, next); doc.bpKey = [...next.keys()].join(',');
+  bpChanged(doc.rel);
 }
-function toggleBreakpoint(groupId, line) {
-  const group = groups.get(groupId), tab = activeTab(group);
-  if (tab?.kind !== 'file' || !['js', 'cjs', 'mjs', 'ts', 'cts', 'mts'].includes(extOf(tab.p))) return;
-  const lines = new Set(debugBreakpoints.get(tab.p) || []);
-  if (lines.has(line)) lines.delete(line); else lines.add(line);
-  setBreakpointLines(tab.p, lines);
+function bpChanged(rel) {
+  bpRender(rel); renderDebugView(); saveProjectState();
+  if (debugSessionId && P && !isLoose(rel) && matchesSession(rel)) nex.debug.setBreakpoints(debugSessionId, P.root, rel, activeLines(rel)).catch((err) => appendDebugMessage(errMsg(err), 'error'));
 }
+const matchesSession = (rel) => (debugKind === 'python' ? /\.py$/i.test(rel) : /\.(m?js|cjs|ts|mts|cts)$/i.test(rel));
+function toggleBreakpointAt(rel, line) {
+  if (!rel || isLoose(rel)) return;
+  const map = new Map(bps.get(rel) || []);
+  if (map.has(line)) map.delete(line); else map.set(line, true);
+  if (map.size) bps.set(rel, new Map([...map].sort((x, y) => x[0] - y[0]))); else bps.delete(rel);
+  bpChanged(rel);
+}
+function toggleBreakpoint(groupId, line) { const tab = activeTab(groups.get(groupId)); if (tab?.kind === 'file') toggleBreakpointAt(tab.p, line); }
+function loadBreakpoints(ps) {
+  bps.clear(); bpsAllOff = !!ps?.bpsOff; dbgWatch = Array.isArray(ps?.watch) ? ps.watch.slice(0, 50) : [];
+  for (const [rel, list] of Object.entries(ps?.breakpoints || {})) if (Array.isArray(list) && list.length) bps.set(rel, new Map(list.map(([l, on]) => [l, on !== false])));
+  renderDebugView();
+}
+const serializeBps = () => Object.fromEntries([...bps].map(([rel, m]) => [rel, [...m].map(([l, on]) => [l, on])]));
+/* dica: ponto apagado ao passar o mouse na margem */
+function bpHint(group, line) {
+  const tab = activeTab(group), has = line && tab?.kind === 'file' && !isLoose(tab.p) && !bps.get(tab.p)?.has(line);
+  group.bpHint = group.editor.deltaDecorations(group.bpHint || [], has ? [{ range: new monaco.Range(line, 1, line, 1), options: { glyphMarginClassName: 'nex-bp-hint' } }] : []);
+}
+function renderBreakpointDecorations(group) { const tab = activeTab(group); if (tab?.kind === 'file') bpRender(tab.p); }
+
+/* ---------- console de depuração (painel de baixo) ---------- */
 function renderDebugMessages() {
   $('#debugMessages').innerHTML = debugMessages.map((entry) => `<div class="debug-message ${esc(entry.kind)}">${esc(entry.text)}</div>`).join('');
   $('#debugMessages').scrollTop = $('#debugMessages').scrollHeight;
@@ -374,35 +420,57 @@ function appendDebugMessage(text, kind = '') {
 }
 function renderDebugState() {
   $('#debugState').textContent = t(debugStatusKey, debugStatusParams);
-  const paused = debugStatusKey === 'debug.paused';
-  $('#debugStart').disabled = debugStarting || debugSessionId != null;
-  $('#debugContinue').disabled = !debugSessionId || !paused;
-  $('#debugStep').disabled = !debugSessionId || !paused;
-  $('#debugStop').disabled = !debugSessionId;
-  $('#debugEvalForm button').disabled = !debugSessionId;
+  const paused = debugStatusKey === 'debug.paused', on = !!debugSessionId;
+  $('#debugStart').disabled = debugStarting || on;
+  $('#debugContinue').disabled = !on || !paused;
+  $('#debugStep').disabled = !on || !paused;
+  $('#debugStop').disabled = !on;
+  $('#debugEvalForm button').disabled = !on;
+  // barra flutuante
+  const bar = $('#dbgBar'); bar.hidden = !on && !debugStarting;
+  bar.classList.toggle('paused', paused);
+  $('#dbgBar [data-dbg="continue"]').hidden = !paused; $('#dbgBar [data-dbg="pause"]').hidden = paused;
+  $$('#dbgBar [data-dbg="next"], #dbgBar [data-dbg="stepIn"], #dbgBar [data-dbg="stepOut"]').forEach((b) => { b.disabled = !paused; });
+  document.body.classList.toggle('debugging', on);
+  renderDebugView();
 }
-async function startDebug() {
-  const tab = focusedTab();
-  if (!P || tab?.kind !== 'file' || !['js', 'cjs', 'mjs', 'ts', 'cts', 'mts'].includes(extOf(tab.p))) {
-    toast(t('debug.openSupportedFile'), 'info'); return;
+
+/* ---------- configurações de início ---------- */
+function debugConfigs() {
+  const list = [{ id: 'file', label: t('dbg.cfgFile') }];
+  if (isDjango()) list.push({ id: 'django', label: t('dbg.cfgDjango') });
+  return list;
+}
+async function startDebug(cfgId = $('#dbgCfg')?.value || 'file') {
+  if (!P) { toast(t('t.noProject'), 'info'); return; }
+  let file, args = [], label;
+  if (cfgId === 'django') { file = 'manage.py'; args = ['runserver', '--noreload', '127.0.0.1:8001']; label = 'Django'; }
+  else {
+    const tab = focusedTab();
+    if (tab?.kind !== 'file' || isLoose(tab.p) || !DEBUGGABLE.test(tab.p)) { toast(t('dbg.openSupported'), 'info'); showSide('debug'); return; }
+    file = tab.p; label = tab.p;
+    await save(tab.p, true);
+    if (docs.get(tab.p)?.dirty) { toast(t('t.saveFail', { e: t('debug.saveBeforeStart') }), 'err'); return; }
   }
   if (debugSessionId) await stopDebug();
-  await save(tab.p, true);
-  if (docs.get(tab.p)?.dirty) { toast(t('t.saveFail', { e: t('debug.saveBeforeStart') }), 'err'); return; }
+  dbgLastConfig = cfgId;
+  debugKind = /\.py$/i.test(file) ? 'python' : 'node';
   selectPanel('debug'); showPanel();
   debugMessages.length = 0; pendingDebugEvents.length = 0; renderDebugMessages();
-  debugStarting = true; debugStatusKey = 'debug.starting'; debugStatusParams = {}; renderDebugState();
+  debugStarting = true; debugStatusKey = debugKind === 'python' ? 'dbg.startingPy' : 'debug.starting'; debugStatusParams = {}; dbgFrames = []; renderDebugState();
   try {
-    const breakpoints = [...debugBreakpoints].map(([file, lines]) => ({ file, lines: [...lines] }));
-    const session = await nex.debug.start({ root: P.root, file: tab.p, breakpoints });
+    const breakpoints = [...bps.keys()].filter(matchesSession).map((rel) => ({ file: rel, lines: activeLines(rel) })).filter((b) => b.lines.length);
+    const session = await nex.debug.start({ root: P.root, file, breakpoints, args });
     debugSessionId = session.id; debugStarting = false;
     for (const pending of pendingDebugEvents.splice(0)) if (pending.id === debugSessionId) handleDebugEvent(pending.id, pending.event);
-    if (debugStatusKey === 'debug.starting') debugStatusKey = 'debug.running';
+    if (/^(debug\.starting|dbg\.startingPy|dbg\.pyInstalling)$/.test(debugStatusKey)) { debugStatusKey = 'dbg.running'; debugStatusParams = {}; }
     renderDebugState();
-    logOutput('app', t('out.debugStarted', { f: tab.p }) + '\n');
+    logOutput('app', t('out.debugStarted', { f: label }) + '\n');
+    if (cfgId === 'django') { appendDebugMessage(t('dbg.djangoAt', { u: 'http://127.0.0.1:8001/' })); setTimeout(() => debugSessionId && nex.openUrl('http://127.0.0.1:8001/', SET.browser).catch(() => {}), 2500); }
   } catch (err) {
     debugStarting = false;
-    const message = errMsg(err) === 'NEXCODE_DEBUG_TYPESCRIPT_UNSUPPORTED' ? t('debug.tsUnsupported') : errMsg(err);
+    const raw = errMsg(err);
+    const message = raw === 'NEXCODE_DEBUG_TYPESCRIPT_UNSUPPORTED' ? t('debug.tsUnsupported') : raw.includes('NEXPY_NO_PYTHON') ? t('intel.py.nopython') : raw.includes('NEXPY_INSTALL_FAIL') ? t('dbg.pyInstallFail') : raw;
     debugStatusKey = 'debug.idle'; debugStatusParams = {};
     appendDebugMessage(message, 'error'); renderDebugState(); toast(message, 'err');
   }
@@ -411,35 +479,52 @@ async function debugControl(action) {
   if (!debugSessionId) { toast(t('debug.noSession'), 'info'); return; }
   try {
     await nex.debug.control(debugSessionId, action);
-    debugStatusKey = 'debug.running'; debugStatusParams = {}; renderDebugState();
+    if (action !== 'pause') { debugStatusKey = 'dbg.running'; debugStatusParams = {}; dbgFrames = []; clearPausedLine(); renderDebugState(); }
   } catch (err) { appendDebugMessage(errMsg(err), 'error'); toast(errMsg(err), 'err'); }
 }
 async function stopDebug() {
   if (!debugSessionId) return;
   const id = debugSessionId; debugSessionId = null;
   try { await nex.debug.stop(id); }
-  catch (err) { appendDebugMessage(errMsg(err), 'error'); toast(errMsg(err), 'err'); }
-  debugStatusKey = 'debug.idle'; debugStatusParams = {}; renderDebugState();
+  catch (err) { appendDebugMessage(errMsg(err), 'error'); }
+  debugStatusKey = 'debug.idle'; debugStatusParams = {}; dbgFrames = []; clearPausedLine(); renderDebugState();
 }
-function handleDebugEvent(id, event) {
+async function restartDebug() { const cfg = dbgLastConfig || 'file'; await stopDebug(); await startDebug(cfg); }
+
+/* linha onde parou: destaque amarelo */
+function clearPausedLine() {
+  if (dbgPausedAt) { const d = docs.get(dbgPausedAt.rel); if (d) d.pauseIds = d.model.deltaDecorations(d.pauseIds || [], []); }
+  dbgPausedAt = null;
+}
+async function showPausedLine(rel, line, top = true) {
+  clearPausedLine();
+  if (!rel || !P?.files.some((f) => f.p === rel && !f.dir)) return;
+  const target = groupForTab(tabIdForPath(rel)) || activeGroup();
+  await openPath(rel, true, line, true, target.id).catch(() => {});
+  const d = docs.get(rel); if (!d) return;
+  d.pauseIds = d.model.deltaDecorations(d.pauseIds || [], [{ range: new monaco.Range(line, 1, line, 1), options: { isWholeLine: true, className: top ? 'nex-dbg-line' : 'nex-dbg-line frame', marginClassName: 'nex-dbg-margin' } }]);
+  dbgPausedAt = { rel, line };
+}
+async function handleDebugEvent(id, event) {
   if (debugStarting && debugSessionId == null) { pendingDebugEvents.push({ id, event }); return; }
   if (id !== debugSessionId) return;
   if (event.type === 'paused') {
-    debugStatusKey = 'debug.paused'; debugStatusParams = { file: event.file || 'Node.js', line: event.line };
-    appendDebugMessage(t('debug.pausedMsg', { r: event.reason && event.reason !== 'other' ? event.reason : t('debug.breakpoint') }) + (event.file ? ` · ${event.file}:${event.line}` : ''));
-    if (event.file && P?.files.some((file) => file.p === event.file && !file.dir)) {
-      const target = groupForTab(tabIdForPath(event.file)) || activeGroup();
-      openPath(event.file, true, event.line, true, target.id).catch((err) => { appendDebugMessage(errMsg(err), 'error'); toast(errMsg(err), 'err'); });
-    }
+    debugStatusKey = 'debug.paused'; debugStatusParams = { file: event.file || '?', line: event.line };
+    const why = t('dbg.reason.' + event.reason) !== 'dbg.reason.' + event.reason ? t('dbg.reason.' + event.reason) : event.reason;
+    appendDebugMessage(t('debug.pausedMsg', { r: why }) + (event.file ? ` · ${event.file}:${event.line}` : ''));
+    dbgFrame = 0;
+    dbgFrames = await nex.debug.stack(id).catch(() => []);
+    await showPausedLine(event.file, event.line);
+    showSide('debug');
   } else if (event.type === 'running') {
-    debugStatusKey = 'debug.running'; debugStatusParams = {};
+    debugStatusKey = 'dbg.running'; debugStatusParams = {}; dbgFrames = []; clearPausedLine();
   } else if (event.type === 'console') appendDebugMessage(event.text, event.level === 'error' ? 'error' : '');
   else if (event.type === 'exception') appendDebugMessage(`${event.text}${event.file ? ` · ${event.file}:${event.line}` : ''}`, 'error');
-  else if (event.type === 'output') appendDebugMessage(event.text, event.stream === 'stderr' ? 'error' : '');
+  else if (event.type === 'output') appendDebugMessage(String(event.text).replace(/\n$/, ''), event.stream === 'stderr' ? 'error' : '');
   else if (event.type === 'executionEnd') appendDebugMessage(t('debug.finished'));
   else if (event.type === 'exit') {
-    appendDebugMessage(t('debug.exited'));
-    debugSessionId = null; debugStarting = false; debugStatusKey = 'debug.idle'; debugStatusParams = {};
+    appendDebugMessage(t(debugKind === 'python' ? 'dbg.exitedPy' : 'debug.exited'));
+    debugSessionId = null; debugStarting = false; debugStatusKey = 'debug.idle'; debugStatusParams = {}; dbgFrames = []; clearPausedLine();
   }
   renderDebugState();
 }
@@ -447,9 +532,105 @@ nex.debug.onEvent((id, event) => {
   if (debugStarting && debugSessionId == null) pendingDebugEvents.push({ id, event });
   else handleDebugEvent(id, event);
 });
-$('#debugStart').addEventListener('click', startDebug);
+nex.onPyStatus((st) => { if (st.what === 'debugpy' && st.state === 'installing') { appendDebugMessage(t('dbg.pyInstalling')); debugStatusKey = 'dbg.pyInstalling'; renderDebugState(); } });
+
+/* ---------- painel lateral "Executar e Depurar" ---------- */
+const fmtVal = (v) => { const s = String(v ?? '').replace(/\s+/g, ' '); return s.length > 140 ? s.slice(0, 140) + '…' : s; };
+async function varRows(ref, key, depth) {
+  const list = await nex.debug.variables(debugSessionId, ref).catch(() => []);
+  let out = '';
+  for (const [i, v] of list.entries()) {
+    const k = key + '/' + i + ':' + v.name, open = dbgOpen.has(k);
+    out += `<div class="dv" style="--d:${depth}"${v.ref ? ` data-vk="${esc(k)}"` : ''}><span class="dv-tw">${v.ref ? (open ? '⌄' : '›') : ''}</span><span class="dv-n">${esc(v.name)}</span><span class="dv-v t-${esc(String(v.type).toLowerCase())}" title="${esc(v.value)}">${esc(fmtVal(v.value))}</span></div>`;
+    if (v.ref && open && depth < 6) out += await varRows(v.ref, k, depth + 1);
+  }
+  return out || `<div class="dv empty" style="--d:${depth}">${esc(t('dbg.noVars'))}</div>`;
+}
+let dvToken = 0;
+async function renderDebugView() {
+  const box = $('#dbgView'); if (!box) return;
+  const cfgSel = $('#dbgCfg');
+  const cfgs = debugConfigs(); const cur = cfgSel.value || 'file';
+  cfgSel.innerHTML = cfgs.map((c) => `<option value="${c.id}"${c.id === cur ? ' selected' : ''}>${esc(c.label)}</option>`).join('');
+  $('#dbgGo').disabled = debugStarting;
+  $('#dbgGo').innerHTML = debugSessionId ? `■ ${esc(t('debug.stop'))}` : `▶ ${esc(t('dbg.start'))}`;
+  $('#dbgGo').classList.toggle('stop', !!debugSessionId);
+  const token = ++dvToken;
+  const paused = debugStatusKey === 'debug.paused' && debugSessionId;
+  // variáveis
+  let vars = '';
+  if (paused && dbgFrames[dbgFrame]) {
+    const scopes = await nex.debug.scopes(debugSessionId, dbgFrames[dbgFrame].id).catch(() => []);
+    for (const [i, sc] of scopes.entries()) {
+      const k = 's:' + i, open = dbgOpen.has(k) || (!sc.expensive && i === 0 && !dbgOpen.has('!' + k));
+      vars += `<div class="dv scope" data-vk="${esc(k)}" style="--d:0"><span class="dv-tw">${open ? '⌄' : '›'}</span><span class="dv-n">${esc(sc.name)}</span></div>`;
+      if (open) vars += await varRows(sc.ref, k, 1);
+    }
+  }
+  // observação
+  const watch = [];
+  for (const expr of dbgWatch) {
+    let val = '';
+    if (paused) { try { val = fmtVal(await nex.debug.evaluate(debugSessionId, expr, dbgFrames[dbgFrame]?.id)); } catch (err) { val = errMsg(err).split('\n')[0]; } }
+    watch.push(`<div class="dw"><span class="dv-n">${esc(expr)}</span><span class="dv-v">${esc(paused ? val : t('dbg.notAvailable'))}</span><button class="ib" data-wdel="${esc(expr)}" title="${esc(t('dbg.removeWatch'))}">×</button></div>`);
+  }
+  if (token !== dvToken) return;
+  $('#dbgVars').innerHTML = paused ? vars : `<div class="dbg-empty">${esc(t(debugSessionId ? 'dbg.varsRunning' : 'dbg.varsIdle'))}</div>`;
+  $('#dbgWatch').innerHTML = watch.join('') || `<div class="dbg-empty">${esc(t('dbg.watchEmpty'))}</div>`;
+  $('#dbgStack').innerHTML = paused && dbgFrames.length ? dbgFrames.map((f, i) => {
+    const mine = f.file && P?.files.some((x) => x.p === f.file);
+    return `<div class="ds${i === dbgFrame ? ' on' : ''}${mine ? '' : ' ext'}" data-frame="${i}"><span class="ds-n">${esc(f.name)}</span><span class="ds-f">${esc(f.file ? baseName(f.file) : '')}${f.line ? ':' + f.line : ''}</span></div>`;
+  }).join('') : `<div class="dbg-empty">${esc(t(debugSessionId ? 'dbg.varsRunning' : 'dbg.stackIdle'))}</div>`;
+  const allBps = [...bps].flatMap(([rel, m]) => [...m].map(([line, on]) => ({ rel, line, on })));
+  $('#dbgBps').innerHTML = allBps.length ? allBps.map((b) => `<div class="db${b.on && !bpsAllOff ? '' : ' off'}" data-brel="${esc(b.rel)}" data-bline="${b.line}"><input type="checkbox"${b.on ? ' checked' : ''} aria-label="${esc(t('dbg.bpToggle'))}"><i class="db-dot"></i><span class="db-f">${esc(baseName(b.rel))}</span><span class="db-d">${esc(b.rel.includes('/') ? b.rel.slice(0, b.rel.lastIndexOf('/')) : '')}</span><span class="db-l">${b.line}</span><button class="ib" data-bdel title="${esc(t('dbg.bpRemove'))}">×</button></div>`).join('') : `<div class="dbg-empty">${esc(t('dbg.bpsEmpty'))}</div>`;
+  $('#dbgBpsN').textContent = allBps.length ? String(allBps.length) : '';
+  $('#dbgHelp').hidden = !!debugSessionId || allBps.length > 0;
+}
+$('#dbgGo').addEventListener('click', () => (debugSessionId ? stopDebug() : startDebug()));
+$('#dbgVars').addEventListener('click', (e) => {
+  const row = e.target.closest('[data-vk]'); if (!row) return;
+  const k = row.dataset.vk, isScope = k.startsWith('s:') && !k.includes('/');
+  const open = dbgOpen.has(k) || (isScope && k === 's:0' && !dbgOpen.has('!' + k));
+  if (open) { dbgOpen.delete(k); if (isScope) dbgOpen.add('!' + k); } else { dbgOpen.add(k); dbgOpen.delete('!' + k); }
+  renderDebugView();
+});
+$('#dbgStack').addEventListener('click', async (e) => {
+  const row = e.target.closest('[data-frame]'); if (!row) return;
+  dbgFrame = +row.dataset.frame; const f = dbgFrames[dbgFrame];
+  if (f?.file) await showPausedLine(f.file, f.line, dbgFrame === 0);
+  renderDebugView();
+});
+$('#dbgWatchAdd').addEventListener('click', (e) => {
+  e.stopPropagation(); e.preventDefault();
+  $('#dbgWatchSec').open = true;
+  const input = $('#dbgWatchIn'); input.hidden = false; input.value = ''; input.focus();
+});
+$('#dbgWatchIn').addEventListener('keydown', (e) => {
+  const input = e.currentTarget;
+  if (e.key === 'Escape') { input.hidden = true; return; }
+  if (e.key !== 'Enter') return;
+  const expr = input.value.trim(); input.hidden = true;
+  if (expr && !dbgWatch.includes(expr)) { dbgWatch.push(expr); saveProjectState(); renderDebugView(); }
+});
+$('#dbgWatchIn').addEventListener('blur', (e) => { e.currentTarget.hidden = true; });
+$('#dbgWatch').addEventListener('click', (e) => { const b = e.target.closest('[data-wdel]'); if (b) { dbgWatch = dbgWatch.filter((x) => x !== b.dataset.wdel); saveProjectState(); renderDebugView(); } });
+$('#dbgBps').addEventListener('click', (e) => {
+  const row = e.target.closest('[data-brel]'); if (!row) return;
+  const rel = row.dataset.brel, line = +row.dataset.bline, map = bps.get(rel); if (!map) return;
+  if (e.target.matches('input[type=checkbox]')) { map.set(line, e.target.checked); bpChanged(rel); return; }
+  if (e.target.closest('[data-bdel]')) { map.delete(line); if (!map.size) bps.delete(rel); bpChanged(rel); return; }
+  openPath(rel, true, line, true).catch(() => {});
+});
+$('#dbgBpsOff').addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); bpsAllOff = !bpsAllOff; for (const rel of bps.keys()) bpChanged(rel); renderDebugView(); });
+$('#dbgBpsClear').addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); const rels = [...bps.keys()]; bps.clear(); rels.forEach(bpChanged); renderDebugView(); });
+$('#dbgBar').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-dbg]'); if (!b || b.disabled) return;
+  const a = b.dataset.dbg;
+  if (a === 'stop') stopDebug(); else if (a === 'restart') restartDebug(); else debugControl(a);
+});
+$('#debugStart').addEventListener('click', () => startDebug());
 $('#debugContinue').addEventListener('click', () => debugControl('continue'));
-$('#debugStep').addEventListener('click', () => debugControl('step'));
+$('#debugStep').addEventListener('click', () => debugControl('next'));
 $('#debugStop').addEventListener('click', stopDebug);
 $('#debugEvalForm').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -457,9 +638,15 @@ $('#debugEvalForm').addEventListener('submit', async (event) => {
   const input = $('#debugEval'), expression = input.value.trim();
   if (!expression) return;
   input.value = '';
-  try { appendDebugMessage(`> ${expression}`); appendDebugMessage(String(await nex.debug.evaluate(debugSessionId, expression)), 'result'); }
+  try { appendDebugMessage(`> ${expression}`); appendDebugMessage(String(await nex.debug.evaluate(debugSessionId, expression, dbgFrames[dbgFrame]?.id)), 'result'); }
   catch (err) { appendDebugMessage(errMsg(err), 'error'); }
 });
+/* teclas de depuração (só durante uma sessão, como no VS Code; fora dela F5 continua sendo Executar e F11 tela cheia) */
+function debugKey(combo) {
+  if (!debugSessionId) return null;
+  const paused = debugStatusKey === 'debug.paused';
+  return { F5: paused ? () => debugControl('continue') : null, F6: !paused ? () => debugControl('pause') : null, F10: paused ? () => debugControl('next') : null, F11: paused ? () => debugControl('stepIn') : null, 'Shift+F11': paused ? () => debugControl('stepOut') : null, 'Shift+F5': () => stopDebug(), 'Ctrl+Shift+F5': () => restartDebug() }[combo] || null;
+}
 function showPanel() { if (!panelOpen()) { document.body.classList.remove('nopanel'); setTimeout(fitTerm, 30); saveProjectState(); } }
 function hidePanel() { document.body.classList.add('nopanel'); saveProjectState(); }
 async function togglePanel() {
@@ -659,7 +846,7 @@ tree.addEventListener('contextmenu', (e) => {
   let items;
   if (!p) items = [it('cmd.newFile', () => startNew(false)), it('cmd.newFolder', () => startNew(true)), '-', it('cmd.paste', () => paste(''), 'Ctrl+V', !clip), '-', it('ex.reveal', () => nex.showInFolder(P.root, '')), it('ex.openTerm', () => newTerminal(SET.shell, P.root)), '-', it('ex.refresh', refreshFiles), it('ex.collapse', () => { expanded.clear(); renderTree(); })];
   else if (dir) items = [it('cmd.newFile', () => startNew(false)), it('cmd.newFolder', () => startNew(true)), '-', it('ex.reveal', () => nex.showInFolder(P.root, p), 'Shift+Alt+R'), it('ex.openTerm', () => newTerminal(SET.shell, absOf(p))), it('ex.findIn', () => findIn(p)), ...(imagesIn([...sel]).length ? [it('img.menu', () => openImageOptimizer([...sel]))] : []), '-', ...common];
-  else items = [it('ex.open', () => openPath(p, true, null, true)), ...(img ? [it('ex.openPreview', () => openPath(p, true))] : []), ...(imagesIn([...sel]).length ? [it('img.menu', () => openImageOptimizer([...sel]))] : []), it('ex.openDefault', () => nex.openDefault(P.root, p)), it('ex.reveal', () => nex.showInFolder(P.root, p), 'Shift+Alt+R'), it('ex.openTerm', () => newTerminal(SET.shell, absOf(parentOf(p)))), '-', ...common];
+  else items = [it('ex.open', () => openPath(p, true, null, true)), ...(img ? [it('ex.openPreview', () => openPath(p, true))] : []), ...(EDITABLE_IMG.test(p) ? [it('ie.edit', () => openImageEditor(p))] : []), ...(imagesIn([...sel]).length ? [it('img.menu', () => openImageOptimizer([...sel]))] : []), it('ex.openDefault', () => nex.openDefault(P.root, p)), it('ex.reveal', () => nex.showInFolder(P.root, p), 'Shift+Alt+R'), it('ex.openTerm', () => newTerminal(SET.shell, absOf(parentOf(p)))), '-', ...common];
   showMenu(items, { x: e.clientX, y: e.clientY });
 });
 /* Arrastar e soltar (dentro do explorador e arquivos vindos do Windows) */
@@ -714,15 +901,16 @@ $('#pname').addEventListener('click', () => { sel.clear(); focusP = null; markSe
 
 /* ================= Abas, documentos e imagens ================= */
 async function openPath(rel, pin = false, line = null, focus = false, groupId = focusedGroupId) {
-  if (!P) return;
+  const loose = isLoose(rel);
+  if (!P && !loose) return;
   const group = groups.get(groupId) || activeGroup();
   const image = IMG.has(extOf(rel));
   const id = (image ? 'i:' : 'f:') + rel;
   if (!image && !docs.get(rel)) {
     let text;
-    try { const early = prefetched.get(rel); prefetched.delete(rel); text = await (early || nex.read(P.root, rel)); } catch (err) { toast(errMsg(err), 'err'); return; }
+    try { const early = prefetched.get(rel); prefetched.delete(rel); text = await (early || (loose ? nex.loose.read(rel) : nex.read(P.root, rel))); } catch (err) { toast(errMsg(err), 'err'); return; }
     if (!docs.get(rel)) {
-      const uri = monaco.Uri.file((P.root + '/' + rel).replace(/\\/g, '/'));
+      const uri = monaco.Uri.file(loose ? rel.replace(/\\/g, '/') : (P.root + '/' + rel).replace(/\\/g, '/'));
       NexIntel.claim(rel);
       const reuse = monaco.editor.getModel(uri);
       if (reuse && reuse.getValue() !== text) reuse.setValue(text);
@@ -731,7 +919,7 @@ async function openPath(rel, pin = false, line = null, focus = false, groupId = 
       const doc = { rel, model, saved: model.getAlternativeVersionId(), dirty: false };
       doc.sub = model.onDidChangeContent(() => onEdit(doc));
       docs.set(rel, doc);
-      nex.history.add(P.root, rel, model.getValue(), 'open').catch(() => {});
+      if (!loose) nex.history.add(P.root, rel, model.getValue(), 'open').catch(() => {});
     }
   }
   if (!group.tabs.some((x) => x.id === id)) {
@@ -742,6 +930,7 @@ async function openPath(rel, pin = false, line = null, focus = false, groupId = 
     if (!pin) group.previewId = id;
   } else if (pin && group.previewId === id) group.previewId = null;
   activate(id, focus, group.id);
+  if (loose) rememberLoose();
   if (line) { const editor = group.editor; editor.setPosition({ lineNumber: line, column: 1 }); editor.revealLineInCenter(line); editor.focus(); }
 }
 function dropDoc(tab) {
@@ -749,6 +938,7 @@ function dropDoc(tab) {
   const d = docs.get(tab.p); if (d && !d.dirty) { d.sub?.dispose(); clearTimeout(d.timer); docs.delete(tab.p); if (!NexIntel.release(tab.p, d.model)) d.model.dispose(); }
 }
 function onEdit(doc) {
+  bpSync(doc);
   const was = doc.dirty;
   doc.dirty = doc.model.getAlternativeVersionId() !== doc.saved;
   let redraw = was !== doc.dirty;
@@ -758,7 +948,13 @@ function onEdit(doc) {
   if (SET.autosave && doc.dirty && !P?.gone) { clearTimeout(doc.timer); doc.timer = setTimeout(() => save(doc.rel), SET.autosaveDelay); }
 }
 async function save(rel, manual = false) {
-  const d = docs.get(rel); if (!d || !P) return false;
+  const d = docs.get(rel); if (!d || (!P && !isLoose(rel))) return false;
+  if (isLoose(rel)) {
+    clearTimeout(d.timer);
+    const v = d.model.getAlternativeVersionId();
+    try { await nex.loose.write(rel, d.model.getValue()); d.saved = v; d.dirty = d.model.getAlternativeVersionId() !== v; renderTabs(); return !d.dirty; }
+    catch (err) { toast(t('t.saveFail', { e: errMsg(err) }), 'err'); return false; }
+  }
   clearTimeout(d.timer);
   const editor = [...groups.values()].map((group) => group.editor).find((candidate) => candidate.getModel() === d.model);
   if (manual && SET.formatOnSave && editor) { try { await editor.getAction('editor.action.formatDocument')?.run(); } catch {} }
@@ -778,12 +974,13 @@ function renderGroup(group) {
     const doc = docs.get(tb.p);
     if (!doc) { group.tabs = group.tabs.filter((tab) => tab.id !== tb.id); group.activeId = null; return renderGroup(group); }
     group.editor.setModel(doc.model); group.monHost.hidden = false; view.hidden = true;
-    renderBreakpointDecorations(group);
+    bpRender(tb.p); bpHint(group, 0);
   } else {
     group.editor.setModel(null); group.monHost.hidden = true; view.hidden = false;
     if (tb.kind === 'welcome') renderWelcome(group);
     else if (tb.kind === 'settings') renderSettings(tb.section, group);
     else if (tb.kind === 'extension') renderExtDetails(tb.extId, group);
+    else if (tb.kind === 'vsx') renderVsxDetails(tb, group);
     else if (tb.kind === 'image') renderImage(tb.p, group);
     else if (tb.kind === 'site') renderSitePreview(tb, group);
     else if (tb.kind === 'db') renderDbTable(tb, group);
@@ -810,7 +1007,7 @@ function renderGroupTabs(group) {
   group.actions.querySelector('[data-group-action="closeGroup"]').hidden = groups.size < 2;
   group.actions.querySelector('[data-group-action="split"]').setAttribute('aria-pressed', String(groups.size > 1));
   group.tabsEl.innerHTML = group.tabs.map((tb) => {
-    const name = tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? `${baseName(tb.path)} (${tb.label})` : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
+    const name = tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'vsx' ? (tb.title || tb.vsxId) : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? `${baseName(tb.path)} (${tb.label})` : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
     const dirty = tb.kind === 'file' && docs.get(tb.p)?.dirty;
     const ic = tb.p ? fileIcon(tb.p) : SPECIAL_ICON[tb.kind] || '';
     const title = tb.p ? tb.p + (tb.id === group.previewId ? ` (${t('tab.preview')})` : '') : name;
@@ -826,8 +1023,11 @@ function renderTabs() {
 }
 async function closeTab(id, noSave = false, groupId = focusedGroupId) {
   const group = groups.get(groupId); if (!group) return;
+  if (isLoose(group.tabs.find((x) => x.id === id)?.p)) setTimeout(rememberLoose, 0);
   const i = group.tabs.findIndex((tab) => tab.id === id); if (i < 0) return;
   const tb = group.tabs[i], wasActive = group.activeId === id;
+  if (tb.kind === 'image' && tb.ieInst?.isDirty() && !noSave && !(await ask(t('ie.discardT'), t('ie.discardD'), t('ie.discardYes')))) return;
+  if (tb.kind === 'image') { tb.ieInst?.destroy(); tb.ieInst = null; tb.ieEl = null; }
   if (tb.kind === 'file') {
     const doc = docs.get(tb.p);
     if (doc?.dirty && !noSave && !(await save(tb.p))) return;
@@ -944,7 +1144,17 @@ function transferPaths(dataTransfer) {
   catch { return []; }
 }
 async function dropExternalFiles(event, targetGroupId) {
-  if (!P) { toast(t('ex.openProjectFirst'), 'info'); return; }
+  if (!P || !transferPaths(event.dataTransfer).length) {
+    // arquivos do Windows arrastados para o editor: os de fora do projeto abrem avulsos (sem abrir a pasta)
+    const external = [...(event.dataTransfer.files || [])].map((file) => nex.pathForFile(file)).filter(Boolean);
+    const root = P ? P.root.replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerCase() : null;
+    const outside = external.filter((p) => !root || !p.replace(/\\/g, '/').toLowerCase().startsWith(root + '/'));
+    if (outside.length) {
+      for (const p of outside) if (await nex.isDir(p) === false && await nex.loose.allow(p)) await openPath(p, true, null, true, targetGroupId);
+      if (outside.length === external.length) return;
+    }
+    if (!P) return;
+  }
   let paths = transferPaths(event.dataTransfer).filter((path) => P.files.some((file) => file.p === path && !file.dir)), imported = [];
   if (!paths.length) {
     const external = [...(event.dataTransfer.files || [])].map((file) => nex.pathForFile(file)).filter(Boolean);
@@ -955,11 +1165,7 @@ async function dropExternalFiles(event, targetGroupId) {
       else outside.push(path);
     }
     paths = inProject;
-    if (outside.length) {
-      if (!await ask(t('ed.importTitle'), t('ed.importOutside'), t('ed.importTitle'))) return;
-      try { imported = await nex.importPaths(P.root, outside, ''); }
-      catch (err) { toast(errMsg(err), 'err'); return; }
-    }
+    // (os de fora do projeto já abriram avulsos acima)
     paths.push(...imported);
   }
   paths = [...new Set(paths)];
@@ -1067,10 +1273,24 @@ groupLayoutEl.addEventListener('drop', async (event) => {
   if (destination && !tab) await dropExternalFiles(event, destination.id);
   dragPaths = null;
 });
-function openSpecial(kind, section) {
+/* botão direito numa aba */
+groupLayoutEl.addEventListener('contextmenu', (event) => {
+  const tabEl = event.target.closest('.group-tabs .tab'); if (!tabEl) return;
+  const group = groups.get(tabEl.closest('.editor-group')?.dataset.groupId); const tab = group?.tabs.find((x) => x.id === tabEl.dataset.id); if (!tab) return;
+  event.preventDefault();
+  const items = [{ t: t('tab.close'), run: () => closeTab(tab.id, false, group.id) }, { t: t('tab.closeOthers'), run: async () => { for (const other of [...group.tabs]) if (other.id !== tab.id) await closeTab(other.id, false, group.id); } }];
+  if (tab.p) {
+    items.push('-', { t: t('tab.copyPath'), run: () => nex.clipboard.writeText(isLoose(tab.p) ? tab.p : (P.root + (WIN ? '\\' : '/') + tab.p.split('/').join(WIN ? '\\' : '/'))) });
+    if (isLoose(tab.p)) items.push({ t: t('loose.openFolder'), run: () => openProject(tab.p.replace(/[\\/][^\\/]+$/, '')) });
+  }
+  showMenu(items, { x: event.clientX, y: event.clientY });
+});
+function openSpecial(kind, section, background = false) {
   const group = activeGroup();
   if (!group.tabs.some((tab) => tab.id === kind)) group.tabs.push({ id: kind, kind });
   group.tabs.find((tab) => tab.id === kind).section = section;
+  // em segundo plano: a aba entra, mas o arquivo que a pessoa abriu continua na frente
+  if (background && group.activeId) { renderTabs(); return; }
   activate(kind, false, group.id);
 }
 function openExtDetails(id) {
@@ -1082,17 +1302,53 @@ function renderEmpty(group) {
   const k = (id) => esc(keyFor(id) || '');
   group.view.innerHTML = `<div style="height:100%;display:grid;place-items:center;text-align:center;color:var(--mute)"><div><svg width="120" height="120" viewBox="0 0 64 64" style="opacity:.14"><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" fill="none" stroke="var(--acc2)" stroke-width="3"/><path d="M23 42V22l18 20V22" fill="none" stroke="var(--acc)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg><div class="keys" style="margin-top:18px;text-align:left"><kbd>${k('go.file')}</kbd><span>${esc(t('cmd.goFile'))}</span><kbd>${k('view.palette')}</kbd><span>${esc(t('cmd.palette'))}</span><kbd>${k('project.new')}</kbd><span>${esc(t('cmd.newProject'))}</span><kbd>${k('run.run')}</kbd><span>${esc(t('cmd.run'))}</span></div></div></div>`;
 }
+const EDITABLE_IMG = /\.(png|jpe?g|webp|bmp)$/i;
 async function renderImage(rel, group) {
   const view = group.view, token = group.renderToken = (group.renderToken || 0) + 1;
-  view.innerHTML = `<div class="imgv"><div class="stage fit" data-img-stage></div><div class="bar2"><span>${esc(rel)}</span><span data-img-info></span></div></div>`;
+  const tab = activeTab(group);
+  // editor aberto nesta aba: volta do jeito que estava (com as edições)
+  if (tab?.ieEl) { view.innerHTML = ''; view.appendChild(tab.ieEl); tab.ieEl.querySelector('.ie')?.focus(); return; }
+  view.innerHTML = `<div class="imgv"><div class="stage fit" data-img-stage></div><div class="bar2"><span>${esc(rel)}</span><span data-img-info></span>${EDITABLE_IMG.test(rel) ? `<button class="btn sm pri" data-img-edit>${esc(t('ie.edit'))}</button>` : ''}</div></div>`;
+  view.querySelector('[data-img-edit]')?.addEventListener('click', () => openImageEditor(rel, group));
   try {
-    const url = await nex.dataUrl(P.root, rel);
+    const url = await imgUrl(rel);
     if (group.renderToken !== token || activeTab(group)?.id !== 'i:' + rel) return;
     const img = new Image(); img.src = url; img.alt = baseName(rel);
     img.onload = () => { if (group.renderToken === token) view.querySelector('[data-img-info]').textContent = `${img.naturalWidth} × ${img.naturalHeight} px · ${Math.round((url.length * 0.75) / 1024)} KB`; };
     view.querySelector('[data-img-stage]').appendChild(img);
     view.querySelector('[data-img-stage]').addEventListener('click', (e) => e.currentTarget.classList.toggle('fit'));
   } catch (err) { if (group.renderToken === token) view.querySelector('[data-img-stage]').textContent = errMsg(err); }
+}
+/* ---------- Editor de fotos ---------- */
+let modelProgressCb = null;
+nex.models.onProgress((p) => modelProgressCb?.(p.pct));
+async function openImageEditor(rel, group = activeGroup()) {
+  if (activeTab(group)?.id !== 'i:' + rel) await openPath(rel, true, null, false, group.id);
+  const tab = group.tabs.find((x) => x.id === 'i:' + rel); if (!tab) return;
+  const url = await imgUrl(rel).catch((err) => { toast(errMsg(err), 'err'); return null; }); if (!url) return;
+  const host = document.createElement('div'); host.className = 'ie-host';
+  tab.ieEl = host; group.view.innerHTML = ''; group.view.appendChild(host);
+  tab.ieInst = NexImageEditor.open(host, {
+    name: baseName(rel), url, t, toast,
+    loadModel: (onProgress) => { modelProgressCb = onProgress; return nex.models.read('remove-bg').finally(() => { modelProgressCb = null; }); },
+    confirmDiscard: () => ask(t('ie.discardT'), t('ie.discardD'), t('ie.discardYes')),
+    confirmReplace: () => ask(t('ie.replaceT'), t('ie.replaceD', { f: baseName(rel) }), t('ie.saveReplace')),
+    save: async (b64, name, replace) => {
+      if (isLoose(rel)) {
+        const target = replace ? rel : rel.replace(/[^\\/]+$/, '') + name;
+        await nex.loose.writeBytes(target, b64);
+        if (!replace) await openPath(target, true, null, false, group.id).catch(() => {});
+        return target;
+      }
+      const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/') + 1) : '';
+      let target = replace ? rel : dir + name;
+      for (let n = 2; !replace && P.files.some((f) => f.p === target); n++) target = dir + name.replace(/(\.[^.]+)$/, `-${n}$1`);
+      await nex.writeBytes(P.root, target, b64);
+      await refreshFiles();
+      return target;
+    },
+    onClose: () => { tab.ieInst?.destroy(); tab.ieInst = null; tab.ieEl = null; if (activeTab(group)?.id === tab.id) renderImage(rel, group); }
+  });
 }
 const SPECIAL_ICON = { gitlog: '<svg class="fi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#F97316" stroke-width="1.4"><circle cx="4" cy="3" r="1.6"/><circle cx="4" cy="13" r="1.6"/><circle cx="12" cy="6" r="1.6"/><path d="M4 4.6v6.8M5.4 12c4 0 6.6-2 6.6-4.4"/></svg>', diff: '<svg class="fi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#38BDF8" stroke-width="1.4"><rect x="1.5" y="2" width="5.5" height="12" rx="1"/><rect x="9" y="2" width="5.5" height="12" rx="1"/><path d="M3 6h2.5M10.5 6h2.5M11.75 4.75v2.5"/></svg>', db: '<svg class="fi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#44B78B" stroke-width="1.3"><ellipse cx="8" cy="3.5" rx="5.5" ry="2"/><path d="M2.5 3.5v9c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2v-9M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2"/></svg>', site: '<svg class="fi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#06B6D4" stroke-width="1.3"><rect x="1.5" y="2.5" width="9" height="7" rx="1"/><rect x="11.5" y="5.5" width="3" height="6" rx=".8"/><path d="M4 12.5h4M6 9.5v3"/></svg>', welcome: '<svg class="fi" width="16" height="16" viewBox="0 0 64 64"><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" fill="none" stroke="#06B6D4" stroke-width="5"/><path d="M23 42V22l18 20V22" fill="none" stroke="#2563EB" stroke-width="6" stroke-linecap="round"/></svg>', settings: '<svg class="fi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg>', extension: '<svg class="fi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M6 2h2a1.5 1.5 0 1 1 3 0h2v4h1a1.5 1.5 0 1 1 0 3h-1v5H8v-1a1.5 1.5 0 1 0-3 0v1H2V9h1a1.5 1.5 0 1 0 0-3H2V2h4z"/></svg>' };
 /* ---------- Caminho embaixo das abas (breadcrumbs) ---------- */
@@ -1105,6 +1361,11 @@ function renderCrumbs() {
 function renderGroupCrumbs(group) {
   const tb = activeTab(group), el = group.crumbs;
   if (!tb?.p) { el.innerHTML = ''; return; }
+  if (isLoose(tb.p)) {
+    const parts = tb.p.split(/[\\/]/).filter(Boolean);
+    el.innerHTML = parts.slice(0, -1).map((s) => `<span class="crumb-loose">${esc(s)}</span>`).join(SEP) + SEP + `<button data-cf="1">${fileIcon(tb.p)}${esc(parts.at(-1))}</button>`;
+    return;
+  }
   const parts = tb.p.split('/');
   let h = '', acc = '';
   parts.slice(0, -1).forEach((s) => { acc = acc ? acc + '/' + s : s; h += `<button data-cd="${esc(acc)}">${esc(s)}</button>${SEP}`; });
@@ -1178,6 +1439,7 @@ async function openProject(root, { openMain = false } = {}) {
   await closeProjectQuiet();
   P = r; expanded.clear(); loadedSkip.clear(); sel.clear(); focusP = null;
   const ps = pstate[root];
+  loadBreakpoints(ps);
   if (ps?.expanded) ps.expanded.forEach((e) => expanded.add(e)); else for (const f of P.files) if (f.dir && !f.skip && !f.p.includes('/')) expanded.add(f.p);
   for (const e of [...expanded]) { const f = P.files.find((x) => x.p === e); if (!f) expanded.delete(e); else if (f.skip) await loadSkip(e); }
   recent = [root, ...recent.filter((x) => x !== root)].slice(0, 10);
@@ -1185,6 +1447,7 @@ async function openProject(root, { openMain = false } = {}) {
   nex.watchProject(root);
   setTimeout(() => { if (P?.root === root) NexIntel.loadProject().catch(() => {}); }, 400);
   if (P.config?.tema && T[P.config.tema]) applyTheme(P.config.tema);
+  else if (/^vsx-/.test(P.config?.tema || '')) NexVsx.themeObject(P.config.tema).then((o) => { if (o) { T[o.id] = o; applyTheme(o.id); } }).catch(() => {});
   document.title = P.name + ' — NEXCODE';
   renderTree(); renderExtList(); renderStatus(); buildMenus(); if (sideView === 'scm') refreshScm();
   djData = djTables = djPackages = null; djError = ''; updateDjangoActivity(); if (sideView === 'django') refreshDjango();
@@ -1257,16 +1520,17 @@ function hidePanelSilent() { document.body.classList.add('nopanel'); }
 async function closeProjectQuiet() {
   for (const [rel, d] of docs) if (d.dirty) await save(rel);
   for (const group of groups.values()) group.editor.setModel(null);
-  for (const d of docs.values()) d.model.dispose();
+  // arquivos avulsos continuam abertos ao trocar ou fechar o projeto
+  for (const [rel, d] of [...docs]) if (!isLoose(rel)) { d.sub?.dispose(); d.model.dispose(); docs.delete(rel); }
   NexIntel.reset();
-  const preserved = [...new Map(allTabs().filter((tab) => !tab.p).map((tab) => [tab.id, tab])).values()];
+  const preserved = [...new Map(allTabs().filter((tab) => !tab.p || isLoose(tab.p)).map((tab) => [tab.id, tab])).values()];
   for (const group of [...groups.values()]) {
     if (group !== firstGroup) { group.editor.dispose(); group.element.remove(); groups.delete(group.id); }
     else { group.tabs = []; group.activeId = null; group.previewId = null; }
   }
   firstGroup.tabs = preserved; firstGroup.activeId = preserved[0]?.id || null; firstGroup.previewId = null;
   focusedGroupId = firstGroup.id; editorLayoutTree = editorLayout.group(firstGroup.id);
-  docs.clear(); renderEditorLayout(); renderGroup(firstGroup); renderTabs();
+  renderEditorLayout(); renderGroup(firstGroup); renderTabs();
   killAllTerms();
 }
 async function closeFolder() {
@@ -1285,9 +1549,10 @@ async function openFolder() { const dir = await nex.pickFolder({ title: t('cmd.o
 function saveProjectState(now) {
   if (!P || restoring) return;
   pstate[P.root] = {
-    groups: [...groups.values()].map((group) => ({ id: group.id, tabs: group.tabs.filter((tab) => tab.p).map((tab) => ({ p: tab.p, pv: tab.id === group.previewId })), active: activeTab(group)?.p || null })),
+    groups: [...groups.values()].map((group) => ({ id: group.id, tabs: group.tabs.filter((tab) => tab.p && !isLoose(tab.p)).map((tab) => ({ p: tab.p, pv: tab.id === group.previewId })), active: isLoose(activeTab(group)?.p) ? null : activeTab(group)?.p || null })),
     layout: editorLayout.serialize(editorLayoutTree), focusedGroup: focusedGroupId,
-    panel: panelOpen(), panelView: selectedPanel, terms: terms.size, expanded: [...expanded], side: sideView
+    panel: panelOpen(), panelView: selectedPanel, terms: terms.size, expanded: [...expanded], side: sideView,
+    breakpoints: serializeBps(), bpsOff: bpsAllOff, watch: dbgWatch
   };
   const keys = Object.keys(pstate); if (keys.length > 30) delete pstate[keys[0]];
   now ? nex.store.set({ projects: pstate }) : persistState();
@@ -1296,9 +1561,79 @@ const persistState = debounce(() => nex.store.set({ projects: pstate }), 500);
 
 /* ================= Terminais ================= */
 const SHELL_NAME = { powershell: 'PowerShell', cmd: 'Prompt de Comando', bash: 'Git Bash' };
+/* ---------- Sugestões de comandos no terminal (Tab completa) ---------- */
+const TS = window.NexTermSuggest;
+let termHistory = Array.isArray(store.termHistory) ? store.termHistory : [];
+const saveTermHistory = debounce(() => nex.store.set({ termHistory }), 1500);
+let pkgScripts = { root: null, list: [] };
+async function projectScripts() {
+  if (!P) return [];
+  if (pkgScripts.root === P.root) return pkgScripts.list;
+  pkgScripts = { root: P.root, list: [] };
+  if (P.files.some((f) => f.p === 'package.json')) { try { pkgScripts.list = Object.keys(JSON.parse(await nex.read(P.root, 'package.json')).scripts || {}); } catch {} }
+  return pkgScripts.list;
+}
+/* o que está digitado na linha do cursor (null se não for um prompt ou se o cursor não estiver no fim) */
+function termInput(tm) {
+  if (tm.mode === 'pipe') return tm.cursor === tm.buf.length ? tm.buf : null;
+  const buf = tm.xt.buffer.active; let y = buf.baseY + buf.cursorY;
+  let text = buf.getLine(y)?.translateToString(true) || '';
+  const cursorAtEnd = buf.cursorX >= text.replace(/\s+$/, '').length;
+  if (!cursorAtEnd) return null;
+  text = text.slice(0, buf.cursorX);
+  while (y > 0 && buf.getLine(y)?.isWrapped) { y--; text = (buf.getLine(y)?.translateToString(true) || '') + text; }
+  return TS.extractInput(text);
+}
+const termSuggestSoon = (tm) => { clearTimeout(tm.sugTimer); tm.sugTimer = setTimeout(() => updateTermSuggest(tm).catch(() => {}), 40); };
+async function updateTermSuggest(tm) {
+  if (!SET.termSuggest || terms.get(tm.id) !== tm) return hideTermSuggest(tm);
+  const input = termInput(tm);
+  if (input == null || !input.trim()) return hideTermSuggest(tm);
+  const items = TS.suggest(input, { history: termHistory, files: P?.files || [], scripts: await projectScripts(), django: isDjango(), shell: tm.name });
+  if (!items.length) return hideTermSuggest(tm);
+  const same = tm.sug && tm.sug.input === input && tm.sug.items.map((x) => x.text).join('\n') === items.map((x) => x.text).join('\n');
+  tm.sug = { input, items, index: same ? tm.sug.index : 0 };
+  renderTermSuggest(tm);
+}
+function hideTermSuggest(tm) { if (!tm) return; tm.sug = null; tm.sugEl?.remove(); tm.sugEl = null; }
+function renderTermSuggest(tm) {
+  const screen = tm.xt.element?.querySelector('.xterm-screen'); if (!screen || !tm.sug) return;
+  if (!tm.sugEl) { tm.sugEl = document.createElement('div'); tm.sugEl.className = 'tsug'; screen.appendChild(tm.sugEl); }
+  const cw = screen.clientWidth / tm.xt.cols, ch = screen.clientHeight / tm.xt.rows, buf = tm.xt.buffer.active;
+  const x = buf.cursorX * cw, y = buf.cursorY * ch;
+  const pick = tm.sug.items[tm.sug.index], rest = pick.text.slice(tm.sug.input.length);
+  const below = buf.cursorY < tm.xt.rows - Math.min(7, tm.sug.items.length + 1);
+  const icon = { history: '↺', cmd: '›', script: '▶', django: 'dj', file: '·', dir: '▸' };
+  tm.sugEl.innerHTML = `<span class="tsug-ghost" style="left:${x}px;top:${y}px;height:${ch}px;line-height:${ch}px;font-size:${SET.termFontSize}px;font-family:${esc(FONTS[SET.fontFamily])}">${esc(rest)}</span>`
+    + (tm.sug.items.length > 1 || pick.kind !== 'history' ? `<div class="tsug-list" style="left:${Math.max(0, Math.min(x - tm.sug.input.length * cw, screen.clientWidth - 320))}px;${below ? `top:${y + ch + 2}px` : `bottom:${screen.clientHeight - y + 2}px`}">${tm.sug.items.map((it, i) => `<div class="tsug-it${i === tm.sug.index ? ' on' : ''}"><i>${icon[it.kind] || '›'}</i><span>${esc(it.text)}</span>${i === tm.sug.index ? '<kbd>Tab</kbd>' : ''}</div>`).join('')}</div>` : '');
+}
+/* teclas enquanto há sugestão: Tab/→ completa, ↑/↓ escolhe, Esc fecha. Enter guarda no histórico */
+function termSuggestKey(tm, e) {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    const line = termInput(tm); if (line && line.trim()) { termHistory = TS.remember(termHistory, line); saveTermHistory(); }
+    hideTermSuggest(tm); return true;
+  }
+  if (!tm.sug?.items.length) return true;
+  const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
+  if (plain && (e.key === 'Tab' && !e.shiftKey || e.key === 'ArrowRight')) {
+    const rest = tm.sug.items[tm.sug.index].text.slice(tm.sug.input.length);
+    e.preventDefault(); hideTermSuggest(tm);
+    if (rest) { tm.lastKey = Date.now(); if (tm.mode === 'pty') nex.term.write(tm.id, rest); else pipeInput(tm, rest); }
+    return false;
+  }
+  if (plain && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && tm.sug.items.length > 1) {
+    e.preventDefault();
+    const n = tm.sug.items.length; tm.sug.index = (tm.sug.index + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; renderTermSuggest(tm);
+    return false;
+  }
+  if (e.key === 'Escape') { e.preventDefault(); hideTermSuggest(tm); return false; }
+  if (e.ctrlKey && e.key.toLowerCase() === 'c') hideTermSuggest(tm);
+  return true;
+}
 async function newTerminal(kind = SET.shell, cwd) {
   document.body.classList.remove('nopanel'); selectPanel('terminal');
   let el, xt, id;
+  const tmRef = {};
   try {
     el = document.createElement('div'); el.className = 'xt'; $('#terms').appendChild(el);
     xt = new Terminal({ fontFamily: FONTS[SET.fontFamily], fontSize: SET.termFontSize, cursorBlink: SET.termCursorBlink, theme: termTheme(T[SET.theme] || T.nexcode), scrollback: 5000, allowTransparency: true });
@@ -1309,6 +1644,7 @@ async function newTerminal(kind = SET.shell, cwd) {
       if (initialSize?.cols > 0 && initialSize?.rows > 0) fit.fit();
     } catch (err) { console.error('Não foi possível calcular o tamanho inicial do terminal.', err); }
     xt.attachCustomKeyEventHandler((e) => {
+      if (e.type === 'keydown' && tmRef.tm && termSuggestKey(tmRef.tm, e) === false) return false;
       if (e.type !== 'keydown' || !(e.ctrlKey || e.metaKey)) return true;
       const key = e.key.toLowerCase();
       if (key === 'c' && xt.hasSelection()) {
@@ -1336,8 +1672,10 @@ async function newTerminal(kind = SET.shell, cwd) {
       tm.cols = cols; tm.rows = rows;
       nex.term.resize(tm.id, cols, rows);
     };
-    terms.set(r.id, tm);
-    xt.onData((d) => (tm.mode === 'pty' ? nex.term.write(tm.id, d) : pipeInput(tm, d)));
+    terms.set(r.id, tm); tmRef.tm = tm;
+    xt.onData((d) => { tm.lastKey = Date.now(); (tm.mode === 'pty' ? nex.term.write(tm.id, d) : pipeInput(tm, d)); termSuggestSoon(tm); });
+    xt.onWriteParsed(() => { if (Date.now() - (tm.lastKey || 0) < 1500) termSuggestSoon(tm); else if (tm.sug?.items.length) hideTermSuggest(tm); });
+    xt.onScroll(() => hideTermSuggest(tm));
     xt.onResize(({ cols, rows }) => tm.resize(cols, rows));
     if (pendingTermError.has(r.id)) throw new Error(pendingTermError.get(r.id));
     pendingTermError.delete(r.id);
@@ -1639,8 +1977,9 @@ async function startDjango() {
 }
 const isSiteFile = (rel) => !!rel && (/\.(html?|css|scss|js)$/i.test(rel) || (isDjango() && /\.py$/i.test(rel)));
 async function run() {
-  if (!P) { toast(t('t.noProject'), 'info'); return; }
   const tb = focusedTab(); const rel = tb?.kind === 'file' ? tb.p : null; const ext = rel ? extOf(rel) : '';
+  if (rel && isLoose(rel)) return runLoose(rel, ext);
+  if (!P) { toast(t('t.noProject'), 'info'); return; }
   if (SET.saveBeforeRun) await saveAll();
   if (isDjango() && (!rel || ['py', 'html', 'css', 'js'].includes(ext))) {
     const { url, started } = await startDjango();
@@ -1659,6 +1998,18 @@ async function run() {
   const f = WIN ? rel.replace(/\//g, '\\') : rel;
   const cmd = fn(f, tm.name === 'powershell' ? ';' : '&&', tm.name);
   logOutput('runtime', t('out.runningFile', { f: rel, c: cmd }) + '\n');
+  if (SET.clearOnRun) tm.xt.clear();
+  if (tm.mode === 'pipe') tm.xt.write(cmd + '\r\n');
+  nex.term.write(tm.id, cmd + '\r'); tm.xt.focus();
+}
+/* arquivo avulso: roda pelo caminho completo (sem servidor de site, que precisa da pasta do projeto) */
+async function runLoose(file, ext) {
+  if (['html', 'htm', 'css'].includes(ext)) { toast(t('loose.siteNeedsFolder'), 'info'); return; }
+  const fn = RUN[ext]; if (!fn) { toast(t('t.cantRun', { e: ext }), 'info'); return; }
+  await save(file);
+  const tm = await ensureTerm();
+  const cmd = fn('"' + file + '"', tm.name === 'powershell' ? ';' : '&&', tm.name);
+  logOutput('runtime', t('out.runningFile', { f: file, c: cmd }) + '\n');
   if (SET.clearOnRun) tm.xt.clear();
   if (tm.mode === 'pipe') tm.xt.write(cmd + '\r\n');
   nex.term.write(tm.id, cmd + '\r'); tm.xt.focus();
@@ -1682,11 +2033,12 @@ let searchScope = '';
 function showSide(v) {
   sideView = v; document.body.classList.remove('noside');
   $$('.act [data-v]').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-  $('#vFiles').hidden = v !== 'files'; $('#vSearch').hidden = v !== 'search'; $('#vExt').hidden = v !== 'ext'; $('#vScm').hidden = v !== 'scm'; $('#vDjango').hidden = v !== 'django'; $('#vAi').hidden = v !== 'ai';
+  $('#vFiles').hidden = v !== 'files'; $('#vSearch').hidden = v !== 'search'; $('#vExt').hidden = v !== 'ext'; $('#vScm').hidden = v !== 'scm'; $('#vDjango').hidden = v !== 'django'; $('#vAi').hidden = v !== 'ai'; $('#vDebug').hidden = v !== 'debug';
   requestAnimationFrame(() => { layoutEditors(); fitTerm(); });
   if (v === 'search') setTimeout(() => $('#sIn').focus(), 20);
   if (v === 'scm') refreshScm();
   if (v === 'django') refreshDjango();
+  if (v === 'debug') renderDebugView();
   if (v === 'ai') { NexAI.render(); setTimeout(() => $('#aiInput')?.focus(), 30); }
   saveProjectState();
 }
@@ -1717,7 +2069,7 @@ function syncImgOpts() {
   $('#imgQv').textContent = $('#imgQ').value;
 }
 async function encodeImage(rel, { fmt, maxW, quality }) {
-  const url = await nex.dataUrl(P.root, rel);
+  const url = await imgUrl(rel);
   const img = new Image(); img.src = url; await img.decode();
   const k = maxW && img.naturalWidth > maxW ? maxW / img.naturalWidth : 1;
   const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
@@ -1849,7 +2201,7 @@ const doSearch = debounce(async () => {
   const include = NF.includeFilter(opts.include);
   const byPath = new Map(r.files.map((f) => [f.p, f]));
   for (const [rel, d] of docs) {
-    if (!include(rel)) continue;
+    if (isLoose(rel) || !include(rel)) continue;
     const matches = NF.findInText(d.model.getValue(), re);
     if (matches.length) byPath.set(rel, { p: rel, matches }); else byPath.delete(rel);
   }
@@ -1965,7 +2317,9 @@ async function setProjectExtension(id, action) {
     toast(t(action === 'remove' ? 'ext.removed' : action === 'update' ? 'ext.updated' : 'ext.installed', { n: ext.n, v: VERSION }), 'ok');
   } catch (err) { toast(errMsg(err), 'err'); }
 }
+let extTab = 'nexcode';
 function renderExtList() {
+  if (extTab === 'vsx') return renderVsxList();
   const installed = new Set(P?.config?.extensoes || []);
   const q = norm(extQuery);
   const matches = EXTS.filter((ext) => !q || norm(ext.n + ' ' + ext.d + ' ' + ext.id).includes(q));
@@ -1976,7 +2330,7 @@ function renderExtList() {
     const label = action === 'install' ? t('ext.install') : action === 'update' ? t('ext.update') : t('ext.remove');
     return `<div class="xrow"><button class="xinfo" data-ext-details="${ext.id}" title="${esc(t('ext.details'))}"><i class="xic" style="background:${ext.c}">${esc(ext.n[0])}</i><span><b>${esc(ext.n)}</b><small>${esc(ext.d)}</small></span></button><button class="xb${installed.has(ext.id) ? ' in' : ''}" data-ext-action="${action}" data-ext-id="${ext.id}"${P ? '' : ' disabled'}>${esc(label)}</button></div>`;
   }).join('');
-  $('#extList').innerHTML = `<div class="sh"><span>${esc(t('ext.title'))}</span><span style="padding-right:10px">${P ? esc(t('ext.inProject', { n: installed.size })) : ''}</span></div>
+  $('#extList').innerHTML = `<div class="sh"><span>${esc(t('ext.title'))}</span><span style="padding-right:10px">${P ? esc(t('ext.inProject', { n: installed.size })) : ''}</span></div>${extTabsHtml()}
     <div class="ext-tools"><input class="t" id="extSearch" value="${esc(extQuery)}" placeholder="${esc(t('ext.search'))}" aria-label="${esc(t('ext.search'))}"></div>
     <div class="sbody">${matches.length ? `${installedMatches.length ? `<div class="ext-section-head">${esc(t('ext.installedSection'))} · ${installedMatches.length}</div>${rows(installedMatches)}` : ''}${availableMatches.length ? `<div class="ext-section-head">${esc(t('ext.availableSection'))} · ${availableMatches.length}</div>${rows(availableMatches)}` : ''}` : `<div class="empty-side">${esc(t('ext.noResults'))}</div>`}</div>`;
 }
@@ -1995,14 +2349,144 @@ function renderExtDetails(id, group = activeGroup()) {
     <p class="notice">${esc(t('ext.bundledNote'))}</p></article>`;
 }
 $('#extList').addEventListener('input', (e) => {
+  if (e.target.id === 'vsxQ') { vsx.q = e.target.value; vsxSearchSoon(); return; }
   if (e.target.id !== 'extSearch') return;
   extQuery = e.target.value; renderExtList();
   const input = $('#extSearch'); input.focus(); input.setSelectionRange(extQuery.length, extQuery.length);
 });
 $('#extList').addEventListener('click', (e) => {
+  const tabBtn = e.target.closest('[data-exttab]'); if (tabBtn) { extTab = tabBtn.dataset.exttab; renderExtList(); if (extTab === 'vsx') setTimeout(() => $('#vsxQ')?.focus(), 20); return; }
+  const vAct = e.target.closest('[data-vsx-act]'); if (vAct) { e.stopPropagation(); vsxAction(vAct.dataset.vsxAct, vAct.dataset.ns, vAct.dataset.name); return; }
+  const vRow = e.target.closest('[data-vsx-open]'); if (vRow) { openVsxDetails(vRow.dataset.ns, vRow.dataset.name, vRow.dataset.title); return; }
+  if (e.target.closest('#vsxMore')) { vsxSearch(true); return; }
   const detail = e.target.closest('[data-ext-details]'); if (detail) { openExtDetails(detail.dataset.extDetails); return; }
   const action = e.target.closest('[data-ext-action]'); if (action) setProjectExtension(action.dataset.extId, action.dataset.extAction);
 });
+
+/* ---------- Extensões do VS Code (loja aberta Open VSX) ---------- */
+const vsx = { q: '', items: [], total: 0, loading: false, error: '', busy: new Map(), timer: 0, searched: false };
+const extTabsHtml = () => `<div class="ext-tabs" role="tablist"><button data-exttab="nexcode" aria-pressed="${extTab === 'nexcode'}">${esc(t('vsx.tabNex'))}</button><button data-exttab="vsx" aria-pressed="${extTab === 'vsx'}">${esc(t('vsx.tabVsx'))}</button></div>`;
+const fmtCount = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' mi' : n >= 1e3 ? Math.round(n / 1e3) + ' mil' : String(n));
+function vsxWorks(m) {
+  if (!m) return '';
+  const tags = [];
+  if (m.themes.length) tags.push(t('vsx.w.theme')); if (m.iconThemes.length) tags.push(t('vsx.w.icons')); if (m.snippets.length) tags.push(t('vsx.w.snippets'));
+  if (m.grammars.length || m.languages.length) tags.push(t('vsx.w.lang'));
+  return tags.map((x) => `<span class="vsx-tag ok">${esc(x)}</span>`).join('') + (m.hasCode ? `<span class="vsx-tag warn" title="${esc(t('vsx.codeNote'))}">${esc(t('vsx.w.code'))}</span>` : '');
+}
+function vsxRow(it, mine) {
+  const busy = vsx.busy.get(it.id), installed = NexVsx.installed().find((m) => m.id === it.id);
+  const [ns, name] = it.id.split(/\.(.+)/);
+  const btn = busy ? `<button class="btn sm" disabled>${esc(busy)}</button>` : installed ? `<button class="btn sm" data-vsx-act="remove" data-ns="${esc(ns)}" data-name="${esc(name)}">${esc(t('ext.remove'))}</button>` : `<button class="btn sm pri" data-vsx-act="install" data-ns="${esc(ns)}" data-name="${esc(name)}">${esc(t('ext.install'))}</button>`;
+  const icon = it.icon ? `<img class="vsx-ic" src="${esc(it.icon)}" alt="" loading="lazy">` : `<i class="xic" style="background:var(--p3)">${esc((it.displayName || it.name || '?')[0])}</i>`;
+  return `<div class="xrow vsx-row" data-vsx-open data-ns="${esc(ns)}" data-name="${esc(name)}" data-title="${esc(it.displayName || it.name)}">${icon}<span class="vsx-txt"><b>${esc(it.displayName || it.name)}</b><small>${esc(it.description || '')}</small><span class="vsx-meta">${esc(it.publisher || ns)}${it.downloads ? ` · ⬇ ${fmtCount(it.downloads)}` : ''}${installed ? ' ' + vsxWorks(installed).replace(/<span class="vsx-tag warn"[\s\S]*$/, '') : ''}</span></span>${btn}</div>`;
+}
+function renderVsxList() {
+  const mine = NexVsx.installed();
+  const q = vsx.q.trim().toLowerCase();
+  const mineRows = mine.filter((m) => !q || (m.name + ' ' + m.id).toLowerCase().includes(q)).map((m) => vsxRow({ id: m.id, displayName: m.name, description: m.description, publisher: m.publisher, icon: '' }, true)).join('');
+  $('#extList').innerHTML = `<div class="sh"><span>${esc(t('ext.title'))}</span></div>${extTabsHtml()}
+    <div class="ext-tools"><input class="t" id="vsxQ" value="${esc(vsx.q)}" placeholder="${esc(t('vsx.search'))}" aria-label="${esc(t('vsx.search'))}" spellcheck="false"></div>
+    <div class="sbody">
+      <p class="vsx-note">${esc(t('vsx.note'))}</p>
+      ${mineRows ? `<div class="ext-section-head">${esc(t('vsx.installed'))} · ${mine.length}</div>${mineRows}` : ''}
+      <div class="ext-section-head">${esc(q ? t('vsx.results') : t('vsx.popular'))}${vsx.total ? ` · ${fmtCount(vsx.total)}` : ''}</div>
+      ${vsx.error ? `<div class="empty-side">${esc(vsx.error)}</div>` : vsx.loading && !vsx.items.length ? `<div class="empty-side">${esc(t('vsx.loading'))}</div>` : vsx.items.filter((it) => !mine.some((m) => m.id === it.id)).map((it) => vsxRow(it)).join('') || `<div class="empty-side">${esc(t('ext.noResults'))}</div>`}
+      ${vsx.items.length < vsx.total && !vsx.error ? `<button class="btn sm vsx-more" id="vsxMore">${esc(vsx.loading ? t('vsx.loading') : t('vsx.more'))}</button>` : ''}
+    </div>`;
+  if (!vsx.searched) vsxSearch();
+}
+// ícone da loja que não carregou (sem internet etc.) some em vez de aparecer quebrado
+document.addEventListener('error', (e) => { if (e.target?.classList?.contains('vsx-ic')) e.target.style.visibility = 'hidden'; }, true);
+const vsxSearchSoon = () => { clearTimeout(vsx.timer); vsx.timer = setTimeout(() => vsxSearch(), 350); };
+async function vsxSearch(more = false) {
+  if (vsx.loading) return;
+  vsx.loading = true; vsx.searched = true; vsx.error = ''; if (!more) { vsx.items = []; vsx.total = 0; }
+  const q = vsx.q.trim();
+  if (extTab === 'vsx') renderVsxKeepFocus();
+  try {
+    const r = await nex.vsx.search(q, more ? vsx.items.length : 0);
+    if (q !== vsx.q.trim()) return;
+    vsx.items = more ? [...vsx.items, ...r.items] : r.items; vsx.total = r.total;
+  } catch (err) { vsx.error = t('vsx.offline', { e: errMsg(err) }); }
+  finally { vsx.loading = false; if (extTab === 'vsx') renderVsxKeepFocus(); }
+}
+function renderVsxKeepFocus() {
+  const had = document.activeElement?.id === 'vsxQ', pos = $('#vsxQ')?.selectionStart;
+  const scroll = $('#extList .sbody')?.scrollTop || 0;
+  renderVsxList();
+  if (had) { const i = $('#vsxQ'); i.focus(); i.setSelectionRange(pos, pos); }
+  const sb = $('#extList .sbody'); if (sb) sb.scrollTop = scroll;
+}
+nex.vsx.onProgress((p) => { vsx.busy.set(p.id, p.stage === 'extract' ? t('vsx.extracting') : t('vsx.downloading', { p: p.pct || 0 })); if (extTab === 'vsx') renderVsxKeepFocus(); refreshVsxDetails(p.id); });
+async function vsxAction(act, ns, name) {
+  const id = `${ns}.${name}`;
+  if (act === 'remove') {
+    if (!(await ask(t('vsx.removeT', { n: name }), t('vsx.removeD'), t('ext.remove')))) return;
+    try {
+      await nex.vsx.uninstall(id);
+      if (NexVsx.themes().some((th) => th.ext === id && th.key === SET.theme)) setSetting('theme', 'nexcode');
+      if ((SET.iconTheme || '').startsWith(id + ':')) useIconTheme('');
+      NexVsx.unregister(id); toast(t('vsx.removed', { n: name }), 'ok');
+    } catch (err) { toast(errMsg(err), 'err'); }
+  } else {
+    vsx.busy.set(id, t('vsx.downloading', { p: 0 })); renderExtList(); refreshVsxDetails(id);
+    try {
+      const m = await nex.vsx.install(ns, name);
+      await NexVsx.register(m);
+      logOutput('extensions', t('vsx.installedLog', { n: m.name, v: m.version }) + '\n');
+      if (!m.supported) toast(t('vsx.nothing', { n: m.name }), 'info');
+      else toast(t('vsx.installedToast', { n: m.name }), 'ok');
+      vsx.busy.delete(id); renderExtList(); refreshVsxDetails(id);
+      // tema ou ícones: pergunta se já quer usar (como o VS Code)
+      const themes = NexVsx.themes().filter((th) => th.ext === id), icons = NexVsx.iconThemes().filter((it) => it.ext === id);
+      if (themes.length && await ask(t('vsx.useThemeT', { n: themes[0].label }), themes.length > 1 ? t('vsx.useThemeMore', { n: themes.length }) : '', t('vsx.use'))) useExtTheme(themes[0].key);
+      else if (icons.length && await ask(t('vsx.useIconsT', { n: icons[0].label }), '', t('vsx.use'))) useIconTheme(icons[0].key);
+    } catch (err) { toast(t('vsx.installFail', { e: errMsg(err) }), 'err'); }
+    finally { vsx.busy.delete(id); renderExtList(); refreshVsxDetails(id); }
+  }
+  renderExtList(); refreshVsxDetails(id);
+}
+async function useExtTheme(key) {
+  try { const o = await NexVsx.themeObject(key); if (!o) return; T[o.id] = o; setSetting('theme', o.id); toast(t('vsx.themeOn', { n: o.n }), 'ok'); }
+  catch (err) { toast(t('vsx.themeFail', { e: errMsg(err) }), 'err'); }
+}
+async function useIconTheme(key) {
+  SET.iconTheme = key; saveSettings();
+  window.NEX_ICON_HOOK = key ? (name, isDir, open) => NexVsx.iconFor(name, isDir, open) : null;
+  await NexVsx.setIconTheme(key).catch((err) => toast(errMsg(err), 'err'));
+}
+function openVsxDetails(ns, name, title) {
+  const group = activeGroup(), tabId = 'vsx:' + ns + '.' + name;
+  if (!group.tabs.some((tab) => tab.id === tabId)) group.tabs.push({ id: tabId, kind: 'vsx', vsxId: ns + '.' + name, ns, name, title });
+  activate(tabId, false, group.id);
+}
+function refreshVsxDetails(id) { for (const group of groups.values()) { const tb = activeTab(group); if (tb?.kind === 'vsx' && tb.vsxId === id) renderVsxDetails(tb, group, true); } }
+const vsxCache = new Map();
+async function renderVsxDetails(tb, group, quick = false) {
+  const view = group.view, id = tb.vsxId, m = NexVsx.installed().find((x) => x.id === id), busy = vsx.busy.get(id);
+  let d = vsxCache.get(id);
+  const paint = () => {
+    const btn = busy ? `<button class="btn" disabled>${esc(busy)}</button>` : m ? `<button class="btn" data-vsx-act="remove" data-ns="${esc(tb.ns)}" data-name="${esc(tb.name)}">${esc(t('ext.remove'))}</button>` : `<button class="btn pri" data-vsx-act="install" data-ns="${esc(tb.ns)}" data-name="${esc(tb.name)}">${esc(t('ext.install'))}</button>`;
+    const uses = m ? [...NexVsx.themes().filter((th) => th.ext === id).map((th) => `<button class="btn sm" data-vsx-theme="${esc(th.key)}">${esc(t('vsx.useTheme', { n: th.label }))}</button>`), ...NexVsx.iconThemes().filter((it) => it.ext === id).map((it) => `<button class="btn sm" data-vsx-icons="${esc(it.key)}">${esc(t('vsx.useIcons', { n: it.label }))}</button>`)].join('') : '';
+    const works = m ? `<div class="vsx-works"><b>${esc(t('vsx.worksTitle'))}</b> ${vsxWorks(m) || esc(t('vsx.worksNone'))}${m.hasCode ? `<p class="notice">${esc(t('vsx.codeNote'))}</p>` : ''}</div>` : `<p class="notice">${esc(t('vsx.beforeNote'))}</p>`;
+    view.innerHTML = `<article class="ext-detail vsx-detail"><header class="ext-detail-head">${d?.icon ? `<img class="vsx-ic big" src="${esc(d.icon)}" alt="">` : `<i class="xic" style="background:var(--p3)">${esc((tb.title || '?')[0])}</i>`}<div><h1>${esc(d?.displayName || tb.title || id)}</h1><span class="publisher">${esc(d?.namespace || tb.ns)}${d ? ` · v${esc(d.version)} · ⬇ ${fmtCount(d.downloads)}${d.license ? ' · ' + esc(d.license) : ''}` : ''}</span></div></header>
+      <p class="description">${esc(d?.description || m?.description || '')}</p>
+      <div class="actions">${btn}${uses}</div>${works}
+      <div class="vsx-readme">${d ? (d.readme ? NexAI.markdown(d.readme.replace(/<img[^>]*>/gi, '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[\s*\]\([^)]*\)/g, '').replace(/<\/?(p|div|a|picture|source)[^>]*>/gi, '')) : '') : `<p class="mute">${esc(t('vsx.loading'))}</p>`}</div></article>`;
+    view.onclick = (e) => {
+      const a = e.target.closest('[data-vsx-act]'); if (a) { vsxAction(a.dataset.vsxAct, a.dataset.ns, a.dataset.name); return; }
+      const th = e.target.closest('[data-vsx-theme]'); if (th) { useExtTheme(th.dataset.vsxTheme); return; }
+      const ic = e.target.closest('[data-vsx-icons]'); if (ic) useIconTheme(ic.dataset.vsxIcons);
+      const link = e.target.closest('a[href]'); if (link) { e.preventDefault(); if (/^https?:/.test(link.href)) nex.openUrl(link.href, SET.browser).catch(() => {}); }
+    };
+  };
+  paint();
+  if (!d && !quick) {
+    try { d = await nex.vsx.details(tb.ns, tb.name); vsxCache.set(id, d); if (activeTab(group) === tb) paint(); }
+    catch (err) { if (activeTab(group) === tb) view.querySelector('.vsx-readme').innerHTML = `<p class="mute">${esc(t('vsx.offline', { e: errMsg(err) }))}</p>`; }
+  }
+}
 
 let scmData = null, scmError = '', scmBusy = false, commitMessage = '';
 function scmNotice() {
@@ -2181,7 +2665,9 @@ const CMDS = [
   { id: 'file.newFile', t: 'cmd.newFile', k: 'Ctrl+N', run: () => startNew(false) },
   { id: 'file.newFolder', t: 'cmd.newFolder', run: () => startNew(true) },
   { id: 'project.new', t: 'cmd.newProject', k: 'Ctrl+Alt+N', run: () => openDlg() },
-  { id: 'file.openFolder', t: 'cmd.openFolder', k: 'Ctrl+O', run: () => openFolder() },
+  { id: 'file.openFile', t: 'cmd.openFile', k: 'Ctrl+O', run: () => openLooseFiles() },
+  { id: 'file.openFolder', t: 'cmd.openFolder', k: 'Ctrl+Alt+O', run: () => openFolder() },
+  { id: 'file.openFileFolder', t: 'loose.openFolder', run: () => { const tb = focusedTab(); if (tb?.p && isLoose(tb.p)) openProject(tb.p.replace(/[\\/][^\\/]+$/, '')); } },
   { id: 'file.save', t: 'cmd.save', k: 'Ctrl+S', run: () => saveActive() },
   { id: 'file.saveAll', t: 'cmd.saveAll', k: 'Ctrl+Alt+S', run: () => saveAll() },
   { id: 'file.autoSave', t: 'cmd.autoSave', check: () => SET.autosave, run: () => setSetting('autosave', !SET.autosave) },
@@ -2238,6 +2724,11 @@ const CMDS = [
   { id: 'go.nextTab', t: 'cmd.nextTab', k: 'Ctrl+Tab', run: () => cycleTab(1) },
   { id: 'go.prevTab', t: 'cmd.prevTab', k: 'Ctrl+Shift+Tab', run: () => cycleTab(-1) },
   { id: 'run.run', t: 'cmd.run', k: 'F5', run: () => run() },
+  { id: 'run.debug', t: 'dbg.start', k: 'Ctrl+F5', run: () => startDebug() },
+  { id: 'term.suggest', t: 'cmd.termSuggest', check: () => SET.termSuggest, run: () => setSetting('termSuggest', !SET.termSuggest) },
+  { id: 'run.debugStop', t: 'dbg.stopDebug', run: () => stopDebug() },
+  { id: 'run.toggleBp', t: 'dbg.toggleBp', k: 'F9', run: () => { const tb = focusedTab(), ed = currentEditor(); if (tb?.kind === 'file' && ed?.getPosition()) toggleBreakpointAt(tb.p, ed.getPosition().lineNumber); } },
+  { id: 'view.debug', t: 'dbg.title', k: 'Ctrl+Shift+D', run: () => showSide('debug') },
   { id: 'run.stop', t: 'cmd.stop', k: 'Shift+F5', run: stop },
   { id: 'run.browser', t: 'cmd.openBrowser', run: () => { if (!P) return toast(t('t.noProject'), 'info'); const tb = focusedTab(); const page = tb?.p && /\.html?$/.test(tb.p) ? tb.p : 'index.html'; openSite(page); } },
   { id: 'term.new', t: 'cmd.newTerm', k: "Ctrl+Shift+'", run: () => newTerminal() },
@@ -2247,6 +2738,7 @@ const CMDS = [
   { id: 'term.toggle', t: 'cmd.togglePanel', k: "Ctrl+'", run: togglePanel },
   { id: 'pref.settings', t: 'cmd.settings', k: 'Ctrl+,', run: () => openSpecial('settings') },
   { id: 'pref.theme', t: 'cmd.theme', run: () => openPal('>' + t('cmd.themeOf', { n: '' }).trim()) },
+  { id: 'pref.iconTheme', t: 'vsx.iconTheme', run: () => openPal('>' + t('vsx.iconsOf', { n: '' }).trim()) },
   { id: 'pref.language', t: 'cmd.language', run: () => openPal('>' + t('cmd.languageOf', { n: '' }).trim()) },
   { id: 'pref.keys', t: 'cmd.keys', run: () => openSpecial('settings', 'keys') },
   { id: 'pref.custom', t: 'cmd.customCmds', run: () => openSpecial('settings', 'custom') },
@@ -2298,6 +2790,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (!$('#ask').hidden || !$('#dlg').hidden && !/^(F5)$/.test(e.key)) return;
   const combo = keyOf(e); if (!combo) return;
+  const dk = debugKey(combo); if (dk) { e.preventDefault(); e.stopPropagation(); dk(); return; }
   const id = KEYMAP.get(combo); if (!id) return;
   if (e.target.closest?.('#exIn')) return;
   // No terminal, os atalhos de edição (copiar, colar, desfazer, seleção…) e os Ctrl+letra que o shell usa ficam com ele
@@ -2305,16 +2798,16 @@ document.addEventListener('keydown', (e) => {
   if (e.target.closest?.('.xterm') && (/^(edit|sel)\./.test(id) || /^Ctrl\+[ACDEKLRUVWZ]$/.test(combo))) return;
   e.preventDefault(); e.stopPropagation(); runCmd(id);
 }, true);
-window.addEventListener('beforeunload', () => { for (const [, d] of docs) if (d.dirty) nex.write(P.root, d.rel, d.model.getValue()); saveProjectState(true); });
+window.addEventListener('beforeunload', () => { for (const [, d] of docs) if (d.dirty) { if (isLoose(d.rel)) nex.loose.write(d.rel, d.model.getValue()); else if (P) nex.write(P.root, d.rel, d.model.getValue()); } saveProjectState(true); });
 
 /* ---------- Barra de menus (Arquivo, Editar…) ---------- */
 const MENUS = [
-  ['menu.file', () => [cmdItem('file.newFile'), cmdItem('file.newFolder'), cmdItem('project.new'), '-', cmdItem('file.openFolder'), ...(recent.length ? [{ head: t('cmd.openRecent') }, ...recent.slice(0, 6).map((r) => ({ t: r.split(/[\\/]/).pop() + '  —  ' + r, run: () => openProject(r) }))] : []), '-', cmdItem('file.save'), cmdItem('file.saveAll'), cmdItem('file.autoSave'), '-', cmdItem('pref.settings'), cmdItem('pref.theme'), cmdItem('pref.language'), cmdItem('pref.keys'), '-', cmdItem('file.closeTab'), cmdItem('file.closeAll'), { ...cmdItem('file.closeFolder'), dis: !P }, '-', cmdItem('app.quit')]],
+  ['menu.file', () => [cmdItem('file.newFile'), cmdItem('file.newFolder'), cmdItem('project.new'), '-', cmdItem('file.openFile'), cmdItem('file.openFolder'), ...(recent.length ? [{ head: t('cmd.openRecent') }, ...recent.slice(0, 6).map((r) => ({ t: r.split(/[\\/]/).pop() + '  —  ' + r, run: () => openProject(r) }))] : []), '-', cmdItem('file.save'), cmdItem('file.saveAll'), cmdItem('file.autoSave'), '-', cmdItem('pref.settings'), cmdItem('pref.theme'), cmdItem('pref.language'), cmdItem('pref.keys'), '-', cmdItem('file.closeTab'), cmdItem('file.closeAll'), { ...cmdItem('file.closeFolder'), dis: !P }, '-', cmdItem('app.quit')]],
   ['menu.edit', () => ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', '-', 'edit.find', 'edit.replace', '-', 'edit.findInFiles', '-', 'edit.lineComment', 'edit.blockComment', 'edit.format'].map((x) => (x === '-' ? x : cmdItem(x)))],
   ['menu.selection', () => ['sel.all', 'sel.expand', 'sel.shrink', '-', 'sel.copyLineUp', 'sel.copyLineDown', 'sel.moveLineUp', 'sel.moveLineDown', '-', 'sel.cursorAbove', 'sel.cursorBelow', 'sel.nextMatch', 'sel.skipMatch', 'sel.allMatches', 'sel.undoCursor'].map((x) => (x === '-' ? x : cmdItem(x)))],
-  ['menu.view', () => ['view.palette', '-', 'view.explorer', 'view.search', 'view.scm', 'view.extensions', '-', 'view.sitePreview', 'view.toggleSide', 'view.togglePanel', 'view.splitEditor', 'view.minimap', 'view.wrap', '-', 'view.zoomIn', 'view.zoomOut', 'view.zoomReset', 'view.fullscreen'].map((x) => (x === '-' ? x : cmdItem(x)))],
+  ['menu.view', () => ['view.palette', '-', 'view.explorer', 'view.search', 'view.scm', 'view.debug', 'view.extensions', '-', 'view.sitePreview', 'view.toggleSide', 'view.togglePanel', 'view.splitEditor', 'view.minimap', 'view.wrap', '-', 'view.zoomIn', 'view.zoomOut', 'view.zoomReset', 'view.fullscreen'].map((x) => (x === '-' ? x : cmdItem(x)))],
   ['menu.go', () => ['go.file', 'go.line', 'go.symbol', '-', 'go.def', 'go.peekDef', 'go.refs', 'go.rename', '-', 'file.timeline', '-', 'go.nextTab', 'go.prevTab'].map((x) => (x === '-' ? x : cmdItem(x)))],
-  ['menu.run', () => ['run.run', 'run.stop', '-', 'run.browser'].map((x) => (x === '-' ? x : cmdItem(x)))],
+  ['menu.run', () => ['run.run', 'run.stop', '-', 'run.debug', 'run.debugStop', 'run.toggleBp', '-', 'view.debug', '-', 'run.browser'].map((x) => (x === '-' ? x : cmdItem(x)))],
   ['menu.terminal', () => [cmdItem('term.new'), ...shellItems().map((s) => ({ ...s, t: t('cmd.newTermOf', { n: s.t }) })), '-', cmdItem('term.runFile'), cmdItem('term.clear'), cmdItem('term.kill'), '-', { head: t('cmd.customCmds') }, ...customCmds().map((c) => ({ t: c.custom.name, k: c.k, run: c.run })), cmdItem('pref.custom')]],
   ['menu.help', () => ['help.welcome', 'help.update', 'pref.keys', '-', 'help.repo', 'help.reveal', '-', 'help.devtools', 'help.reload', '-', 'help.about'].map((x) => (x === '-' ? x : cmdItem(x)))]
 ];
@@ -2378,6 +2871,9 @@ const allCommands = () => [
   ...customCmds().map((c) => ({ t: c.label, k: c.k, run: c.run })),
   ...Object.entries(SHELL_NAME).filter(([k]) => WIN || k === 'bash').map(([k, n]) => ({ t: t('cmd.newTermOf', { n }), run: () => newTerminal(k) })),
   ...THEMES.map((th) => ({ t: t('cmd.themeOf', { n: th.n }), run: () => setSetting('theme', th.id) })),
+  ...NexVsx.themes().map((th) => ({ t: t('cmd.themeOf', { n: th.label + ' · VS Code' }), run: () => useExtTheme(th.key) })),
+  { t: t('vsx.iconsOf', { n: t('vsx.iconsDefault') }), run: () => useIconTheme('') },
+  ...NexVsx.iconThemes().map((it) => ({ t: t('vsx.iconsOf', { n: it.label }), run: () => useIconTheme(it.key) })),
   ...Object.entries(I18N.LANGS).map(([k, n]) => ({ t: t('cmd.languageOf', { n }), run: () => setSetting('lang', k) }))
 ];
 function fuzzy(q, s) {
@@ -2435,7 +2931,7 @@ function renderWelcome(group = activeGroup()) {
   <div><h1>${esc(t('w.title'))} NEX<b>CODE</b></h1><p>${esc(t('w.sub'))}</p><span class="ver">${esc(t('w.version', { v: VERSION }))}</span></div></div>
   <div class="wgrid"><div>
     <h2>${esc(t('w.start'))}</h2><div class="wacts">
-      <button data-w="project.new">+ ${esc(t('cmd.newProject'))}<kbd>${esc(keyFor('project.new'))}</kbd></button><button data-w="file.openFolder">${esc(t('cmd.openFolder'))}<kbd>${esc(keyFor('file.openFolder'))}</kbd></button>
+      <button data-w="project.new">+ ${esc(t('cmd.newProject'))}<kbd>${esc(keyFor('project.new'))}</kbd></button><button data-w="file.openFile">${esc(t('cmd.openFile'))}<kbd>${esc(keyFor('file.openFile'))}</kbd></button><button data-w="file.openFolder">${esc(t('cmd.openFolder'))}<kbd>${esc(keyFor('file.openFolder'))}</kbd></button>
       <button data-w="go.file">${esc(t('w.search'))}<kbd>${esc(keyFor('go.file'))}</kbd></button><button data-w="pref.settings">${esc(t('cmd.settings'))}<kbd>${esc(keyFor('pref.settings'))}</kbd></button></div>
     <h2>${esc(t('w.recent'))}</h2><div class="wrec">${recent.length ? recent.map((r) => `<button data-r="${esc(r)}"><span>${esc(r.split(/[\\/]/).pop())}</span><small>${esc(r)}</small></button>`).join('') : `<p class="none">${esc(t('w.noRecent'))}</p>`}</div>
   </div><div>
@@ -3333,46 +3829,79 @@ $('#stAi').style.cursor = 'pointer';
 $('#stAi').addEventListener('click', () => showSide('ai'));
 
 /* ================= Atualização automática ================= */
-let updateManual = false, updateAsked = false;
-async function checkUpdates(manual) {
-  updateManual = manual;
-  try {
-    const r = await nex.update.check();
-    if (r.state === 'dev' && manual) toast(t('upd.dev'), 'info');
-  } catch (err) { if (manual) toast(t('upd.error', { e: errMsg(err) }), 'err'); }
+
+/* ---------- Atualizações: janela com progresso e aviso na barra de status ---------- */
+let updState = { state: 'idle' };
+function renderUpdate() {
+  const s = updState, st = $('#stUpd');
+  st.hidden = !/^(downloading|ready)$/.test(s.state);
+  st.textContent = s.state === 'downloading' ? `⬇ ${t('upd.barDownloading', { p: s.percent || 0 })}` : s.state === 'ready' ? `⟳ ${t('upd.barReady')}` : '';
+  st.classList.toggle('ready', s.state === 'ready');
+  if ($('#updDlg').hidden) return;
+  const msg = { checking: t('upd.checking'), none: t('upd.none', { v: s.current }), downloading: t('upd.downloading', { v: s.version }), ready: t('upd.ready', { v: s.version }), error: t('upd.error', { e: s.message || '' }), dev: t('upd.dev'), idle: t('upd.checking') }[s.state] || '';
+  $('#updCur').textContent = t('upd.current', { v: s.current || VERSION });
+  $('#updMsg').textContent = msg; $('#updMsg').className = 'upd-msg ' + s.state;
+  $('#updBar').hidden = s.state !== 'downloading';
+  $('#updBar i').style.width = (s.percent || 0) + '%';
+  $('#updPct').textContent = s.state === 'ready' ? t('upd.readyDesc') : s.state === 'downloading' ? `${s.percent || 0}%${s.speed ? ` · ${s.speed >= 1024 ? (s.speed / 1024).toFixed(1).replace('.', ',') + ' MB/s' : s.speed + ' KB/s'}` : ''}` : '';
+  $('#updNotes').hidden = !s.notes || !/^(downloading|ready)$/.test(s.state); $('#updNotes').textContent = s.notes || '';
+  $('#updInstall').hidden = s.state !== 'ready'; $('#updRetry').hidden = !/^(error|none)$/.test(s.state);
+  $('#updRetry').textContent = s.state === 'none' ? t('upd.checkAgain') : t('upd.retry');
+  $('#updWeb').hidden = s.state !== 'error'; $('#updClose').textContent = s.state === 'ready' ? t('upd.laterBtn') : s.state === 'downloading' ? t('upd.background') : t('img.close');
 }
-nex.update.onStatus(async (s) => {
-  if (s.state === 'downloading') { logOutput('app', t('upd.downloading', { v: s.version }) + '\n'); if (updateManual) toast(t('upd.downloading', { v: s.version }), 'info'); }
-  else if (s.state === 'none') { if (updateManual) toast(t('upd.none', { v: s.version }), 'ok'); updateManual = false; }
-  else if (s.state === 'error') { logOutput('app', t('upd.error', { e: s.message }) + '\n'); if (updateManual) toast(t('upd.error', { e: s.message }), 'err'); updateManual = false; }
-  else if (s.state === 'ready' && !updateAsked) {
-    updateAsked = true;
-    logOutput('app', t('upd.ready', { v: s.version }) + '\n');
-    if (await ask(t('upd.ready', { v: s.version }), t('upd.readyDesc'), t('upd.restart'))) {
-      await saveAll();
-      saveProjectState(true);
-      nex.update.install();
-    } else toast(t('upd.later'), 'info');
-  }
+async function checkUpdates(manual) {
+  if (manual) { $('#updDlg').hidden = false; }
+  try { updState = await nex.update.check(); } catch (err) { updState = { state: 'error', message: errMsg(err), current: VERSION }; }
+  renderUpdate();
+}
+async function installUpdate() {
+  await saveAll(); saveProjectState(true);
+  $('#updMsg').textContent = t('upd.installing'); $('#updInstall').disabled = true;
+  nex.update.install();
+}
+nex.update.onStatus((s) => {
+  const was = updState.state; updState = s; renderUpdate();
+  if (s.state === 'ready' && was !== 'ready') { logOutput('app', t('upd.ready', { v: s.version }) + '\n'); if ($('#updDlg').hidden) toast(t('upd.readyToast', { v: s.version }), 'ok'); }
+  if (s.state === 'error') logOutput('app', t('upd.error', { e: s.message }) + '\n');
 });
+nex.update.state().then((s) => { updState = s; renderUpdate(); }).catch(() => {});
+$('#stUpd').addEventListener('click', () => { $('#updDlg').hidden = false; renderUpdate(); });
+$('#updClose').addEventListener('click', () => { $('#updDlg').hidden = true; });
+$('#updX').addEventListener('click', () => { $('#updDlg').hidden = true; });
+$('#updRetry').addEventListener('click', () => checkUpdates(true));
+$('#updWeb').addEventListener('click', () => nex.update.releases());
+$('#updInstall').addEventListener('click', installUpdate);
+$('#updDlg').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#updDlg').hidden = true; });
 
 /* ================= Início ================= */
+/* extensões do VS Code instaladas: carregam antes do tema (o tema escolhido pode vir de uma delas) */
+NexVsx.init({ monaco, nex, t, toast, onIcons: () => { renderTree(); renderTabs(); } });
+await NexVsx.loadAll();
+if (/^vsx-/.test(SET.theme)) { const o = await NexVsx.themeObject(SET.theme).catch(() => null); if (o) T[o.id] = o; else SET.theme = 'nexcode'; }
+if (SET.iconTheme) await useIconTheme(SET.iconTheme);
 applyLayout(); applyTheme(SET.theme); buildKeymap(); buildMenus();
 document.body.classList.add('nopanel');
 renderTree(); renderExtList(); renderStatus();
 let opened = false;
 /* "Abrir com NEXCODE" (botão direito no Explorador) ou arrastar para o atalho: pasta vira projeto; arquivo abre com a pasta dele */
+async function openLooseFiles() {
+  const picked = await nex.loose.pick().catch((err) => { toast(errMsg(err), 'err'); return []; });
+  for (const p of picked) {
+    const root = P?.root;
+    if (root && p.toLowerCase().startsWith(root.toLowerCase() + (WIN ? '\\' : '/'))) await openPath(p.slice(root.length + 1).replace(/\\/g, '/'), true, null, true);
+    else await openPath(p, true, null, true);
+  }
+}
+let looseTimer = 0;
+function rememberLoose() { clearTimeout(looseTimer); looseTimer = setTimeout(() => nex.loose.remember([...new Set(allTabs().map((tb) => tb.p).filter(isLoose))]), 300); }
 async function openFromSystem(target) {
   const isDir = await nex.isDir(target);
   if (isDir == null) return false;
   if (isDir) return openProject(target);
-  const within = (root) => root && (target.startsWith(root + '\\') || target.startsWith(root + '/'));
-  if (within(P?.root)) { await openPath(target.slice(P.root.length + 1).replace(/\\/g, '/'), true); return true; }
-  // arquivo de um projeto recente: abre o projeto inteiro (o mais específico) em vez de só a pasta do arquivo
-  const known = [...recent, store.lastProject].filter(within).sort((a, b) => b.length - a.length)[0];
-  const dir = known || target.replace(/[\\/][^\\/]+$/, '');
-  if (!(await openProject(dir))) return false;
-  await openPath(target.slice(dir.length + 1).replace(/\\/g, '/'), true);
+  const within = (root) => root && (target.toLowerCase().startsWith(root.toLowerCase() + '\\') || target.startsWith(root + '/'));
+  if (within(P?.root)) { await openPath(target.slice(P.root.length + 1).replace(/\\/g, '/'), true, null, true); return true; }
+  // arquivo de fora do projeto: abre só o arquivo, sem abrir a pasta dele como projeto
+  await openPath(target, true, null, true);
   return true;
 }
 nex.onOpenPath((target) => openFromSystem(target).catch((err) => toast(errMsg(err), 'err')));
@@ -3385,12 +3914,14 @@ if (store.lastProject && !(await nex.exists(store.lastProject))) {
   recent = recent.filter((x) => x !== store.lastProject); nex.store.set({ recent, lastProject: null }); store.lastProject = null;
 }
 if (!opened && !firstInstalledRun && SET.reopenLast && store.lastProject) opened = await openProject(store.lastProject);
+// arquivos avulsos que estavam abertos
+if (!firstInstalledRun && SET.reopenLast) for (const p of store.looseFiles || []) if (await nex.exists(p)) await openPath(p, true).catch(() => {});
 // versão nova (atualização instalada): abre a aba de boas-vindas com as novidades, mesmo com um projeto aberto
 // e mesmo se "mostrar ao abrir" estiver desligado. Depois disso só volta a abrir na próxima versão.
 performance.mark('nex:project');
 const newVersion = store.seenVersion !== VERSION;
-if (newVersion) { openSpecial('welcome'); nex.store.set({ seenVersion: VERSION }); }
+if (newVersion) { openSpecial('welcome', undefined, allTabs().some((tb) => tb.kind === 'file')); nex.store.set({ seenVersion: VERSION }); }
 else if (SET.showWelcome && !opened) openSpecial('welcome');
 else if (!allTabs().length) activate(null);
-window.__nex = { openPath, openProject, run, tabs: () => allTabs(), groups: () => [...groups.values()], layout: () => editorLayout.serialize(editorLayoutTree), activeId: () => activeGroup().activeId, previewId: () => activeGroup().previewId, ed: currentEditor(), terms, openPal, openSpecial, newTerminal, sel: () => sel, setSetting, P: () => P, showSide, openSitePreview };
+window.__nex = { openPath, openProject, run, useExtTheme, useIconTheme, tabs: () => allTabs(), groups: () => [...groups.values()], layout: () => editorLayout.serialize(editorLayoutTree), activeId: () => activeGroup().activeId, previewId: () => activeGroup().previewId, ed: currentEditor(), terms, openPal, openSpecial, newTerminal, sel: () => sel, setSetting, P: () => P, showSide, openSitePreview };
 })().catch((err) => { document.body.innerHTML = `<pre style="color:#EF4444;padding:20px;white-space:pre-wrap">NEXCODE:\n${String((err && err.stack) || err)}</pre>`; });

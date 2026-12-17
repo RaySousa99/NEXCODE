@@ -31,9 +31,9 @@ test('starts a real Node Inspector session and resumes the target', async () => 
   try {
     const session = await debuggerManager.start({ root, file, breakpoints: [{ file, lines: [2] }] }, emit);
     sessionId = session.id;
-    await waitFor(events, (event) => event.type === 'paused' && event.reason === 'Break on start');
-    await debuggerManager.control(sessionId, 'continue');
+    // a pausa automática do início ("Break on start") é pulada: para direto no ponto de parada
     await waitFor(events, (event) => event.type === 'paused' && event.file === 'sample.js' && event.line === 2);
+    assert.ok(!events.some((event) => event.type === 'paused' && event.line === 1));
     assert.equal(await debuggerManager.evaluate(sessionId, 'value'), '21');
     await debuggerManager.control(sessionId, 'continue');
     await waitFor(events, (event) => event.type === 'output' && event.text.includes('debug-session-ok'));

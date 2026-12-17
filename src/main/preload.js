@@ -65,6 +65,30 @@ contextBridge.exposeInMainWorld('nex', {
   },
   writeBytes: (root, rel, b64) => ipcRenderer.invoke('fs:writeBytes', root, rel, b64),
   fileSize: (root, rel) => ipcRenderer.invoke('fs:size', root, rel),
+  loose: {
+    pick: () => ipcRenderer.invoke('loose:pick'),
+    allow: (p) => ipcRenderer.invoke('loose:allow', p),
+    read: (p) => ipcRenderer.invoke('loose:read', p),
+    write: (p, text) => ipcRenderer.invoke('loose:write', p, text),
+    dataUrl: (p) => ipcRenderer.invoke('loose:dataUrl', p),
+    writeBytes: (p, b64) => ipcRenderer.invoke('loose:writeBytes', p, b64),
+    remember: (list) => ipcRenderer.invoke('loose:remember', list)
+  },
+  models: {
+    has: (name) => ipcRenderer.invoke('models:has', name),
+    read: (name) => ipcRenderer.invoke('models:read', name),
+    onProgress: (fn) => ipcRenderer.on('models:progress', (_e, p) => fn(p))
+  },
+  vsx: {
+    search: (q, offset) => ipcRenderer.invoke('vsx:search', q, offset),
+    details: (ns, name) => ipcRenderer.invoke('vsx:details', ns, name),
+    install: (ns, name) => ipcRenderer.invoke('vsx:install', ns, name),
+    list: () => ipcRenderer.invoke('vsx:list'),
+    uninstall: (id) => ipcRenderer.invoke('vsx:uninstall', id),
+    read: (id, rel) => ipcRenderer.invoke('vsx:read', id, rel),
+    images: (id, rels) => ipcRenderer.invoke('vsx:images', id, rels),
+    onProgress: (fn) => ipcRenderer.on('vsx:progress', (_e, p) => fn(p))
+  },
   pyIntel: (root, req) => ipcRenderer.invoke('py:intel', root, req),
   onPyStatus: (fn) => ipcRenderer.on('py:status', (_e, st) => fn(st)),
   readExternal: (file) => ipcRenderer.invoke('fs:readExternal', file),
@@ -97,6 +121,8 @@ contextBridge.exposeInMainWorld('nex', {
   },
   onOpenPath: (fn) => ipcRenderer.on('app:openPath', (_e, p) => fn(p)),
   update: {
+    state: () => ipcRenderer.invoke('update:state'),
+    releases: () => ipcRenderer.invoke('update:releases'),
     check: () => ipcRenderer.invoke('update:check'),
     install: () => ipcRenderer.invoke('update:install'),
     onStatus: (fn) => ipcRenderer.on('update:status', (_e, status) => fn(status))
@@ -107,7 +133,10 @@ contextBridge.exposeInMainWorld('nex', {
   debug: {
     start: (options) => ipcRenderer.invoke('debug:start', options),
     control: (id, action) => ipcRenderer.invoke('debug:control', id, action),
-    evaluate: (id, expression) => ipcRenderer.invoke('debug:evaluate', id, expression),
+    evaluate: (id, expression, frameId) => ipcRenderer.invoke('debug:evaluate', id, expression, frameId),
+    stack: (id) => ipcRenderer.invoke('debug:stack', id),
+    scopes: (id, frameId) => ipcRenderer.invoke('debug:scopes', id, frameId),
+    variables: (id, ref) => ipcRenderer.invoke('debug:variables', id, ref),
     setBreakpoints: (id, root, rel, lines) => ipcRenderer.invoke('debug:breakpoints', id, root, rel, lines),
     stop: (id) => ipcRenderer.invoke('debug:stop', id),
     onEvent: (fn) => {

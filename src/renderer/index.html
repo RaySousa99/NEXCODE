@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; frame-src http://127.0.0.1:* http://localhost:*">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; frame-src http://127.0.0.1:* http://localhost:*">
 <title>NEXCODE</title>
 <link rel="stylesheet" href="../../node_modules/@xterm/xterm/css/xterm.css">
 <link rel="stylesheet" href="styles.css">
@@ -29,6 +29,7 @@
     <button class="on" data-v="files" data-i18n-title="cmd.explorer"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 3h8l4 4v12H5z"/><path d="M13 3v4h4"/></svg></button>
     <button data-v="search" data-i18n-title="cmd.search"><svg width="21" height="21" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="9.5" cy="9.5" r="6"/><path d="M14 14l5 5"/></svg></button>
     <button data-v="scm" data-i18n-title="scm.title"><svg width="21" height="21" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="6" cy="4" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="16" cy="6" r="2"/><path d="M6 6v10M8 16c5 0 8-3 8-8"/></svg></button>
+    <button data-v="debug" data-i18n-title="dbg.title"><svg width="21" height="21" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M4 3.5v10l7.5-5z"/><path d="M14.5 12.5c0-1.4 1.1-2.5 2.5-2.5s2.5 1.1 2.5 2.5v3.5c0 1.4-1.1 2.5-2.5 2.5s-2.5-1.1-2.5-2.5z"/><path d="M17 10V8.5M13 14h1.5M19.5 14H21M13.3 17.5l1.4-.6M19.3 16.9l1.4.6"/></svg></button>
     <button data-v="ai" data-i18n-title="ai.title"><svg width="21" height="21" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M11 2.5l1.9 5.1 5.1 1.9-5.1 1.9L11 16.5l-1.9-5.1L4 9.5l5.1-1.9z"/><path d="M17.5 14.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg></button>
     <button data-v="django" data-i18n-title="dj.title" hidden><svg width="21" height="21" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 3v13.5c-1.2.4-2.2.5-3 .5-2.4 0-3.5-1.4-3.5-3.6C2.5 11 4.2 9.6 6.6 9.6c.8 0 1.6.1 2.4.4"/><path d="M14 3h3M15.5 7.5v7c0 3-1.2 4.5-4 5.5"/></svg></button>
     <button data-v="ext" data-i18n-title="cmd.extensions"><svg width="21" height="21" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="12" width="7" height="7" rx="1.5"/><rect x="12" y="12" width="7" height="7" rx="1.5"/><rect x="12.5" y="2.5" width="7" height="7" rx="1.5" transform="rotate(15 16 6)"/></svg></button>
@@ -74,6 +75,17 @@
     <section id="vExt" class="sview" hidden><div class="sbody" id="extList"></div></section>
     <section id="vScm" class="sview" hidden><div class="sbody" id="scmView"></div></section>
     <section id="vDjango" class="sview" hidden><div class="sbody" id="djangoView"></div></section>
+    <section id="vDebug" class="sview" hidden>
+      <div class="sh"><span data-i18n="dbg.title"></span></div>
+      <div class="dbg-top"><button class="btn pri" id="dbgGo" type="button"></button><select id="dbgCfg" aria-label="Configuração"></select></div>
+      <div class="sbody dbg-body" id="dbgView">
+        <p class="dbg-help" id="dbgHelp" data-i18n="dbg.help"></p>
+        <details class="dbg-sec" open><summary data-i18n="dbg.vars"></summary><div id="dbgVars"></div></details>
+        <details class="dbg-sec" id="dbgWatchSec" open><summary><span data-i18n="dbg.watch"></span><button class="ib" id="dbgWatchAdd" type="button" data-i18n-title="dbg.addWatch">+</button></summary><input class="t dbg-win" id="dbgWatchIn" hidden data-i18n-ph="dbg.addWatchPh" spellcheck="false"><div id="dbgWatch"></div></details>
+        <details class="dbg-sec" open><summary data-i18n="dbg.stack"></summary><div id="dbgStack"></div></details>
+        <details class="dbg-sec" open><summary><span data-i18n="dbg.bps"></span><small id="dbgBpsN"></small><button class="ib" id="dbgBpsOff" type="button" data-i18n-title="dbg.bpsOff">◌</button><button class="ib" id="dbgBpsClear" type="button" data-i18n-title="dbg.bpsClear">⨯</button></summary><div id="dbgBps"></div></details>
+      </div>
+    </section>
     <section id="vAi" class="sview" hidden><div class="sbody ai-body" id="aiView"></div></section>
   </aside>
 
@@ -120,7 +132,7 @@
   <span id="stFix" title="Correções automáticas nesta sessão"></span>
   <div class="r">
     <button id="stPos">Ln 1, Col 1</button><span id="stIndent"></span><span id="stLang"></span><span id="stPy"></span>
-    <button id="stTheme"></button><span id="stAi" class="ai">NEX IA</span>
+    <button id="stUpd" class="st-upd" hidden></button><button id="stTheme"></button><span id="stAi" class="ai">NEX IA</span>
   </div>
 </footer>
 </div>
@@ -222,6 +234,26 @@
   </div>
   <div class="foot"><span class="hint" id="imgHint"></span><button class="btn" id="imgNo" type="button" data-i18n="cancel"></button><button class="btn pri" id="imgGo" type="button" data-i18n="img.go"></button></div>
 </div></div>
+<div id="dbgBar" class="dbg-bar" role="toolbar" hidden>
+  <span class="dbg-grip" aria-hidden="true">⋮⋮</span>
+  <button data-dbg="continue" data-i18n-title="dbg.k.continue"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 2v12" stroke="currentColor" stroke-width="2"/><path d="M6 2l8 6-8 6z" fill="currentColor"/></svg></button>
+  <button data-dbg="pause" data-i18n-title="dbg.k.pause"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M4 2v12M12 2v12" stroke="currentColor" stroke-width="2.4"/></svg></button>
+  <button data-dbg="next" data-i18n-title="dbg.k.next"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 9a6 6 0 0 1 11-3"/><path d="M13.5 2.5v3.5H10"/><circle cx="8" cy="13" r="1.6" fill="currentColor"/></svg></button>
+  <button data-dbg="stepIn" data-i18n-title="dbg.k.stepIn"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 1v8M4.5 5.5L8 9l3.5-3.5"/><circle cx="8" cy="13" r="1.6" fill="currentColor"/></svg></button>
+  <button data-dbg="stepOut" data-i18n-title="dbg.k.stepOut"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 10V2M4.5 5.5L8 2l3.5 3.5"/><circle cx="8" cy="13" r="1.6" fill="currentColor"/></svg></button>
+  <button data-dbg="restart" data-i18n-title="dbg.k.restart"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M13 8a5 5 0 1 1-1.5-3.6"/><path d="M12 1.5v3.5H8.5"/></svg></button>
+  <button data-dbg="stop" class="dbg-stop" data-i18n-title="dbg.k.stop"><svg width="16" height="16" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="1" fill="currentColor"/></svg></button>
+</div>
+<div id="updDlg" class="back" hidden><div class="box upddlg" role="dialog" aria-modal="true" aria-labelledby="updT">
+  <div class="bh"><h2 id="updT" data-i18n="upd.title"></h2><button class="x" id="updX" data-i18n-title="tab.close">×</button></div>
+  <div class="upd-b">
+    <p class="mute" id="updCur"></p>
+    <p class="upd-msg" id="updMsg"></p>
+    <div class="upd-bar" id="updBar" hidden><i></i></div><p class="mute upd-pct" id="updPct"></p>
+    <pre class="upd-notes" id="updNotes" hidden></pre>
+  </div>
+  <div class="foot"><button class="btn" id="updWeb" data-i18n="upd.web" hidden></button><button class="btn" id="updRetry" hidden></button><button class="btn" id="updClose"></button><button class="btn pri" id="updInstall" data-i18n="upd.restart" hidden></button></div>
+</div></div>
 <div id="menu" class="menu" role="menu" hidden></div>
 <div id="dragTip" class="dragtip" hidden></div>
 <div id="toasts"></div>
@@ -238,6 +270,10 @@
 <script src="ai.js"></script>
 <script src="templates.js"></script>
 <script src="find-replace.js"></script>
+<script src="term-suggest.js"></script>
+<script src="image-core.js"></script>
+<script src="image-editor.js"></script>
+<script src="vscode-ext.js"></script>
 <script src="intel.js"></script>
 <script src="format.js"></script>
 <script src="editor-layout.js"></script>

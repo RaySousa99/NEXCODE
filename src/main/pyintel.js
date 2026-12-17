@@ -46,20 +46,38 @@ async function findPython(root) {
   return null;
 }
 
-async function install(py) {
-  if (installing) return installing;
-  notify({ state: 'installing' });
-  installing = (async () => {
+/* instala um pacote do pip numa pasta do NEXCODE (não mexe no Python nem no projeto) */
+const installs = new Map();
+async function installPkg(py, spec, dir, label) {
+  if (installs.has(dir)) return installs.get(dir);
+  notify({ state: 'installing', what: label });
+  const job = (async () => {
     // o pip do venv pode não existir; tenta com o Python achado e depois com o do sistema
     const tries = [py];
     if (path.isAbsolute(py.cmd)) { const sys = await findPython(path.parse(py.cmd).root + '__nenhum__'); if (sys) tries.push(sys); }
     for (const p of tries) {
-      const r = await run(p.cmd, [...p.pre, '-m', 'pip', 'install', '--disable-pip-version-check', '--no-warn-script-location', '--upgrade', '--target', libDir(), JEDI], { timeout: 240000 });
+      const r = await run(p.cmd, [...p.pre, '-m', 'pip', 'install', '--disable-pip-version-check', '--no-warn-script-location', '--upgrade', '--target', dir, spec], { timeout: 300000 });
       if (r.ok) return true;
     }
     return false;
   })();
-  try { return await installing; } finally { installing = null; }
+  installs.set(dir, job);
+  try { return await job; } finally { installs.delete(dir); }
+}
+const install = (py) => installPkg(py, JEDI, libDir(), 'jedi');
+
+/* debugpy (o depurador de Python do VS Code), para "Executar e Depurar" */
+const DEBUGPY = 'debugpy==1.8.22';
+const dbgDir = () => path.join(base, 'debugpy');
+async function ensureDebugpy(root) {
+  const py = await findPython(root);
+  if (!py) throw new Error('NEXPY_NO_PYTHON');
+  const probe = await run(py.cmd, [...py.pre, '-c', 'import sys; sys.path.insert(0, sys.argv[1]); import debugpy; print(debugpy.__version__)', dbgDir()]);
+  if (!probe.ok) {
+    if (!(await installPkg(py, DEBUGPY, dbgDir(), 'debugpy'))) { notify({ state: 'installfail', what: 'debugpy' }); throw new Error('NEXPY_INSTALL_FAIL'); }
+    notify({ state: 'debugpyReady' });
+  }
+  return { py, dir: dbgDir() };
 }
 
 function stop() {
@@ -122,4 +140,4 @@ async function request(root, req, timeout = 20000) {
   });
 }
 
-module.exports = { init, request, stop, findPython };
+module.exports = { init, request, stop, findPython, ensureDebugpy };

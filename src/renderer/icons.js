@@ -25,7 +25,9 @@ ICONS.htm = ICONS.html;
 const IMG = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'avif']);
 const NAMES = { 'manage.py': 'django', '.gitignore': 'gitignore', '.env': 'env', 'package-lock.json': 'lock', 'yarn.lock': 'lock', 'requirements.txt': 'txt', 'projeto.json': 'nexcode', 'Cargo.toml': 'toml', 'go.mod': 'go', 'pubspec.yaml': 'dart' };
 function fileIcon(p) {
-  const name = p.split('/').pop();
+  const name = p.split(/[\\/]/).pop();
+  // tema de ícones de uma extensão do VS Code (ex.: Material Icon Theme)
+  if (window.NEX_ICON_HOOK) { const h = window.NEX_ICON_HOOK(name, false, false); if (h) return h; }
   if (NAMES[name]) return ICONS[NAMES[name]];
   if (/(^|\/)templates\/.*\.html$/.test(p) && false) return ICONS.django;
   const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
@@ -34,6 +36,7 @@ function fileIcon(p) {
 }
 const FOLDER_COLORS = { src: '#2563EB', lib: '#2563EB', static: '#06B6D4', assets: '#06B6D4', public: '#06B6D4', templates: '#44b78b', '.venv': '#8b98ad', venv: '#8b98ad', node_modules: '#8b98ad', '.nexcode': '#06B6D4', '.git': '#f05133', test: '#22C55E', tests: '#22C55E', components: '#A78BFA', config: '#8b98ad', dist: '#F59E0B', build: '#F59E0B' };
 function folderIcon(name, open) {
+  if (window.NEX_ICON_HOOK) { const h = window.NEX_ICON_HOOK(name, true, open); if (h) return h; }
   const c = FOLDER_COLORS[name] || '#c09553';
   return open
     ? svg(`<path d="M1.5 4a1 1 0 011-1h3.6l1.3 1.4h5.1a1 1 0 011 1V6H4.2a1 1 0 00-.95.68L1.5 12z" fill="${c}" opacity=".75"/><path d="M3.2 6.6a1 1 0 01.95-.6h10.1a.6.6 0 01.57.8l-1.7 5.6a1 1 0 01-.96.7H1.9z" fill="${c}"/>`)

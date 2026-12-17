@@ -33,6 +33,7 @@ function relativePath(session, url) {
   } catch { return ''; }
 }
 
+function fileOf(url) { try { return url?.startsWith('file:') ? fileURLToPath(url) : ''; } catch { return ''; } }
 function formatRemote(value) {
   if (value?.value !== undefined) return typeof value.value === 'string' ? value.value : JSON.stringify(value.value);
   return value?.unserializableValue || value?.description || value?.type || '';
@@ -57,10 +58,14 @@ function handleMessage(session, message) {
   if (method === 'Debugger.scriptParsed') {
     session.scriptUrls.set(params.scriptId, params.url || '');
   } else if (method === 'Debugger.paused') {
+    // --inspect-brk para na primeira linha só para dar tempo de marcar os pontos; segue direto (como no VS Code)
+    if (session.skipEntry && (params.reason === 'Break on start' || session.state === 'starting')) { session.skipEntry = false; sendCommand(session, 'Debugger.resume').catch(() => {}); return; }
     session.state = 'paused'; session.frames = params.callFrames || [];
     const top = session.frames[0];
     const url = top?.url || session.scriptUrls.get(top?.location?.scriptId);
-    emit(session, { type: 'paused', reason: params.reason, file: relativePath(session, url), line: (top?.location?.lineNumber || 0) + 1, column: (top?.location?.columnNumber || 0) + 1, functionName: top?.functionName || '' });
+    const reason = { other: 'breakpoint', exception: 'exception', promiseRejection: 'exception', step: 'step', Break: 'pause' }[params.reason] || params.reason;
+    emit(session, { type: 'paused', reason: session.stepping ? 'step' : reason, file: relativePath(session, url) || fileOf(url), line: (top?.location?.lineNumber || 0) + 1, column: (top?.location?.columnNumber || 0) + 1, functionName: top?.functionName || '' });
+    session.stepping = false;
   } else if (method === 'Debugger.resumed') {
     session.state = 'running'; session.frames = []; emit(session, { type: 'running' });
   // console.log já chega pela saída padrão do processo (stdout/stderr); repetir Runtime.consoleAPICalled duplicava as linhas.
@@ -119,7 +124,7 @@ async function start({ root, file, breakpoints = [] }, send) {
   }
   args.push('--enable-source-maps', file);
   const session = {
-    id: nextId++, root: path.resolve(root), file, send, sequence: 0, pending: new Map(), frames: [], breakpoints: new Map(), scriptUrls: new Map(), state: 'starting', child: null, socket: null
+    id: nextId++, root: path.resolve(root), file, send, skipEntry: true, sequence: 0, pending: new Map(), frames: [], breakpoints: new Map(), scriptUrls: new Map(), state: 'starting', child: null, socket: null
   };
   sessions.set(session.id, session);
 
@@ -151,26 +156,49 @@ async function start({ root, file, breakpoints = [] }, send) {
       emit(session, { type: 'exit', code, signal });
       stop(session.id);
     });
-    return { id: session.id };
+    return { id: session.id, kind: 'node' };
   } catch (err) {
     stop(session.id);
     throw err;
   }
 }
 
+const ACTIONS = { continue: 'Debugger.resume', next: 'Debugger.stepOver', step: 'Debugger.stepOver', stepIn: 'Debugger.stepInto', stepOut: 'Debugger.stepOut', pause: 'Debugger.pause' };
 async function control(sessionId, action) {
   const session = sessions.get(sessionId);
   if (!session) throw new Error('Sessão de depuração não encontrada.');
-  if (action === 'continue') return sendCommand(session, 'Debugger.resume');
-  if (action === 'step') return sendCommand(session, 'Debugger.stepOver');
-  throw new Error('Ação de depuração inválida.');
+  const method = ACTIONS[action]; if (!method) throw new Error('Ação de depuração inválida.');
+  session.stepping = /^(next|step|stepIn|stepOut)$/.test(action);
+  return sendCommand(session, method);
+}
+/* pilha de chamadas, escopos e variáveis (painel Executar e Depurar) */
+async function stack(sessionId) {
+  const session = sessions.get(sessionId); if (!session) return [];
+  return session.frames.map((f, i) => {
+    const url = f.url || session.scriptUrls.get(f.location?.scriptId) || '';
+    return { id: i, name: f.functionName || '(anônima)', file: relativePath(session, url) || fileOf(url) || url, line: (f.location?.lineNumber || 0) + 1, column: (f.location?.columnNumber || 0) + 1 };
+  });
+}
+const SCOPE_NAMES = { local: 'Locais', closure: 'Closure', block: 'Bloco', catch: 'Catch', module: 'Módulo', script: 'Script', global: 'Globais', with: 'With', eval: 'Eval', wasmExpressionStack: 'Pilha' };
+async function scopes(sessionId, frameId) {
+  const session = sessions.get(sessionId); const f = session?.frames[frameId]; if (!f) return [];
+  return (f.scopeChain || []).filter((sc) => sc.object?.objectId).map((sc) => ({ name: (SCOPE_NAMES[sc.type] || sc.type) + (sc.name && sc.type === 'closure' ? ` (${sc.name})` : ''), ref: sc.object.objectId, expensive: sc.type === 'global' }));
+}
+async function variables(sessionId, ref) {
+  const session = sessions.get(sessionId); if (!session || !ref) return [];
+  const r = await sendCommand(session, 'Runtime.getProperties', { objectId: ref, ownProperties: true, generatePreview: false });
+  return (r.result || []).filter((p) => p.value && !p.name.startsWith('__')).slice(0, 300).map((p) => {
+    const v = p.value;
+    const expandable = v.objectId && v.type === 'object' && v.subtype !== 'null';
+    return { name: p.name, value: v.type === 'string' ? JSON.stringify(v.value) : formatRemote(v), type: v.subtype || v.type || '', ref: expandable ? v.objectId : 0 };
+  });
 }
 
-async function evaluate(sessionId, expression) {
+async function evaluate(sessionId, expression, frameId = 0) {
   const session = sessions.get(sessionId);
   if (!session) throw new Error('Sessão de depuração não encontrada.');
   if (typeof expression !== 'string' || !expression.trim()) throw new Error('Digite uma expressão para avaliar.');
-  const frame = session.frames[0];
+  const frame = session.frames[frameId] || session.frames[0];
   const method = session.state === 'paused' && frame ? 'Debugger.evaluateOnCallFrame' : 'Runtime.evaluate';
   const params = method === 'Debugger.evaluateOnCallFrame'
     ? { callFrameId: frame.callFrameId, expression, returnByValue: true, awaitPromise: true }
@@ -192,4 +220,5 @@ function stop(sessionId) {
 
 function stopAll() { for (const id of [...sessions.keys()]) stop(id); }
 
-module.exports = { cleanInspectorOutput, start, control, evaluate, setBreakpoints, stop, stopAll };
+const has = (id) => sessions.has(id);
+module.exports = { cleanInspectorOutput, start, control, evaluate, setBreakpoints, stack, scopes, variables, stop, stopAll, has };

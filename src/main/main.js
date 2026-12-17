@@ -13,6 +13,8 @@ const ai = require('./ai');
 const device = require('./device');
 const pyintel = require('./pyintel');
 const history = require('./history');
+const models = require('./models');
+const vsx = require('./vsx');
 const ports = require('./ports');
 const debuggerManager = require('./debugger');
 
@@ -42,7 +44,7 @@ app.on('second-instance', (_e, argv) => {
   if (win.isMinimized()) win.restore();
   win.show(); win.focus();
   const target = pathFromArgs(argv);
-  if (target) send('app:openPath', target);
+  if (target) { allowLoose(target); send('app:openPath', target); }
 });
 
 protocol.registerSchemesAsPrivileged([
@@ -121,6 +123,8 @@ app.whenReady().then(() => {
   ai.init(app.getPath('userData'));
   pyintel.init(app.getPath('userData'), (st) => send('py:status', st));
   history.init(app.getPath('userData'));
+  models.init(app.getPath('userData'));
+  vsx.init(app.getPath('userData'));
   createWindow();
   setupUpdates();
 });
@@ -129,33 +133,47 @@ app.whenReady().then(() => {
    Procura versões novas nos Releases do GitHub, baixa sozinho e instala ao reiniciar ou ao fechar o app.
    Rodando pelo código (npm start) não faz nada. */
 let autoUpdater = null;
+let updState = { state: 'idle', current: app.getVersion() };
+function updLog(level, msg) { try { fs.appendFileSync(path.join(app.getPath('userData'), 'updates.log'), `${new Date().toISOString()} ${level} ${String(msg).replace(/\s+/g, ' ').slice(0, 600)}\n`); } catch {} }
+function setUpd(patch) { updState = { ...updState, ...patch, current: app.getVersion() }; send('update:status', updState); }
+const plainNotes = (n) => (Array.isArray(n) ? n.map((x) => x.note || '').join('\n') : String(n || '')).replace(/<\/(p|li|h\d)>/gi, '\n').replace(/<li>/gi, '• ').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/\n{3,}/g, '\n\n').trim().slice(0, 4000);
 function setupUpdates() {
   if (!app.isPackaged) return;
   try { ({ autoUpdater } = require('electron-updater')); } catch { autoUpdater = null; return; }
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
-  autoUpdater.on('checking-for-update', () => send('update:status', { state: 'checking' }));
-  autoUpdater.on('update-not-available', () => send('update:status', { state: 'none', version: app.getVersion() }));
-  autoUpdater.on('update-available', (info) => send('update:status', { state: 'downloading', version: info.version }));
-  autoUpdater.on('download-progress', (p) => send('update:status', { state: 'progress', percent: Math.round(p.percent || 0) }));
-  autoUpdater.on('update-downloaded', (info) => send('update:status', { state: 'ready', version: info.version }));
-  autoUpdater.on('error', (err) => send('update:status', { state: 'error', message: String(err?.message || err) }));
-  const check = () => autoUpdater.checkForUpdates().catch(() => {});
+  autoUpdater.disableWebInstaller = true;
+  autoUpdater.logger = { info: (m) => updLog('info', m), warn: (m) => updLog('warn', m), error: (m) => updLog('error', m), debug: () => {} };
+  autoUpdater.on('checking-for-update', () => { if (!/^(downloading|ready)$/.test(updState.state)) setUpd({ state: 'checking' }); });
+  autoUpdater.on('update-not-available', () => setUpd({ state: 'none' }));
+  autoUpdater.on('update-available', (info) => setUpd({ state: 'downloading', version: info.version, notes: plainNotes(info.releaseNotes), percent: 0 }));
+  autoUpdater.on('download-progress', (p) => setUpd({ state: 'downloading', percent: Math.round(p.percent || 0), speed: Math.round((p.bytesPerSecond || 0) / 1024), total: p.total }));
+  autoUpdater.on('update-downloaded', (info) => setUpd({ state: 'ready', version: info.version, notes: plainNotes(info.releaseNotes) || updState.notes, percent: 100 }));
+  autoUpdater.on('error', (err) => setUpd({ state: 'error', message: String(err?.message || err).split('\n')[0].slice(0, 300) }));
+  const check = () => { if (!/^(downloading|ready|checking)$/.test(updState.state)) autoUpdater.checkForUpdates().catch(() => {}); };
   setTimeout(check, 8000);
   setInterval(check, 4 * 60 * 60 * 1000);
 }
+ipcMain.handle('update:state', () => (autoUpdater ? updState : { state: 'dev', current: app.getVersion() }));
 ipcMain.handle('update:check', async () => {
-  if (!autoUpdater) return { state: 'dev' };
-  await autoUpdater.checkForUpdates();
-  return { state: 'checking' };
+  if (!autoUpdater) return { state: 'dev', current: app.getVersion() };
+  // já baixando ou pronto: só mostra o estado (não começa de novo)
+  if (/^(downloading|ready)$/.test(updState.state)) return updState;
+  setUpd({ state: 'checking', message: '' });
+  const fail = (m) => setUpd({ state: 'error', message: String(m).split('\n')[0].slice(0, 300) });
+  // sem resposta (atualizador inativo ou rede travada): avisa em vez de ficar "procurando" para sempre
+  const timer = setTimeout(() => { if (updState.state === 'checking') fail('O servidor de atualizações não respondeu. Verifique a internet e tente de novo.'); }, 45000);
+  autoUpdater.checkForUpdates().then((r) => { if (!r && updState.state === 'checking') fail('O atualizador não está ativo nesta instalação.'); }).catch((err) => fail(err?.message || err)).finally(() => clearTimeout(timer));
+  return updState;
 });
+ipcMain.handle('update:releases', () => shell.openExternal('https://github.com/RaySousa99/NEXCODE/releases/latest'));
 ipcMain.handle('update:install', () => {
   if (!autoUpdater) return false;
   terminals.killAll(); debuggerManager.stopAll(); server.stop();
   setImmediate(() => autoUpdater.quitAndInstall(true, true));
   return true;
 });
-app.on('window-all-closed', () => { terminals.killAll(); debuggerManager.stopAll(); server.stop(); app.quit(); });
+app.on('window-all-closed', () => { terminals.killAll(); debuggerManager.stopAll(); require('./pydebug').stopAll(); server.stop(); app.quit(); });
 
 const send = (...args) => { if (win && !win.isDestroyed()) win.webContents.send(...args); };
 
@@ -168,20 +186,27 @@ ipcMain.handle('store:get', () => readStore());
 ipcMain.handle('fs:isDir', (_e, p) => { try { return fs.statSync(p).isDirectory(); } catch { return null; } });
 ipcMain.handle('store:set', (_e, data) => { writeStore({ ...readStore(), ...data }); return true; });
 ipcMain.handle('system:ports', () => ports.list());
+/* Executar e Depurar: Node.js (inspetor do próprio Node) ou Python (debugpy) — mesma interface */
+const pydebug = require('./pydebug');
+const dbgOf = (id) => (pydebug.has(id) ? pydebug : debuggerManager);
 ipcMain.handle('debug:start', async (_e, options = {}) => {
-  const root = path.resolve(options.root || '');
-  const file = inside(root, options.file);
+  const root = projectPath(options.root, '');
+  const file = inside(root, String(options.file || ''));
   if (!fs.statSync(file).isFile()) throw new Error('O arquivo de depuração não foi encontrado.');
-  const breakpoints = Array.isArray(options.breakpoints) ? options.breakpoints.map((entry) => ({
-    file: inside(root, entry.file),
-    lines: Array.isArray(entry.lines) ? entry.lines.filter((line) => Number.isInteger(line) && line > 0) : []
-  })) : [];
+  const breakpoints = (Array.isArray(options.breakpoints) ? options.breakpoints : []).map((bp) => ({ file: inside(root, String(bp.file || '')), lines: Array.isArray(bp.lines) ? bp.lines.filter((l) => Number.isInteger(l) && l > 0) : [] }));
+  if (/\.py$/i.test(file)) {
+    const args = (Array.isArray(options.args) ? options.args : []).map(String).slice(0, 20);
+    return pydebug.start({ root, file, breakpoints: breakpoints.map((b) => ({ file: path.relative(root, b.file), lines: b.lines })), args }, send);
+  }
   return debuggerManager.start({ root, file, breakpoints }, send);
 });
-ipcMain.handle('debug:control', (_e, id, action) => debuggerManager.control(id, action));
-ipcMain.handle('debug:evaluate', (_e, id, expression) => debuggerManager.evaluate(id, expression));
-ipcMain.handle('debug:breakpoints', (_e, id, root, rel, lines) => debuggerManager.setBreakpoints(id, inside(path.resolve(root), rel), Array.isArray(lines) ? lines : []));
-ipcMain.handle('debug:stop', (_e, id) => { debuggerManager.stop(id); return true; });
+ipcMain.handle('debug:control', (_e, id, action) => dbgOf(id).control(id, action));
+ipcMain.handle('debug:evaluate', (_e, id, expression, frameId) => dbgOf(id).evaluate(id, expression, frameId));
+ipcMain.handle('debug:breakpoints', (_e, id, root, rel, lines) => dbgOf(id).setBreakpoints(id, inside(path.resolve(root), rel), Array.isArray(lines) ? lines : []));
+ipcMain.handle('debug:stack', (_e, id) => dbgOf(id).stack(id));
+ipcMain.handle('debug:scopes', (_e, id, frameId) => dbgOf(id).scopes(id, frameId));
+ipcMain.handle('debug:variables', (_e, id, ref) => dbgOf(id).variables(id, ref));
+ipcMain.handle('debug:stop', (_e, id) => { dbgOf(id).stop(id); return true; });
 
 /* ---------- Pastas e arquivos ---------- */
 /* ---------- Exportar / importar configurações (levar para outro computador) ---------- */
@@ -198,6 +223,51 @@ ipcMain.handle('settings:import', async () => {
   if (st.size > 2 * 1024 * 1024) throw new Error('NEXCODE_SETTINGS_INVALID');
   return fs.readFileSync(r.filePaths[0], 'utf8');
 });
+/* ---------- Arquivos avulsos (abertos sem abrir a pasta como projeto) ----------
+   Só são lidos/gravados os arquivos que a pessoa escolheu: janela "Abrir arquivo", "Abrir com NEXCODE",
+   arrastar para o editor ou linha de comando. A lista fica guardada para reabrir as abas depois. */
+const looseKey = (p) => { const r = path.resolve(String(p || '')); return process.platform === 'win32' ? r.toLowerCase() : r; };
+const looseAllowed = new Set((readStore().looseFiles || []).map(looseKey));
+function allowLoose(p) { try { if (p && fs.statSync(p).isFile()) looseAllowed.add(looseKey(p)); } catch {} }
+if (initialOpenPath) allowLoose(initialOpenPath);
+function loosePath(p) {
+  const full = path.resolve(String(p || ''));
+  if (!looseAllowed.has(looseKey(full))) throw new Error('Arquivo não autorizado. Abra o arquivo pelo menu Arquivo > Abrir arquivo.');
+  return full;
+}
+const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.bmp': 'image/bmp', '.avif': 'image/avif' };
+ipcMain.handle('loose:pick', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Abrir arquivo', properties: ['openFile', 'multiSelections'] });
+  if (r.canceled) return [];
+  r.filePaths.forEach(allowLoose);
+  return r.filePaths;
+});
+// arquivo arrastado do Windows para o editor (o caminho vem do próprio arrastar)
+ipcMain.handle('loose:allow', (_e, p) => { allowLoose(p); return looseAllowed.has(looseKey(p)); });
+ipcMain.handle('loose:read', async (_e, p) => {
+  const full = loosePath(p);
+  if ((await fsp.stat(full)).size > 10 * 1024 * 1024) throw new Error('Arquivo grande demais para abrir no editor (mais de 10 MB).');
+  return fsp.readFile(full, 'utf8');
+});
+ipcMain.handle('loose:write', async (_e, p, text) => { await fsp.writeFile(loosePath(p), String(text)); return true; });
+ipcMain.handle('loose:dataUrl', async (_e, p) => {
+  const full = loosePath(p);
+  if ((await fsp.stat(full)).size > 25 * 1024 * 1024) throw new Error('Imagem grande demais para mostrar (mais de 25 MB).');
+  return `data:${MIME[path.extname(full).toLowerCase()] || 'application/octet-stream'};base64,${(await fsp.readFile(full)).toString('base64')}`;
+});
+ipcMain.handle('loose:writeBytes', async (_e, p, b64) => {
+  const full = path.resolve(String(p || ''));
+  // grava a imagem editada: no próprio arquivo autorizado ou numa cópia ao lado dele (ex.: foto-sem-fundo.png)
+  const dirOk = [...looseAllowed].some((a) => looseKey(path.dirname(a)) === looseKey(path.dirname(full)));
+  if (!looseAllowed.has(looseKey(full)) && !dirOk) throw new Error('Arquivo não autorizado.');
+  if (!/\.(png|jpe?g|webp)$/i.test(full)) throw new Error('Tipo de arquivo não permitido.');
+  const buf = Buffer.from(String(b64 || ''), 'base64');
+  if (!buf.length || buf.length > 50 * 1024 * 1024) throw new Error('Imagem inválida.');
+  await fsp.writeFile(full, buf); allowLoose(full);
+  return buf.length;
+});
+ipcMain.handle('loose:remember', (_e, list) => { writeStore({ ...readStore(), looseFiles: (Array.isArray(list) ? list : []).filter((p) => looseAllowed.has(looseKey(p))).slice(0, 50) }); return true; });
+
 ipcMain.handle('dialog:pickFolder', async (_e, { title, defaultPath } = {}) => {
   const r = await dialog.showOpenDialog(win, { title: title || 'Escolher pasta', defaultPath: defaultPath && fs.existsSync(defaultPath) ? defaultPath : undefined, properties: ['openDirectory', 'createDirectory'] });
   return r.canceled ? null : r.filePaths[0];
@@ -587,6 +657,19 @@ ipcMain.handle('server:start', (_e, root, port) => server.start(root, port || 55
 ipcMain.handle('history:add', (_e, root, rel, text, reason) => { inside(projectPath(root, ''), rel); return history.add(root, rel, text, reason); });
 ipcMain.handle('history:list', (_e, root, rel) => history.list(root, rel));
 ipcMain.handle('history:read', (_e, root, rel, id) => history.read(root, rel, id));
+
+/* ---------- Modelos de IA locais (remover fundo de fotos) ---------- */
+ipcMain.handle('models:has', (_e, name) => models.has(String(name)));
+ipcMain.handle('models:read', (_e, name) => models.read(String(name), (pct) => send('models:progress', { name, pct })));
+
+/* ---------- Extensões do VS Code (Open VSX) ---------- */
+ipcMain.handle('vsx:search', (_e, q, offset) => vsx.search(q, offset));
+ipcMain.handle('vsx:details', (_e, ns, name) => vsx.details(String(ns), String(name)));
+ipcMain.handle('vsx:install', (_e, ns, name) => vsx.install(String(ns), String(name), (p) => send('vsx:progress', { id: `${ns}.${name}`, ...p })));
+ipcMain.handle('vsx:list', () => vsx.list());
+ipcMain.handle('vsx:uninstall', (_e, id) => vsx.uninstall(String(id)));
+ipcMain.handle('vsx:read', (_e, id, rel) => vsx.readText(String(id), String(rel)));
+ipcMain.handle('vsx:images', (_e, id, rels) => vsx.images(String(id), rels));
 
 /* ---------- Entender o código: Python (Jedi) ---------- */
 ipcMain.handle('py:intel', (_e, root, req) => pyintel.request(projectPath(root, ''), req));
