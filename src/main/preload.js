@@ -100,6 +100,15 @@ contextBridge.exposeInMainWorld('nex', {
     command: (cmd) => ipcRenderer.invoke('device:command', cmd),
     onEvent: (fn) => ipcRenderer.on('device:event', (_e, ev) => fn(ev))
   },
+  git: {
+    clone: (url, parent) => ipcRenderer.invoke('git:clone', url, parent),
+    publish: (root, opts) => ipcRenderer.invoke('git:publish', root, opts),
+    onProgress: (fn) => ipcRenderer.on('git:progress', (_e, p) => fn(p))
+  },
+  report: {
+    error: (msg) => ipcRenderer.invoke('report:error', msg),
+    build: (extra) => ipcRenderer.invoke('report:build', extra)
+  },
   ext: {
     run: (tool, args, opts) => ipcRenderer.invoke('ext:run', tool, args, opts),
     http: (req) => ipcRenderer.invoke('ext:http', req),

@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body class="noproj">
+<div id="boot" aria-live="polite"><svg width="44" height="44" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3l18 10.5v21L24 45 6 34.5v-21z" fill="none" stroke="#38bdf8" stroke-width="2.4"/><path d="M17 32V16l14 16V16" fill="none" stroke="#e2e8f0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Abrindo o NEXCODE…</span></div>
 <div id="app">
 <header class="top">
   <div class="tl">
@@ -52,6 +53,10 @@
         </span>
       </div>
       <div class="sbody tree" id="tree" tabindex="0" role="tree"></div>
+      <div class="ftl ol" id="ol">
+        <button class="ftl-h" id="olHead" type="button" aria-expanded="false"><svg class="chev" width="14" height="14" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" fill="none"/></svg><span data-i18n="ol.title"></span><small id="olFile"></small></button>
+        <div class="ftl-body" id="olBody" hidden><input class="t ol-q" id="olQ" data-i18n-ph="ol.filter" spellcheck="false"><div id="olList" role="tree"></div></div>
+      </div>
       <div class="ftl" id="tl">
         <button class="ftl-h" id="tlHead" type="button" aria-expanded="false"><svg class="chev" width="14" height="14" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" fill="none"/></svg><span data-i18n="tl.title"></span><small id="tlFile"></small></button>
         <div class="ftl-body" id="tlBody" hidden></div>
@@ -120,7 +125,7 @@
           <div id="debugMessages" class="debug-messages" role="log"></div>
           <form id="debugEvalForm" class="debug-eval"><input id="debugEval" autocomplete="off" data-i18n-ph="debug.evalPlaceholder"><button class="btn" type="submit" data-i18n="debug.evaluate" disabled></button></form>
         </section>
-        <section id="panel-terminal" class="panel-view active" data-panel-view="terminal" role="tabpanel"><div id="terms"></div><div id="tlist" hidden></div></section>
+        <section id="panel-terminal" class="panel-view active" data-panel-view="terminal" role="tabpanel"><div id="terms"></div><div id="tlist" hidden></div><div class="tfind" id="tFind" hidden role="search"><input id="tFindQ" data-i18n-ph="tf.ph" spellcheck="false" aria-label="Buscar no terminal"><span id="tFindN" class="tfind-n"></span><button class="ib" id="tFindCase" data-i18n-title="tf.case" aria-pressed="false">Aa</button><button class="ib" id="tFindPrev" data-i18n-title="tf.prev">↑</button><button class="ib" id="tFindNext" data-i18n-title="tf.next">↓</button><button class="ib" id="tFindX" data-i18n-title="img.close">×</button></div></section>
         <section id="panel-ports" class="panel-view" data-panel-view="ports" role="tabpanel" hidden><div class="ports-head"><span data-i18n="panel.portsDescription"></span><button class="btn" id="portsRefresh" data-i18n="panel.refreshPorts"></button></div><div id="portsList"></div></section>
       </div>
     </div>
@@ -244,6 +249,7 @@
   <button data-dbg="restart" data-i18n-title="dbg.k.restart"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M13 8a5 5 0 1 1-1.5-3.6"/><path d="M12 1.5v3.5H8.5"/></svg></button>
   <button data-dbg="stop" class="dbg-stop" data-i18n-title="dbg.k.stop"><svg width="16" height="16" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="1" fill="currentColor"/></svg></button>
 </div>
+<div id="gitDlg" class="back" hidden><div class="box gitdlg" role="dialog" aria-modal="true" aria-labelledby="gitT"><div class="bh"><h2 id="gitT"></h2><button class="x" id="gitX" data-i18n-title="tab.close">×</button></div><div class="gitdlg-b" id="gitB"></div><div class="foot"><button class="btn" id="gitNo"></button><button class="btn pri" id="gitGo"></button></div></div></div>
 <div id="updDlg" class="back" hidden><div class="box upddlg" role="dialog" aria-modal="true" aria-labelledby="updT">
   <div class="bh"><h2 id="updT" data-i18n="upd.title"></h2><button class="x" id="updX" data-i18n-title="tab.close">×</button></div>
   <div class="upd-b">
@@ -260,6 +266,7 @@
 
 <script src="../../node_modules/@xterm/xterm/lib/xterm.js"></script>
 <script src="../../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+<script src="../../node_modules/@xterm/addon-search/lib/addon-search.js"></script>
 <script src="i18n.js"></script>
 <script src="data.js"></script>
 <script src="icons.js"></script>
@@ -272,6 +279,9 @@
 <script src="find-replace.js"></script>
 <script src="term-suggest.js"></script>
 <script src="run-plan.js"></script>
+<script src="outline.js"></script>
+<script src="packages.js"></script>
+<script src="envedit.js"></script>
 <script src="image-core.js"></script>
 <script src="image-editor.js"></script>
 <script src="vscode-ext.js"></script>

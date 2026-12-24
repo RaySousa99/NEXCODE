@@ -1,7 +1,7 @@
 {
   "name": "nexcode",
   "productName": "NEXCODE",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Editor de código multi-linguagem com projetos prontos, terminal, extensões e sugestões inteligentes.",
   "main": "src/main/main.js",
   "author": "Ray Sousa",
@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@xterm/addon-fit": "0.10.0",
+    "@xterm/addon-search": "0.15.0",
     "@xterm/xterm": "5.5.0",
     "electron-updater": "6.8.11",
     "eslint-linter-browserify": "10.17.0",
@@ -111,6 +112,13 @@
         "repo": "NEXCODE",
         "releaseType": "release"
       }
+    ],
+    "compression": "maximum",
+    "electronLanguages": [
+      "pt-BR",
+      "en-US",
+      "es",
+      "es-419"
     ]
   }
 }

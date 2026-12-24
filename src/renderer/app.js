@@ -49,6 +49,24 @@ function toast(msg, kind = 'ai', ms = 3200) {
   while (box.children.length > 3) box.firstChild.remove();
   setTimeout(() => el.remove(), ms);
 }
+/* erros da janela: guardados para o "Relatar problema" */
+const rendererErrors = [];
+function keepError(text) {
+  const line = `${new Date().toLocaleTimeString('pt-BR')} ${String(text).slice(0, 600)}`;
+  if (/Canceled/.test(line) || rendererErrors.at(-1)?.endsWith(String(text).slice(0, 600))) return;
+  rendererErrors.push(line); if (rendererErrors.length > 60) rendererErrors.shift();
+  nex.report?.error(text).catch(() => {});
+}
+window.addEventListener('error', (e) => keepError(e.error?.stack || e.message));
+window.addEventListener('unhandledrejection', (e) => keepError(e.reason?.stack || e.reason?.message || String(e.reason)));
+async function reportProblem() {
+  const note = await askText(t('rep.ask'), t('rep.askPh'));
+  if (note === null && !(await ask(t('rep.noNoteT'), t('rep.noNoteD'), t('rep.create')))) return;
+  try {
+    const file = await nex.report.build({ note: note || '', rendererErrors, project: P ? { linguagens: P.config?.linguagens, extensoes: P.config?.extensoes, files: P.files.length } : null });
+    toast(t('rep.done', { f: file }), 'ok', 9000);
+  } catch (err) { toast(errMsg(err), 'err'); }
+}
 async function askText(title, placeholder = '') {
   const inp = document.createElement('input'); inp.className = 't ask-in'; inp.placeholder = placeholder; inp.spellcheck = false;
   $('#askD').after(inp);
@@ -139,6 +157,7 @@ function bindEditor(editor, groupId) {
     if (focusedGroupId !== groupId) return;
     $('#stPos').textContent = t('st.ln', { l: e.position.lineNumber, c: e.position.column });
     crumbSyms();
+    if (olOpen && olItems.length) { clearTimeout(olCursorTimer); olCursorTimer = setTimeout(markOutlineCursor, 80); }
   });
   editor.onMouseDown((event) => {
     if (event.target.type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN && event.target.position) toggleBreakpoint(groupId, event.target.position.lineNumber);
@@ -158,7 +177,7 @@ function createEditorGroup(id) {
   element.className = 'editor-group';
   element.dataset.groupId = id;
   element.innerHTML = `<div class="group-tabbar"><div class="group-tabs" role="tablist"></div><div class="group-actions">
-    <button class="ib play" data-group-action="run" title="${esc(t('cmd.run'))}"><svg width="15" height="15" viewBox="0 0 18 18"><path d="M5 3l10 6-10 6z" fill="currentColor"/></svg></button><button class="ib play-more" data-group-action="runMenu" title="${esc(t('run.choose'))}" aria-label="${esc(t('run.choose'))}"><svg width="9" height="9" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
+    <button class="ib" data-group-action="envForm" title="${esc(t('env.open'))}" aria-label="${esc(t('env.open'))}"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2 6.5h12M6 6.5V13"/></svg></button><button class="ib play" data-group-action="run" title="${esc(t('cmd.run'))}"><svg width="15" height="15" viewBox="0 0 18 18"><path d="M5 3l10 6-10 6z" fill="currentColor"/></svg></button><button class="ib play-more" data-group-action="runMenu" title="${esc(t('run.choose'))}" aria-label="${esc(t('run.choose'))}"><svg width="9" height="9" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
     <button class="ib stop" data-group-action="stop" title="${esc(t('cmd.stop'))}"><svg width="14" height="14" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="1.5" fill="currentColor"/></svg></button>
     <button class="ib" data-group-action="sitePreview" title="${esc(t('cmd.sitePreview'))}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="2.5" width="9" height="7" rx="1"/><rect x="11.5" y="5.5" width="3" height="6" rx=".8"/><path d="M4 12.5h4M6 9.5v3"/></svg></button>
     <button class="ib" data-group-action="split" aria-pressed="false" title="${esc(t('cmd.splitEditor'))}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="2" width="13" height="12" rx="1.5"/><path d="M8 2v12"/></svg></button>
@@ -174,6 +193,7 @@ function createEditorGroup(id) {
   };
   groups.set(id, group);
   group.editor = createEditor(group.monHost);
+  group.editor.addCommand(monaco.KeyMod.chord(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyK, monaco.KeyCode.KeyZ), () => toggleZen());
   bindEditor(group.editor, id);
   attachSmart(group.editor); attachFormat(group.editor);
   return group;
@@ -880,11 +900,12 @@ tree.addEventListener('contextmenu', (e) => {
   focusP = p; markSel();
   const dir = p && isDir(p), img = p && IMG.has(extOf(p));
   const it = (k, run, key, dis) => ({ t: t(k), run, k: key, dis });
+  const it2 = (label, run) => ({ t: label, run });
   const common = [it('cmd.cut', () => copyToClip('cut'), 'Ctrl+X'), it('cmd.copy', () => copyToClip('copy'), 'Ctrl+C'), it('cmd.paste', () => paste(), 'Ctrl+V', !clip), '-', it('ex.copyPath', () => copyPath(false), 'Shift+Alt+C'), it('ex.copyRel', () => copyPath(true)), '-', it('ex.rename', () => startRename(p), 'F2'), it('ex.delete', () => deletePaths([...sel]), 'Delete')];
   let items;
   if (!p) items = [it('cmd.newFile', () => startNew(false)), it('cmd.newFolder', () => startNew(true)), '-', it('cmd.paste', () => paste(''), 'Ctrl+V', !clip), '-', it('ex.reveal', () => nex.showInFolder(P.root, '')), it('ex.openTerm', () => newTerminal(SET.shell, P.root)), '-', it('ex.refresh', refreshFiles), it('ex.collapse', () => { expanded.clear(); renderTree(); })];
   else if (dir) items = [it('cmd.newFile', () => startNew(false)), it('cmd.newFolder', () => startNew(true)), '-', it('ex.reveal', () => nex.showInFolder(P.root, p), 'Shift+Alt+R'), it('ex.openTerm', () => newTerminal(SET.shell, absOf(p))), it('ex.findIn', () => findIn(p)), ...(imagesIn([...sel]).length ? [it('img.menu', () => openImageOptimizer([...sel]))] : []), '-', ...common];
-  else items = [it('ex.open', () => openPath(p, true, null, true)), ...(img ? [it('ex.openPreview', () => openPath(p, true))] : []), ...(EDITABLE_IMG.test(p) ? [it('ie.edit', () => openImageEditor(p))] : []), ...(imagesIn([...sel]).length ? [it('img.menu', () => openImageOptimizer([...sel]))] : []), it('ex.openDefault', () => nex.openDefault(P.root, p)), it('ex.reveal', () => nex.showInFolder(P.root, p), 'Shift+Alt+R'), it('ex.openTerm', () => newTerminal(SET.shell, absOf(parentOf(p)))), '-', ...common];
+  else items = [it('ex.open', () => openPath(p, true, null, true)), ...(img ? [it('ex.openPreview', () => openPath(p, true))] : []), ...(EDITABLE_IMG.test(p) ? [it('ie.edit', () => openImageEditor(p))] : []), ...(imagesIn([...sel]).length ? [it('img.menu', () => openImageOptimizer([...sel]))] : []), it('ex.openDefault', () => nex.openDefault(P.root, p)), it('cmp.select', () => selectForCompare(p)), ...(cmpBase && cmpBase !== p ? [it2(t('cmp.with', { n: baseName(cmpBase) }), () => compareFiles(cmpBase, p))] : []), it('ex.reveal', () => nex.showInFolder(P.root, p), 'Shift+Alt+R'), it('ex.openTerm', () => newTerminal(SET.shell, absOf(parentOf(p)))), '-', ...common];
   showMenu(items, { x: e.clientX, y: e.clientY });
 });
 /* Arrastar e soltar (dentro do explorador e arquivos vindos do Windows) */
@@ -999,6 +1020,7 @@ function dropDoc(tab) {
 }
 function onEdit(doc) {
   bpSync(doc);
+  if (olOpen && doc.rel === olFor) refreshOutlineSoon(450);
   NexExts.onChange(doc.rel, doc.model);
   const was = doc.dirty;
   doc.dirty = doc.model.getAlternativeVersionId() !== doc.saved;
@@ -1044,6 +1066,8 @@ function renderGroup(group) {
     else if (tb.kind === 'vsx') renderVsxDetails(tb, group);
     else if (tb.kind === 'nexext') NexExts.renderTab(tb, group.view);
     else if (tb.kind === 'binary') renderBinary(tb, group.view);
+    else if (tb.kind === 'pkgs') NexPkgs.render(group.view);
+    else if (tb.kind === 'env') renderEnv(tb, group);
     else if (tb.kind === 'image') renderImage(tb.p, group);
     else if (tb.kind === 'site') renderSitePreview(tb, group);
     else if (tb.kind === 'db') renderDbTable(tb, group);
@@ -1069,11 +1093,12 @@ function renderGroupTabs(group) {
   group.actions.querySelector('[data-group-action="run"]').hidden = !canRun;
   group.actions.querySelector('[data-group-action="runMenu"]').hidden = !P;
   group.actions.querySelector('[data-group-action="stop"]').hidden = !canRun;
+  group.actions.querySelector('[data-group-action="envForm"]').hidden = !(tab?.kind === 'file' && ENV_FILE.test(tab.p));
   group.actions.querySelector('[data-group-action="sitePreview"]').hidden = !(tab?.kind === 'file' && isSiteFile(tab.p));
   group.actions.querySelector('[data-group-action="closeGroup"]').hidden = groups.size < 2;
   group.actions.querySelector('[data-group-action="split"]').setAttribute('aria-pressed', String(groups.size > 1));
   group.tabsEl.innerHTML = group.tabs.map((tb) => {
-    const name = tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'vsx' ? (tb.title || tb.vsxId) : tb.kind === 'nexext' ? (tb.title || tb.view) : tb.kind === 'binary' ? baseName(tb.p) : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? `${baseName(tb.path)} (${tb.label})` : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
+    const name = tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'vsx' ? (tb.title || tb.vsxId) : tb.kind === 'nexext' ? (tb.title || tb.view) : tb.kind === 'binary' ? baseName(tb.p) : tb.kind === 'pkgs' ? t('pk.title') : tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? (tb.cmp ? `${baseName(tb.leftPath)} ↔ ${baseName(tb.rightPath)}` : `${baseName(tb.path)} (${tb.label})`) : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
     const dirty = tb.kind === 'file' && docs.get(tb.p)?.dirty;
     const ic = tb.p ? fileIcon(tb.p) : SPECIAL_ICON[tb.kind] || '';
     const title = tb.p ? tb.p + (tb.id === group.previewId ? ` (${t('tab.preview')})` : '') : name;
@@ -1250,7 +1275,13 @@ groupLayoutEl.addEventListener('click', (event) => {
   const welcomeCommand = event.target.closest('[data-w]');
   if (welcomeCommand) { runCmd(welcomeCommand.dataset.w); return; }
   const recentProject = event.target.closest('[data-r]');
-  if (recentProject) { openProject(recentProject.dataset.r, { openMain: true }); return; }
+  if (recentProject) {
+    const file = recentProject.dataset.f;
+    openProject(recentProject.dataset.r, { openMain: !file }).then((ok) => { if (ok !== false && file && P) openPath(file, true, null, true).catch(() => {}); });
+    return;
+  }
+  const looseFile = event.target.closest('[data-loose]');
+  if (looseFile) { nex.loose.allow(looseFile.dataset.loose).then((ok) => ok && openPath(looseFile.dataset.loose, true, null, true)).catch((err) => toast(errMsg(err), 'err')); return; }
   const extensionAction = event.target.closest('[data-ext-action]');
   if (extensionAction) { setProjectExtension(extensionAction.dataset.extId, extensionAction.dataset.extAction); return; }
   const section = event.target.closest('[data-sec]');
@@ -1274,6 +1305,7 @@ groupLayoutEl.addEventListener('click', (event) => {
     focusedGroupId = group.id;
     if (action === 'run') run();
     else if (action === 'runMenu') openRunMenu(event.target.closest('button'));
+    else if (action === 'envForm') { const tb = activeTab(group); if (tb?.p) openEnvEditor(tb.p); }
     else if (action === 'sitePreview') openSitePreview();
     else if (action === 'stop') stop();
     else if (action === 'split') openSplitMenuForGroup(group.id);
@@ -1349,6 +1381,11 @@ groupLayoutEl.addEventListener('contextmenu', (event) => {
   if (tab.p) {
     items.push('-', { t: t('tab.copyPath'), run: () => nex.clipboard.writeText(isLoose(tab.p) ? tab.p : (P.root + (WIN ? '\\' : '/') + tab.p.split('/').join(WIN ? '\\' : '/'))) });
     if (isLoose(tab.p)) items.push({ t: t('loose.openFolder'), run: () => openProject(tab.p.replace(/[\\/][^\\/]+$/, '')) });
+    if (tab.kind === 'file') {
+      items.push('-', { t: t('cmp.select'), run: () => selectForCompare(tab.p) });
+      if (cmpBase && cmpBase !== tab.p) items.push({ t: t('cmp.with', { n: baseName(cmpBase) }), run: () => compareFiles(cmpBase, tab.p) });
+      items.push({ t: t('cmp.pick'), run: () => { activate(tab.id, false, group.id); compareActiveWithPicked(); } });
+    }
   }
   showMenu(items, { x: event.clientX, y: event.clientY });
 });
@@ -1484,6 +1521,7 @@ const crumbSyms = debounce(() => {
 /* ---------- Barra de status ---------- */
 function renderStatus() {
   if (!$('#vDebug').hidden && !debugSessionId) renderDebugCard(debugConfigs());
+  if (olOpen) { const tb = focusedTab(); if ((tb?.kind === 'file' ? tb.p : null) !== olFor) refreshOutlineSoon(30); }
   refreshRunHint();
   document.body.classList.toggle('noproj', !P);
   $('#stProj').textContent = P ? P.name : t('st.noFolder');
@@ -1521,7 +1559,7 @@ async function openProject(root, { openMain = false } = {}) {
   else if (/^vsx-/.test(P.config?.tema || '')) NexVsx.themeObject(P.config.tema).then((o) => { if (o) { T[o.id] = o; applyTheme(o.id); } }).catch(() => {});
   document.title = P.name + ' — NEXCODE';
   renderTree(); renderExtList(); renderStatus(); buildMenus(); if (sideView === 'scm') refreshScm();
-  NexExts.refresh();
+  NexExts.refresh(); NexPkgs.reset();
   djData = djTables = djPackages = null; djError = ''; updateDjangoActivity(); if (sideView === 'django') refreshDjango();
   if (P.files.some((f) => /\.py$/.test(f.p))) nex.checkRuntime('python --version', 'Python 3').then((v) => { pyVersion = v.ok ? v.version.replace('Python ', '') : ''; renderStatus(); });
   // Volta como estava: abas, terminal aberto ou fechado
@@ -1584,7 +1622,8 @@ async function openProject(root, { openMain = false } = {}) {
   const termCount = ps?.panel ? Math.max(0, Math.min(ps.terms || 0, 4)) : 0;
   const projectRoot = root;
   restoring = false; saveProjectState();
-  if (termCount) (async () => { for (let i = 0; i < termCount && P?.root === projectRoot; i++) await newTerminal(); if (ps?.panelView && ps.panelView !== 'terminal') selectPanel(ps.panelView); })().catch((err) => console.error(err));
+  // o terminal "▶ Executar" não volta (o servidor que rodava nele já parou); os outros voltam com o mesmo tipo (PowerShell, CMD…)
+  if (termCount) (async () => { for (let i = 0; i < termCount && P?.root === projectRoot; i++) await newTerminal(ps.termShells?.[i] || undefined); if (ps?.panelView && ps.panelView !== 'terminal') selectPanel(ps.panelView); })().catch((err) => console.error(err));
   return true;
 }
 let restoring = false;
@@ -1624,8 +1663,9 @@ function saveProjectState(now) {
   pstate[P.root] = {
     groups: [...groups.values()].map((group) => ({ id: group.id, tabs: group.tabs.filter((tab) => tab.p && !isLoose(tab.p)).map((tab) => ({ p: tab.p, pv: tab.id === group.previewId })), active: isLoose(activeTab(group)?.p) ? null : activeTab(group)?.p || null })),
     layout: editorLayout.serialize(editorLayoutTree), focusedGroup: focusedGroupId,
-    panel: panelOpen(), panelView: selectedPanel, terms: terms.size, expanded: [...expanded], side: sideView,
-    breakpoints: serializeBps(), bpsOff: bpsAllOff, watch: dbgWatch
+    panel: panelOpen(), panelView: selectedPanel, terms: [...terms.values()].filter((x) => !x.runner).length, termShells: [...terms.values()].filter((x) => !x.runner).map((x) => x.name).slice(0, 4), expanded: [...expanded], side: sideView,
+    breakpoints: serializeBps(), bpsOff: bpsAllOff, watch: dbgWatch,
+    at: Date.now(), langs: (P.config?.linguagens || []).slice(0, 4)
   };
   const keys = Object.keys(pstate); if (keys.length > 30) delete pstate[keys[0]];
   now ? nex.store.set({ projects: pstate }) : persistState();
@@ -1703,20 +1743,51 @@ function termSuggestKey(tm, e) {
   if (e.ctrlKey && e.key.toLowerCase() === 'c') hideTermSuggest(tm);
   return true;
 }
+/* ---------- buscar no terminal (Ctrl+F) ---------- */
+const findOpts = () => ({ caseSensitive: $('#tFindCase').getAttribute('aria-pressed') === 'true', decorations: { matchBackground: '#e2b93d55', activeMatchBackground: '#e2b93d', matchOverviewRuler: '#e2b93d', activeMatchColorOverviewRuler: '#f69d50' } });
+function openTermFind() {
+  const tm = terms.get(activeTerm); if (!tm) return;
+  $('#tFind').hidden = false;
+  const sel = tm.xt.getSelection(); if (sel && !sel.includes('\n')) $('#tFindQ').value = sel;
+  $('#tFindQ').focus(); $('#tFindQ').select();
+  if ($('#tFindQ').value) termFind(true);
+}
+function closeTermFind() { $('#tFind').hidden = true; for (const tm of terms.values()) tm.xt.__search?.clearDecorations(); terms.get(activeTerm)?.xt.focus(); }
+function termFind(next) {
+  const tm = terms.get(activeTerm), q = $('#tFindQ').value; if (!tm?.xt.__search) return;
+  if (!q) { tm.xt.__search.clearDecorations(); $('#tFindN').textContent = ''; return; }
+  const found = next ? tm.xt.__search.findNext(q, findOpts()) : tm.xt.__search.findPrevious(q, findOpts());
+  if (!found) { $('#tFindN').textContent = t('tf.none'); $('#tFind').classList.add('miss'); } else $('#tFind').classList.remove('miss');
+}
+function showFindCount(r) {
+  if ($('#tFind').hidden) return;
+  $('#tFindN').textContent = r.resultCount ? t('tf.count', { i: r.resultIndex + 1, n: r.resultCount >= 1000 ? '1000+' : r.resultCount }) : t('tf.none');
+  $('#tFind').classList.toggle('miss', !r.resultCount);
+}
+$('#tFindQ').addEventListener('input', () => termFind(true));
+$('#tFindQ').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); termFind(!e.shiftKey); } if (e.key === 'Escape') { e.preventDefault(); closeTermFind(); } });
+$('#tFindNext').addEventListener('click', () => termFind(true));
+$('#tFindPrev').addEventListener('click', () => termFind(false));
+$('#tFindX').addEventListener('click', closeTermFind);
+$('#tFindCase').addEventListener('click', (e) => { const on = e.currentTarget.getAttribute('aria-pressed') !== 'true'; e.currentTarget.setAttribute('aria-pressed', on); termFind(true); });
 async function newTerminal(kind = SET.shell, cwd) {
   document.body.classList.remove('nopanel'); selectPanel('terminal');
   let el, xt, id;
   const tmRef = {};
   try {
     el = document.createElement('div'); el.className = 'xt'; $('#terms').appendChild(el);
-    xt = new Terminal({ fontFamily: FONTS[SET.fontFamily], fontSize: SET.termFontSize, cursorBlink: SET.termCursorBlink, theme: termTheme(T[SET.theme] || T.nexcode), scrollback: 5000, allowTransparency: true });
+    xt = new Terminal({ fontFamily: FONTS[SET.fontFamily], fontSize: SET.termFontSize, cursorBlink: SET.termCursorBlink, theme: termTheme(T[SET.theme] || T.nexcode), scrollback: 5000, allowTransparency: true, allowProposedApi: true });
     const fit = new FitAddon.FitAddon(); xt.loadAddon(fit); xt.open(el);
+    const search = new SearchAddon.SearchAddon(); xt.loadAddon(search); xt.__search = search;
+    search.onDidChangeResults((r) => { if (terms.get(activeTerm)?.xt === xt) showFindCount(r); });
     addTerminalLinks(xt);
     try {
       const initialSize = fit.proposeDimensions();
       if (initialSize?.cols > 0 && initialSize?.rows > 0) fit.fit();
     } catch (err) { console.error('Não foi possível calcular o tamanho inicial do terminal.', err); }
     xt.attachCustomKeyEventHandler((e) => {
+      // Ctrl+F: buscar no terminal
+      if (e.type === 'keydown' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') { openTermFind(); return false; }
       if (e.type === 'keydown' && tmRef.tm && termSuggestKey(tmRef.tm, e) === false) return false;
       if (e.type !== 'keydown' || !(e.ctrlKey || e.metaKey)) return true;
       const key = e.key.toLowerCase();
@@ -2295,6 +2366,65 @@ const closeImg = () => { if (!imgOpt.busy) $('#imgDlg').hidden = true; };
 $('#imgNo').addEventListener('click', closeImg); $('#imgX').addEventListener('click', closeImg);
 $('#imgDlg').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeImg(); });
 
+/* ---------- Estrutura do arquivo (funções, classes, seções) ---------- */
+let olCursorTimer = 0;
+function markOutlineCursor() { const cur = olItems[currentOutlineIndex()]; $$('#olList .ol-row').forEach((r) => r.classList.toggle('on', !!cur && +r.dataset.line === cur.line)); $('#olList .ol-row.on')?.scrollIntoView({ block: 'nearest' }); }
+let olOpen = !!SET.outlineOpen, olItems = [], olFor = null, olTimer = 0, olToken = 0;
+const OL_ICON = { class: ['C', '#e5a50a'], interface: ['I', '#4fc1ff'], function: ['ƒ', '#c586c0'], method: ['m', '#c586c0'], const: ['k', '#4fc1ff'], var: ['v', '#9cdcfe'], module: ['M', '#e5a50a'], key: ['•', '#9cdcfe'], object: ['{}', '#e5a50a'], heading: ['H', '#3fb950'], element: ['<>', '#f69d50'], code: ['</>', '#f69d50'], selector: ['#', '#d7ba7d'], at: ['@', '#c586c0'] };
+function refreshOutlineSoon(delay = 350) { clearTimeout(olTimer); olTimer = setTimeout(renderOutline, delay); }
+async function outlineSymbols(model) {
+  const lang = model.getLanguageId();
+  if (lang === 'javascript' || lang === 'typescript') {
+    // o TypeScript às vezes demora (ou não responde) logo ao abrir: depois de 2,5 s usa o leitor próprio e tenta de novo
+    const ts = (async () => {
+      const get = lang === 'typescript' ? monaco.languages.typescript.getTypeScriptWorker : monaco.languages.typescript.getJavaScriptWorker;
+      const worker = await (await get())(model.uri);
+      const tree = await worker.getNavigationTree(model.uri.toString());
+      return tree ? NexOutline.fromNavTree(tree, (off) => model.getPositionAt(off).lineNumber) : null;
+    })();
+    const res = await Promise.race([ts.catch(() => null), new Promise((r) => setTimeout(() => r('late'), 2500))]);
+    if (res && res !== 'late') return res;
+    if (res === 'late') ts.then((r) => { if (r && olFor && docs.get(olFor)?.model === model) { olItems = r; drawOutline(); } }).catch(() => {});
+    return NexOutline.parse(lang, model.getValue());
+  }
+  return NexOutline.parse(lang, model.getValue());
+}
+async function renderOutline() {
+  const tb = focusedTab(), d = tb?.kind === 'file' ? docs.get(tb.p) : null;
+  $('#olHead').setAttribute('aria-expanded', olOpen); $('#ol').classList.toggle('open', olOpen); $('#olBody').hidden = !olOpen;
+  $('#olFile').textContent = d ? baseName(tb.p) : '';
+  if (!olOpen) return;
+  const token = ++olToken;
+  let items = [];
+  if (d) { try { items = await outlineSymbols(d.model); } catch { items = []; } }
+  if (token !== olToken) return;
+  olItems = items || []; olFor = d ? tb.p : null;
+  drawOutline();
+}
+function drawOutline() {
+  const q = $('#olQ').value.trim().toLowerCase();
+  const list = olItems.filter((x) => !q || x.name.toLowerCase().includes(q));
+  const cur = currentOutlineIndex();
+  $('#olList').innerHTML = !olFor ? `<div class="ftl-empty">${esc(t('ol.noFile'))}</div>` : olItems === null || !olItems.length ? `<div class="ftl-empty">${esc(t('ol.empty'))}</div>` : list.map((x) => {
+    const [g, c] = OL_ICON[x.kind] || ['•', 'var(--mute)'];
+    return `<div class="ol-row${olItems.indexOf(x) === cur ? ' on' : ''}" role="treeitem" data-line="${x.line}" style="padding-left:${10 + (q ? 0 : x.depth) * 12}px" title="${esc(x.name)} · ${esc(t('ol.line', { n: x.line }))}"><i style="color:${c}">${esc(g)}</i><span>${esc(x.name)}</span>${x.detail ? `<small>${esc(x.detail)}</small>` : ''}</div>`;
+  }).join('') || `<div class="ftl-empty">${esc(t('ext.noResults'))}</div>`;
+}
+/* símbolo onde o cursor está (o último que começa antes da linha do cursor) */
+function currentOutlineIndex() {
+  const ed = activeGroup()?.editor, line = ed?.getPosition()?.lineNumber || 0;
+  let best = -1; olItems.forEach((x, i) => { if (x.line <= line) best = i; });
+  return best;
+}
+$('#olHead').addEventListener('click', () => { olOpen = !olOpen; SET.outlineOpen = olOpen; saveSettings(); renderOutline(); });
+$('#olQ').addEventListener('input', drawOutline);
+$('#olQ').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.target.value = ''; drawOutline(); } if (e.key === 'Enter') $('#olList .ol-row')?.click(); });
+$('#olList').addEventListener('click', (e) => {
+  const row = e.target.closest('.ol-row'); if (!row) return;
+  const ed = activeGroup().editor, line = +row.dataset.line;
+  ed.setPosition({ lineNumber: line, column: 1 }); ed.revealLineInCenter(line); ed.focus();
+});
+
 /* ---------- Linha do tempo do arquivo (versões locais, mesmo sem Git) ---------- */
 let tlOpen = false, tlTimer = 0, tlRel = null;
 function timelineFile() { const tb = focusedTab(); return tb?.kind === 'file' ? tb.p : null; }
@@ -2703,11 +2833,13 @@ function renderScm() {
   const stateDetail = data?.repo ? t('scm.branch', { n: data.branch }) : '';
   const row = (file, action) => `<div class="scm-file"><span class="status">${esc(file.code)}</span><button class="path scm-open" data-scm-diff="${action === 'stage' ? (file.code === '??' ? 'new' : 'worktree') : action === 'conflict' ? 'conflict' : 'index'}" data-scm-path="${esc(file.path)}" title="${esc(t('git.openDiff'))}: ${esc(file.path)}">${esc(file.path)}</button><button class="ib" data-scm-file="${action === 'conflict' ? 'stage' : action}" data-scm-path="${esc(file.path)}" aria-label="${esc(t(action === 'conflict' ? 'git.markResolved' : action === 'stage' ? 'scm.stage' : 'scm.unstage'))}" title="${esc(t(action === 'conflict' ? 'git.markResolved' : action === 'stage' ? 'scm.stage' : 'scm.unstage'))}">${action === 'conflict' ? '✓' : action === 'stage' ? '+' : '−'}</button></div>`;
   const connectionAction = data?.ghInstalled && !data.authenticated && data.remoteGithub ? `<button class="btn pri sm" data-scm-connect>${esc(t('scm.connect'))}</button>` : '';
+  // projeto que ainda não está no GitHub (sem Git ou sem remoto): publicar com um clique
+  const publishAction = P && data && !scmBusy && (!data.repo || !data.hasRemote) ? `<div class="scm-pub"><p>${esc(t('gd.scmHint'))}</p><button class="btn pri sm" data-scm-publish>${esc(t('gd.pubCmdShort'))}</button></div>` : '';
   const conflictSection = conflicted.length ? `<section class="scm-group conflicts"><h3>${esc(t('git.conflicts'))} · ${conflicted.length}</h3>${conflicted.map((file) => row(file, 'conflict')).join('')}<div class="scm-empty">${esc(t('git.conflictsHint'))}</div></section>` : '';
   const changedFiles = data?.repo ? conflictSection + `<section class="scm-group"><h3>${esc(t('scm.staged'))} · ${staged.length}</h3>${staged.length ? staged.map((file) => row(file, 'unstage')).join('') : `<div class="scm-empty">${esc(t('scm.noStaged'))}</div>`}</section>
     <section class="scm-group"><h3>${esc(t('scm.unstaged'))} · ${unstaged.length}${unstaged.length ? ` <button class="btn sm" data-scm-stage-all>${esc(t('scm.stageAll'))}</button>` : ''}</h3>${unstaged.length ? unstaged.map((file) => row(file, 'stage')).join('') : `<div class="scm-empty">${esc(t('scm.noChanges'))}</div>`}</section>` : '';
   $('#scmView').innerHTML = `<div class="scm"><header class="scm-head"><h2>${esc(t('scm.title'))}</h2>${data?.repo ? `<button class="btn sm" data-scm-history>${esc(t('git.history'))}</button>` : ''}<button class="ib" data-scm-refresh title="${esc(t('scm.refresh'))}" aria-label="${esc(t('scm.refresh'))}"${scmBusy ? ' disabled' : ''}>↻</button></header>
-    <div class="scm-state"><strong>${esc(scmNotice())}</strong>${esc(stateDetail)}${scmBusy ? ` · ${esc(t('scm.loading'))}` : ''}</div>${connectionAction}${syncRow}
+    <div class="scm-state"><strong>${esc(scmNotice())}</strong>${esc(stateDetail)}${scmBusy ? ` · ${esc(t('scm.loading'))}` : ''}</div>${connectionAction}${syncRow}${publishAction}
     ${changedFiles}<div class="scm-commit"><textarea id="scmMessage" placeholder="${esc(t('scm.commitPlaceholder'))}">${esc(commitMessage)}</textarea><button class="btn pri" data-scm-commit${canCommit ? '' : ' disabled'}>${esc(t('scm.commit'))}</button></div></div>`;
 }
 async function refreshScm() {
@@ -2760,6 +2892,7 @@ $('#scmView').addEventListener('click', async (e) => {
     return;
   }
   if (button.hasAttribute('data-scm-connect')) { await connectGithub(); return; }
+  if (button.hasAttribute('data-scm-publish')) { openGitDialog('publish'); return; }
   if (!P) { toast(t('scm.noProject'), 'info'); return; }
   const root = P.root;
   if (button.hasAttribute('data-scm-stage-all')) {
@@ -2821,7 +2954,7 @@ menu.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
   if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && menuOwner != null) { e.preventDefault(); openTopMenu((menuOwner + (e.key === 'ArrowRight' ? 1 : -1) + MENUS.length) % MENUS.length, true); }
 });
-$('#aGear').addEventListener('click', (e) => showMenu([cmdItem('view.palette'), '-', cmdItem('pref.settings'), cmdItem('pref.theme'), cmdItem('pref.language'), cmdItem('pref.keys'), cmdItem('pref.custom'), cmdItem('view.extensions'), '-', cmdItem('pref.export'), cmdItem('pref.import'), '-', cmdItem('help.welcome'), cmdItem('help.update'), cmdItem('help.about')], e.currentTarget));
+$('#aGear').addEventListener('click', (e) => showMenu([cmdItem('view.palette'), '-', cmdItem('pref.settings'), cmdItem('pref.theme'), cmdItem('pref.language'), cmdItem('pref.keys'), cmdItem('pref.custom'), cmdItem('view.extensions'), '-', cmdItem('pref.export'), cmdItem('pref.import'), '-', cmdItem('help.welcome'), cmdItem('help.update'), cmdItem('help.report'), cmdItem('help.about')], e.currentTarget));
 function openLayoutMenu(anchor = $('#aLayout')) {
   showMenu([
     { t: t('cmd.toggleSide'), k: 'Ctrl+B', check: !document.body.classList.contains('noside'), run: toggleSide },
@@ -2921,6 +3054,12 @@ const CMDS = [
   { id: 'run.choose', t: 'run.choose', run: () => openRunMenu($('#stRun').hidden ? $('#stProj') : $('#stRun')) },
   { id: 'run.debug', t: 'dbg.start', k: 'Ctrl+F5', run: () => startDebug() },
   { id: 'term.suggest', t: 'cmd.termSuggest', check: () => SET.termSuggest, run: () => setSetting('termSuggest', !SET.termSuggest) },
+  { id: 'proj.packages', t: 'pk.cmd', run: () => openPackages() },
+  { id: 'git.clone', t: 'gd.cloneCmd', run: () => openGitDialog('clone') },
+  { id: 'git.publish', t: 'gd.pubCmd', run: () => openGitDialog('publish') },
+  { id: 'view.zen', t: 'zen.cmd', nk: 'Ctrl+K Z', check: () => document.body.classList.contains('zen'), run: () => toggleZen() },
+  { id: 'file.compare', t: 'cmp.cmd', run: () => compareActiveWithPicked() },
+  { id: 'term.find', t: 'cmd.termFind', run: () => { showPanel(); selectPanel('terminal'); openTermFind(); } },
   { id: 'run.debugStop', t: 'dbg.stopDebug', run: () => stopDebug() },
   { id: 'run.toggleBp', t: 'dbg.toggleBp', k: 'F9', run: () => { const tb = focusedTab(), ed = currentEditor(); if (tb?.kind === 'file' && ed?.getPosition()) toggleBreakpointAt(tb.p, ed.getPosition().lineNumber); } },
   { id: 'view.debug', t: 'dbg.title', k: 'Ctrl+Shift+D', run: () => showSide('debug') },
@@ -2943,6 +3082,7 @@ const CMDS = [
   { id: 'view.ai', t: 'ai.title', k: 'Ctrl+Alt+I', run: () => showSide('ai') },
   { id: 'view.sitePreview', t: 'cmd.sitePreview', k: 'Ctrl+Shift+V', run: () => openSitePreview() },
   { id: 'help.update', t: 'cmd.checkUpdate', run: () => checkUpdates(true) },
+  { id: 'help.report', t: 'rep.cmd', run: () => reportProblem() },
   { id: 'help.about', t: 'cmd.about', run: () => openSpecial('settings', 'about') },
   { id: 'help.repo', t: 'cmd.repo', run: () => nex.openWeb('https://github.com/RaySousa99/NEXCODE') },
   { id: 'help.devtools', t: 'cmd.devtools', k: 'Ctrl+Shift+I', run: () => nex.win.devtools() },
@@ -2997,14 +3137,14 @@ window.addEventListener('beforeunload', () => { for (const [, d] of docs) if (d.
 
 /* ---------- Barra de menus (Arquivo, Editar…) ---------- */
 const MENUS = [
-  ['menu.file', () => [cmdItem('file.newFile'), cmdItem('file.newFolder'), cmdItem('project.new'), '-', cmdItem('file.openFile'), cmdItem('file.openFolder'), ...(recent.length ? [{ head: t('cmd.openRecent') }, ...recent.slice(0, 6).map((r) => ({ t: r.split(/[\\/]/).pop() + '  —  ' + r, run: () => openProject(r) }))] : []), '-', cmdItem('file.save'), cmdItem('file.saveAll'), cmdItem('file.autoSave'), '-', cmdItem('pref.settings'), cmdItem('pref.theme'), cmdItem('pref.language'), cmdItem('pref.keys'), '-', cmdItem('file.closeTab'), cmdItem('file.closeAll'), { ...cmdItem('file.closeFolder'), dis: !P }, '-', cmdItem('app.quit')]],
+  ['menu.file', () => [cmdItem('file.newFile'), cmdItem('file.newFolder'), cmdItem('project.new'), '-', cmdItem('file.openFile'), cmdItem('file.openFolder'), cmdItem('git.clone'), ...(recent.length ? [{ head: t('cmd.openRecent') }, ...recent.slice(0, 6).map((r) => ({ t: r.split(/[\\/]/).pop() + '  —  ' + r, run: () => openProject(r) }))] : []), '-', cmdItem('file.save'), cmdItem('file.saveAll'), cmdItem('file.autoSave'), '-', cmdItem('pref.settings'), cmdItem('pref.theme'), cmdItem('pref.language'), cmdItem('pref.keys'), '-', cmdItem('file.closeTab'), cmdItem('file.closeAll'), { ...cmdItem('file.closeFolder'), dis: !P }, '-', cmdItem('app.quit')]],
   ['menu.edit', () => ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', '-', 'edit.find', 'edit.replace', '-', 'edit.findInFiles', '-', 'edit.lineComment', 'edit.blockComment', 'edit.format'].map((x) => (x === '-' ? x : cmdItem(x)))],
   ['menu.selection', () => ['sel.all', 'sel.expand', 'sel.shrink', '-', 'sel.copyLineUp', 'sel.copyLineDown', 'sel.moveLineUp', 'sel.moveLineDown', '-', 'sel.cursorAbove', 'sel.cursorBelow', 'sel.nextMatch', 'sel.skipMatch', 'sel.allMatches', 'sel.undoCursor'].map((x) => (x === '-' ? x : cmdItem(x)))],
-  ['menu.view', () => ['view.palette', '-', 'view.explorer', 'view.search', 'view.scm', 'view.debug', 'view.extensions', '-', 'view.sitePreview', 'view.toggleSide', 'view.togglePanel', 'view.splitEditor', 'view.minimap', 'view.wrap', '-', 'view.zoomIn', 'view.zoomOut', 'view.zoomReset', 'view.fullscreen'].map((x) => (x === '-' ? x : cmdItem(x)))],
+  ['menu.view', () => ['view.palette', '-', 'view.explorer', 'view.search', 'view.scm', 'view.debug', 'view.extensions', 'proj.packages', '-', 'view.zen', 'view.sitePreview', 'view.toggleSide', 'view.togglePanel', 'view.splitEditor', 'view.minimap', 'view.wrap', '-', 'view.zoomIn', 'view.zoomOut', 'view.zoomReset', 'view.fullscreen'].map((x) => (x === '-' ? x : cmdItem(x)))],
   ['menu.go', () => ['go.file', 'go.line', 'go.symbol', '-', 'go.def', 'go.peekDef', 'go.refs', 'go.rename', '-', 'file.timeline', '-', 'go.nextTab', 'go.prevTab'].map((x) => (x === '-' ? x : cmdItem(x)))],
   ['menu.run', () => ['run.run', 'run.stop', '-', 'run.debug', 'run.debugStop', 'run.toggleBp', '-', 'view.debug', '-', 'run.browser'].map((x) => (x === '-' ? x : cmdItem(x)))],
   ['menu.terminal', () => [cmdItem('term.new'), ...shellItems().map((s) => ({ ...s, t: t('cmd.newTermOf', { n: s.t }) })), '-', cmdItem('term.runFile'), cmdItem('term.clear'), cmdItem('term.kill'), '-', { head: t('cmd.customCmds') }, ...customCmds().map((c) => ({ t: c.custom.name, k: c.k, run: c.run })), cmdItem('pref.custom')]],
-  ['menu.help', () => ['help.welcome', 'help.update', 'pref.keys', '-', 'help.repo', 'help.reveal', '-', 'help.devtools', 'help.reload', '-', 'help.about'].map((x) => (x === '-' ? x : cmdItem(x)))]
+  ['menu.help', () => ['help.welcome', 'help.update', 'help.report', 'pref.keys', '-', 'help.repo', 'help.reveal', '-', 'help.devtools', 'help.reload', '-', 'help.about'].map((x) => (x === '-' ? x : cmdItem(x)))]
 ];
 function buildMenus() {
   $('#mbar').innerHTML = MENUS.map(([k], i) => `<button data-m="${i}" role="menuitem" aria-haspopup="true">${esc(t(k))}</button>`).join('') +
@@ -3120,21 +3260,50 @@ ccIn.addEventListener('blur', () => setTimeout(() => { if (document.activeElemen
 $('#palL').addEventListener('mousedown', (e) => { e.preventDefault(); const li = e.target.closest('[data-i]'); if (li) palRun(+li.dataset.i); });
 
 /* ================= Boas-vindas ================= */
+/* tela inicial: continuar de onde parou, começar algo novo, recentes e novidades */
+function agoText(at) {
+  if (!at) return '';
+  const m = Math.round((Date.now() - at) / 60000);
+  if (m < 1) return t('w.agoNow'); if (m < 60) return t('w.agoMin', { n: m });
+  const h = Math.round(m / 60); if (h < 24) return t('w.agoH', { n: h });
+  const d = Math.round(h / 24); return d === 1 ? t('w.agoYesterday') : t('w.agoD', { n: d });
+}
+const monoColor = (name) => { let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 55% 42%)`; };
 function renderWelcome(group = activeGroup()) {
   const [cur, ...old] = CHANGELOG;
-  group.view.innerHTML = `<div class="wel">
-  <div class="whero"><svg width="96" height="96" viewBox="0 0 64 64"><defs><linearGradient id="wg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2563EB"/><stop offset="1" stop-color="#06B6D4"/></linearGradient></defs><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" fill="var(--bg)" stroke="url(#wg)" stroke-width="3" stroke-linejoin="round"/><path d="M23 42V22l18 20V22" fill="none" stroke="url(#wg)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="48" cy="13" r="3" fill="#06B6D4"/></svg>
-  <div><h1>${esc(t('w.title'))} NEX<b>CODE</b></h1><p>${esc(t('w.sub'))}</p><span class="ver">${esc(t('w.version', { v: VERSION }))}</span></div></div>
-  <div class="wgrid"><div>
-    <h2>${esc(t('w.start'))}</h2><div class="wacts">
-      <button data-w="project.new">+ ${esc(t('cmd.newProject'))}<kbd>${esc(keyFor('project.new'))}</kbd></button><button data-w="file.openFile">${esc(t('cmd.openFile'))}<kbd>${esc(keyFor('file.openFile'))}</kbd></button><button data-w="file.openFolder">${esc(t('cmd.openFolder'))}<kbd>${esc(keyFor('file.openFolder'))}</kbd></button>
-      <button data-w="go.file">${esc(t('w.search'))}<kbd>${esc(keyFor('go.file'))}</kbd></button><button data-w="pref.settings">${esc(t('cmd.settings'))}<kbd>${esc(keyFor('pref.settings'))}</kbd></button></div>
-    <h2>${esc(t('w.recent'))}</h2><div class="wrec">${recent.length ? recent.map((r) => `<button data-r="${esc(r)}"><span>${esc(r.split(/[\\/]/).pop())}</span><small>${esc(r)}</small></button>`).join('') : `<p class="none">${esc(t('w.noRecent'))}</p>`}</div>
-  </div><div>
-    <div class="news"><div class="nh"><b>${esc(t('w.news', { v: cur.v }))}</b><span>${esc(cur.title)} · ${esc(cur.date)}</span></div><ul>${cur.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>
-    ${t('w.newsLang') ? `<p style="color:var(--mute);font-size:12.5px">${esc(t('w.newsLang'))}</p>` : ''}
-    <div class="hist"><h2 style="margin-top:22px">${esc(t('w.older'))}</h2>${old.map((c) => `<details><summary>${c.v}<span>${esc(c.title)} · ${esc(c.date)}</span></summary><ul>${c.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></details>`).join('')}</div>
-  </div></div>
+  const hour = new Date().getHours(), greet = t(hour < 12 ? 'w.morning' : hour < 18 ? 'w.afternoon' : 'w.evening');
+  const name = (p) => p.split(/[\\/]/).filter(Boolean).pop() || p;
+  const recentInfo = recent.map((r) => ({ r, ps: pstate[r] || {} })).sort((a, b) => (b.ps.at || 0) - (a.ps.at || 0));
+  const last = recentInfo[0];
+  const lastFiles = last ? [...new Set((last.ps.groups || []).flatMap((g) => (g.tabs || []).map((x) => x.p)))].slice(0, 5) : [];
+  const loose = (store.looseFiles || []).slice(-5).reverse();
+  const action = (cmd, icon, label, hint) => `<button class="w2-act" data-w="${cmd}"><span class="w2-ic">${icon}</span><span><b>${esc(label)}</b><small>${esc(hint)}</small></span><kbd>${esc(keyFor(cmd) || '')}</kbd></button>`;
+  const I = (d) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  group.view.innerHTML = `<div class="w2">
+  <header class="w2-top"><div class="w2-brand"><svg width="30" height="30" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3l18 10.5v21L24 45 6 34.5v-21z" fill="none" stroke="var(--acc2)" stroke-width="2.6"/><path d="M17 32V16l14 16V16" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><div><h1>${esc(greet)}</h1><p>${esc(t('w.sub2'))}</p></div></div><span class="w2-ver">NEXCODE ${esc(VERSION)}</span></header>
+  <div class="w2-grid">
+    <section class="w2-main">
+      ${last ? `<div class="w2-cont"><div class="w2-cont-h"><span class="w2-label">${esc(t('w.continue'))}</span><span class="w2-when">${esc(agoText(last.ps.at))}</span></div>
+        <button class="w2-cont-p" data-r="${esc(last.r)}"><i class="w2-mono" style="background:${monoColor(name(last.r))}">${esc(name(last.r)[0].toUpperCase())}</i><span><b>${esc(name(last.r))}</b><small>${esc(last.r)}</small></span><span class="w2-open">${esc(t('w.openProject'))}</span></button>
+        ${lastFiles.length ? `<div class="w2-files">${lastFiles.map((f) => `<button class="w2-file" data-r="${esc(last.r)}" data-f="${esc(f)}">${fileIcon(f)}<span>${esc(baseName(f))}</span></button>`).join('')}</div>` : ''}</div>` : `<div class="w2-cont empty"><span class="w2-label">${esc(t('w.firstTime'))}</span><p>${esc(t('w.firstTimeD'))}</p></div>`}
+      <h2 class="w2-h">${esc(t('w.recent'))}</h2>
+      <div class="w2-rec">${recentInfo.slice(last ? 1 : 0, 9).map(({ r, ps }) => `<button data-r="${esc(r)}"><i class="w2-mono sm" style="background:${monoColor(name(r))}">${esc(name(r)[0].toUpperCase())}</i><span class="w2-rn"><b>${esc(name(r))}</b><small>${esc(r)}</small></span>${(ps.langs || []).length ? `<span class="w2-langs">${ps.langs.slice(0, 3).map((l) => `<em>${esc(l)}</em>`).join('')}</span>` : ''}<span class="w2-when">${esc(agoText(ps.at))}</span></button>`).join('') || `<p class="w2-none">${esc(recentInfo.length ? t('w.onlyOne') : t('w.noRecent'))}</p>`}</div>
+      ${loose.length ? `<h2 class="w2-h">${esc(t('w.looseFiles'))}</h2><div class="w2-rec loose">${loose.map((f) => `<button data-loose="${esc(f)}">${fileIcon(f)}<span class="w2-rn"><b>${esc(baseName(f))}</b><small>${esc(f)}</small></span></button>`).join('')}</div>` : ''}
+    </section>
+    <aside class="w2-side">
+      <h2 class="w2-h">${esc(t('w.start'))}</h2>
+      <div class="w2-acts">
+        ${action('project.new', I('<path d="M12 5v14M5 12h14"/>'), t('cmd.newProject'), t('w.newHint'))}
+        ${action('file.openFolder', I('<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>'), t('cmd.openFolder'), t('w.folderHint'))}
+        ${action('file.openFile', I('<path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5"/>'), t('cmd.openFile'), t('w.fileHint'))}
+        ${action('git.clone', I('<circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="8" r="2.2"/><path d="M6 8.2v7.6M18 10.2c0 3.4-3.4 4-9.8 5.8"/>'), t('gd.cloneT'), t('w.cloneHint'))}
+      </div>
+      <div class="w2-tips"><button data-w="go.file">${esc(t('w.search'))}<kbd>${esc(keyFor('go.file'))}</kbd></button><button data-w="view.palette">${esc(t('w.palette'))}<kbd>${esc(keyFor('view.palette'))}</kbd></button><button data-w="pref.settings">${esc(t('cmd.settings'))}<kbd>${esc(keyFor('pref.settings'))}</kbd></button></div>
+      <div class="w2-news"><div class="w2-news-h"><b>${esc(t('w.news', { v: cur.v }))}</b><span>${esc(cur.title)}</span></div><ul>${cur.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>
+        ${t('w.newsLang') ? `<p class="w2-none">${esc(t('w.newsLang'))}</p>` : ''}
+        <details class="w2-old"><summary>${esc(t('w.older'))}</summary>${old.map((c) => `<details><summary>${c.v}<span>${esc(c.title)}</span></summary><ul>${c.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></details>`).join('')}</details></div>
+    </aside>
+  </div>
   <label class="wshow"><input type="checkbox" id="wShow"${SET.showWelcome ? ' checked' : ''}> ${esc(t('w.show'))}</label></div>`;
   group.view.querySelector('#wShow').addEventListener('change', (e) => { SET.showWelcome = e.target.checked; saveSettings(); });
 }
@@ -3815,6 +3984,191 @@ async function showCommitDetail(tb, group) {
   };
 }
 /* comparação lado a lado. left/right: hash, 'HEAD', 'INDEX', 'WORKTREE' ou null (arquivo não existia) */
+/* ---------- Editor do .env (variáveis numa tabela, senhas escondidas) ---------- */
+const ENV_FILE = /(^|[\\/])\.env(\.[\w.-]+)?$/i;
+function openEnvEditor(rel) {
+  const group = activeGroup(), id = 'env:' + rel;
+  if (!group.tabs.some((x) => x.id === id)) { const ai = group.tabs.findIndex((x) => x.id === group.activeId); group.tabs.splice(ai + 1, 0, { id, kind: 'env', p: rel }); }
+  activate(id, false, group.id);
+}
+const envShown = new Set();
+async function renderEnv(tb, group) {
+  const view = group.view, d = docs.get(tb.p);
+  if (!d) { await openPath(tb.p, true, null, false, group.id).catch(() => {}); activate(tb.id, false, group.id); return; }
+  const entries = NexEnv.parse(d.model.getValue());
+  const base = baseName(tb.p), isExample = /example|sample|modelo/i.test(base);
+  let ignored = true, example = '';
+  if (!isLoose(tb.p)) {
+    try { const gi = await nex.read(P.root, '.gitignore'); ignored = gi.split(/\r?\n/).map((x) => x.trim()).some((x) => x && !x.startsWith('#') && (x === base || x === '/' + base || x === tb.p || x === '.env*' || x === '*.env' || x === '.env.*' && base !== '.env' || x === '.env' && base === '.env')); } catch { ignored = false; }
+    if (!isExample) { const ex = P.files.find((f) => /^\.env\.(example|sample)$/i.test(baseName(f.p)) && f.p.replace(/[^/]+$/, '') === tb.p.replace(/[^/]+$/, '')); if (ex) example = await nex.read(P.root, ex.p).catch(() => ''); }
+  }
+  const chk = NexEnv.check(entries, example);
+  const vars = entries.filter((e) => e.kind === 'var');
+  view.innerHTML = `<div class="nx-page envp"><header class="nx-head"><div><h1>${esc(base)}</h1><p>${esc(t('env.desc'))}</p></div><div class="dj-row"><button class="btn sm" data-env="text">${esc(t('env.asText'))}</button><button class="btn sm pri" data-env="save"${d.dirty ? '' : ' disabled'}>${esc(t('env.save'))}</button></div></header>
+    ${!ignored && !isExample ? `<div class="env-warn">${esc(t('env.notIgnored', { n: base }))} <button class="btn sm" data-env="ignore">${esc(t('env.addIgnore'))}</button></div>` : ''}
+    ${chk.missing.length ? `<div class="env-warn info">${esc(t('env.missing', { n: chk.missing.length }))} <b>${esc(chk.missing.join(', '))}</b> <button class="btn sm" data-env="addMissing">${esc(t('env.addMissing'))}</button></div>` : ''}
+    ${chk.dup.length ? `<div class="env-warn">${esc(t('env.dup', { k: chk.dup.join(', ') }))}</div>` : ''}
+    <table class="nx-table env-table"><thead><tr><th>${esc(t('env.name'))}</th><th>${esc(t('env.value'))}</th><th></th></tr></thead><tbody>
+    ${vars.map((e) => { const secret = NexEnv.isSecret(e.key), shown = envShown.has(tb.p + '|' + e.i); return `<tr data-i="${e.i}"${chk.dup.includes(e.key) ? ' class="dup"' : ''}><td><input class="t env-k${NexEnv.KEY_OK.test(e.key) ? '' : ' bad'}" value="${esc(e.key)}" spellcheck="false" aria-label="${esc(t('env.name'))}"></td><td><div class="env-v"><input class="t" type="${secret && !shown ? 'password' : 'text'}" value="${esc(e.value)}" spellcheck="false" autocomplete="off" aria-label="${esc(t('env.value'))} ${esc(e.key)}">${secret ? `<button class="ib" data-env="eye" title="${esc(t(shown ? 'env.hide' : 'env.show'))}">${shown ? '◡' : '👁'}</button>` : ''}<button class="ib" data-env="copy" title="${esc(t('env.copy'))}">⧉</button></div></td><td><button class="ib" data-env="del" title="${esc(t('env.del'))}">×</button></td></tr>`; }).join('')}
+    </tbody></table>
+    <button class="btn sm env-add" data-env="add">＋ ${esc(t('env.add'))}</button>
+    <p class="mute env-note">${esc(t('env.note'))}</p></div>`;
+  const apply = (fn) => {
+    const list = NexEnv.parse(d.model.getValue()); fn(list);
+    const text = NexEnv.serialize(list, d.model.getEOL());
+    if (text !== d.model.getValue()) d.model.pushEditOperations([], [{ range: d.model.getFullModelRange(), text }], () => null);
+    view.querySelector('[data-env="save"]').disabled = !d.dirty;
+  };
+  view.oninput = (e) => {
+    const tr = e.target.closest('tr[data-i]'); if (!tr) return;
+    const i = +tr.dataset.i, isKey = e.target.classList.contains('env-k');
+    if (isKey) e.target.classList.toggle('bad', !NexEnv.KEY_OK.test(e.target.value.trim()));
+    apply((list) => { const en = list[i]; if (!en || en.kind !== 'var') return; if (isKey) en.key = e.target.value.trim() || en.key; else en.value = e.target.value; en.changed = true; });
+  };
+  view.onclick = async (e) => {
+    const b = e.target.closest('[data-env]'); if (!b) return;
+    const a = b.dataset.env, tr = b.closest('tr[data-i]'), i = tr ? +tr.dataset.i : -1;
+    if (a === 'save') { await save(tb.p); renderEnv(tb, group); }
+    else if (a === 'text') openPath(tb.p, true, null, true, group.id);
+    else if (a === 'eye') { const k = tb.p + '|' + i; envShown.has(k) ? envShown.delete(k) : envShown.add(k); renderEnv(tb, group); }
+    else if (a === 'copy') { nex.clipboard.writeText(tr.querySelector('.env-v input').value); toast(t('env.copied'), 'ok'); }
+    else if (a === 'del') { if (await ask(t('env.delT', { k: tr.querySelector('.env-k').value }), '', t('env.del'))) { const lines = d.model.getValue().split(/\r?\n/); lines.splice(i, 1); d.model.pushEditOperations([], [{ range: d.model.getFullModelRange(), text: lines.join(d.model.getEOL()) }], () => null); renderEnv(tb, group); } }
+    else if (a === 'add' || a === 'addMissing') {
+      const keys = a === 'add' ? [await askText(t('env.addAsk'), 'NOME_DA_VARIAVEL')] : NexEnv.check(NexEnv.parse(d.model.getValue()), example).missing;
+      const clean = keys.filter(Boolean).map((k) => k.trim().toUpperCase().replace(/[^A-Z0-9_.-]/g, '_'));
+      if (!clean.length) return;
+      const cur = d.model.getValue();
+      d.model.pushEditOperations([], [{ range: d.model.getFullModelRange(), text: cur.replace(/\s*$/, '') + (cur.trim() ? d.model.getEOL() : '') + clean.map((k) => k + '=').join(d.model.getEOL()) + d.model.getEOL() }], () => null);
+      renderEnv(tb, group);
+      setTimeout(() => [...view.querySelectorAll('.env-k')].find((x) => x.value === clean[0])?.closest('tr').querySelector('.env-v input').focus(), 30);
+    } else if (a === 'ignore') {
+      let gi = ''; try { gi = await nex.read(P.root, '.gitignore'); } catch {}
+      await nex.write(P.root, '.gitignore', gi.replace(/\s*$/, '') + (gi.trim() ? '\n' : '') + `${base}\n`);
+      await refreshFiles(); toast(t('env.ignored', { n: base }), 'ok'); renderEnv(tb, group);
+    }
+  };
+}
+
+/* ---------- Pacotes do projeto (npm e pip) ---------- */
+function openPackages() {
+  if (!P) { toast(t('t.noProject'), 'info'); return; }
+  const group = activeGroup(), id = 'pkgs';
+  for (const g of groups.values()) if (g.tabs.some((x) => x.id === id)) { activate(id, false, g.id); return; }
+  group.tabs.push({ id, kind: 'pkgs' }); activate(id, false, group.id);
+}
+NexPkgs.init({ nex, t, toast, esc, errMsg, ask, lang: () => SET.lang || 'pt', project: () => P, venvPy, refreshFiles, log: (ch, txt) => logOutput(ch, txt) });
+
+/* ---------- Clonar do GitHub / Publicar no GitHub ---------- */
+const gitDlg = { mode: '', busy: false, parent: '', priv: true, error: '' };
+function gitErr(err) {
+  const m = String(err?.message || err);
+  const map = { NEX_BAD_REPO_URL: 'gd.err.url', NEX_NO_GIT: 'gd.err.noGit', NEX_REPO_PRIVATE: 'gd.err.private', NEX_NO_GH: 'gd.err.noGh', NEX_GH_LOGIN: 'gd.err.login', NEX_GIT_IDENTITY: 'gd.err.identity', NEX_HAS_ORIGIN: 'gd.err.hasOrigin', NEX_REPO_EXISTS: 'gd.err.exists' };
+  const k = Object.keys(map).find((x) => m.includes(x));
+  return k ? t(map[k]) : errMsg(err);
+}
+function openGitDialog(mode) {
+  if (mode === 'publish' && !P) { toast(t('t.noProject'), 'info'); return; }
+  Object.assign(gitDlg, { mode, busy: false, error: '', parent: gitDlg.parent || SET.base || info.defaultBase });
+  $('#gitT').textContent = t(mode === 'clone' ? 'gd.cloneT' : 'gd.pubT');
+  $('#gitNo').textContent = t('cancel'); $('#gitGo').textContent = t(mode === 'clone' ? 'gd.clone' : 'gd.publish');
+  const defName = P ? P.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() : '';
+  $('#gitB').innerHTML = mode === 'clone' ? `
+    <label class="gd-f">${esc(t('gd.url'))}<input class="t" id="gdUrl" placeholder="https://github.com/usuario/projeto" spellcheck="false"></label>
+    <div class="gd-f">${esc(t('gd.where'))}<div class="gd-row"><code id="gdParent">${esc(gitDlg.parent)}</code><button class="btn sm" id="gdPick">${esc(t('gd.change'))}</button></div></div>
+    <p class="mute gd-hint">${esc(t('gd.cloneHint'))}</p>` : `
+    <label class="gd-f">${esc(t('gd.name'))}<input class="t" id="gdName" value="${esc(defName)}" spellcheck="false"></label>
+    <label class="gd-f">${esc(t('gd.desc'))}<input class="t" id="gdDesc" placeholder="${esc(t('gd.descPh'))}"></label>
+    <div class="gd-f">${esc(t('gd.vis'))}<div class="seg" id="gdVis"><button type="button" data-v="1" aria-pressed="${gitDlg.priv}">${esc(t('gd.private'))}</button><button type="button" data-v="0" aria-pressed="${!gitDlg.priv}">${esc(t('gd.public'))}</button></div></div>
+    <p class="mute gd-hint">${esc(t('gd.pubHint'))}</p>`;
+  $('#gitB').insertAdjacentHTML('beforeend', '<div class="gd-prog" id="gdProg" hidden><div class="upd-bar"><i></i></div><span></span></div><div class="dj-error" id="gdErr" hidden></div>');
+  $('#gitDlg').hidden = false;
+  setTimeout(() => $(mode === 'clone' ? '#gdUrl' : '#gdName')?.focus(), 30);
+}
+function gitBusy(on, text) {
+  gitDlg.busy = on; $('#gitGo').disabled = on; $('#gdProg').hidden = !on;
+  if (text != null) $('#gdProg span').textContent = text;
+}
+function gitShowErr(msg) { const e = $('#gdErr'); e.hidden = !msg; e.textContent = msg || ''; }
+nex.git.onProgress((p) => { if (!gitDlg.busy) return; $('#gdProg i').style.width = p.pct + '%'; $('#gdProg span').textContent = t(p.stage === 'resolve' ? 'gd.resolving' : 'gd.receiving', { p: p.pct }); });
+async function gitGo() {
+  if (gitDlg.busy) return;
+  gitShowErr('');
+  if (gitDlg.mode === 'clone') {
+    const url = $('#gdUrl').value.trim(); if (!url) { gitShowErr(t('gd.err.url')); return; }
+    gitBusy(true, t('gd.connecting')); $('#gdProg i').style.width = '0%';
+    try {
+      const dest = await nex.git.clone(url, gitDlg.parent);
+      $('#gitDlg').hidden = true; gitBusy(false);
+      toast(t('gd.cloned', { n: baseName(dest) }), 'ok');
+      await openProject(dest);
+    } catch (err) { gitBusy(false); gitShowErr(gitErr(err)); }
+  } else {
+    const name = $('#gdName').value.trim(); if (!name) { gitShowErr(t('gd.err.name')); return; }
+    gitBusy(true, t('gd.publishing')); $('#gdProg i').style.width = '100%';
+    try {
+      for (const [rel, d] of docs) if (d.dirty && !isLoose(rel)) await save(rel);
+      const url = await nex.git.publish(P.root, { name, description: $('#gdDesc').value.trim(), private: gitDlg.priv });
+      $('#gitDlg').hidden = true; gitBusy(false);
+      toast(t('gd.published', { u: url || name }), 'ok', 8000);
+      if (url) nex.openUrl(url, SET.browser).catch(() => {});
+      refreshScm?.();
+    } catch (err) {
+      gitBusy(false); gitShowErr(gitErr(err));
+      if (/NEX_GH_LOGIN/.test(String(err?.message))) { const tm = await ensureTerm(); if (tm.mode === 'pipe') tm.xt.write('gh auth login\r\n'); nex.term.write(tm.id, 'gh auth login\r'); }
+    }
+  }
+}
+$('#gitGo').addEventListener('click', gitGo);
+const closeGit = () => { if (!gitDlg.busy) $('#gitDlg').hidden = true; };
+$('#gitNo').addEventListener('click', closeGit); $('#gitX').addEventListener('click', closeGit);
+$('#gitDlg').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeGit(); if (e.key === 'Enter' && e.target.tagName === 'INPUT') gitGo(); });
+$('#gitB').addEventListener('click', async (e) => {
+  const v = e.target.closest('#gdVis [data-v]');
+  if (v) { gitDlg.priv = v.dataset.v === '1'; $$('#gdVis button').forEach((b) => b.setAttribute('aria-pressed', b === v)); return; }
+  if (e.target.closest('#gdPick')) { const dir = await nex.pickFolder({ title: t('gd.where'), defaultPath: gitDlg.parent }).catch(() => null); if (dir) { gitDlg.parent = dir; $('#gdParent').textContent = dir; } }
+});
+
+/* ---------- modo foco (Zen): só o código na tela ---------- */
+let zenEscAt = 0;
+function toggleZen(force) {
+  const on = force ?? !document.body.classList.contains('zen');
+  document.body.classList.toggle('zen', on);
+  if (on) toast(t('zen.on'), 'info', 4000);
+  layoutEditors?.(); fitTerm();
+  activeGroup()?.editor.focus();
+}
+window.addEventListener('keydown', (e) => {
+  if (!document.body.classList.contains('zen') || e.key !== 'Escape') return;
+  if (document.querySelector('.suggest-widget.visible, .find-widget.visible, #pal:not([hidden]), dialog[open]')) return;
+  const now = Date.now(); if (now - zenEscAt < 600) { toggleZen(false); zenEscAt = 0; } else zenEscAt = now;
+}, true);
+let zenChordAt = 0;
+window.addEventListener('keydown', (e) => {
+  // fora do editor: Ctrl+K e depois Z
+  if (edFocused) return;
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'k') { zenChordAt = Date.now(); return; }
+  if (zenChordAt && Date.now() - zenChordAt < 1500 && !e.ctrlKey && e.key.toLowerCase() === 'z' && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || '')) { e.preventDefault(); zenChordAt = 0; toggleZen(); }
+  else if (!['Control', 'Meta'].includes(e.key)) zenChordAt = 0;
+}, true);
+
+/* ---------- comparar dois arquivos quaisquer ---------- */
+let cmpBase = null;
+const readAny = async (p) => (docs.get(p)?.model.getValue() ?? (isLoose(p) ? nex.loose.read(p) : nex.read(P.root, p)));
+function compareFiles(a, b) {
+  if (!a || !b || a === b) return;
+  const group = activeGroup(), id = 'cmp:' + a + '|' + b;
+  if (!group.tabs.some((x) => x.id === id)) group.tabs.push({ id, kind: 'diff', cmp: true, path: b, left: 'FILE', right: 'FILE', leftPath: a, rightPath: b, label: baseName(a) });
+  activate(id, false, group.id);
+}
+function selectForCompare(p) { cmpBase = p; toast(t('cmp.selected', { n: baseName(p) }), 'info'); }
+async function compareActiveWithPicked() {
+  const tb = focusedTab(); const a = tb?.kind === 'file' ? tb.p : null;
+  if (!a) { toast(t('cmp.openFirst'), 'info'); return; }
+  const picked = await nex.loose.pick().catch(() => []);
+  const b = picked?.[0]; if (!b) return;
+  const root = P ? P.root.replace(/\\/g, '/').replace(/\/+$/, '') + '/' : null, nb = b.replace(/\\/g, '/');
+  compareFiles(a, root && nb.toLowerCase().startsWith(root.toLowerCase()) ? nb.slice(root.length) : b);
+}
 function openDiff(spec) {
   const group = activeGroup();
   const id = spec.left === 'TEXT' ? `diff:ai:${spec.path}` : `diff:${spec.left}:${spec.right}:${spec.path}`;
@@ -3831,9 +4185,9 @@ async function diffSide(ref, rel, missing, text) {
 }
 async function renderDiff(tb, group) {
   const view = group.view;
-  view.innerHTML = `<div class="gdiff"><div class="gl-bar"><strong>${esc(tb.path)}</strong><span class="dbv-info">${esc(t('git.diffSides', { a: tb.left === 'TEXT' ? t('ai.currentVersion') : tb.left === 'INDEX' ? t('git.staged') : tb.left ? (tb.left === 'HEAD' ? 'HEAD' : String(tb.left).replace(/\^$/, '').slice(0, 7) + '^') : t('git.none'), b: tb.label }))}</span><label class="gdiff-inline"><input type="checkbox" ${tb.inline ? 'checked' : ''}> ${esc(t('git.inline'))}</label>${tb.right === 'WORKTREE' ? `<button class="btn sm" data-gd="edit">${esc(t('git.editFile'))}</button>` : ''}</div><div class="gdiff-host"></div></div>`;
+  view.innerHTML = tb.cmp ? `<div class="gdiff"><div class="gl-bar"><strong>${esc(baseName(tb.leftPath))} ↔ ${esc(baseName(tb.rightPath))}</strong><span class="dbv-info">${esc(t('cmp.sides', { a: tb.leftPath, b: tb.rightPath }))}</span><label class="gdiff-inline"><input type="checkbox" ${tb.inline ? 'checked' : ''}> ${esc(t('git.inline'))}</label><button class="btn sm" data-gd="swap">${esc(t('cmp.swap'))}</button></div><div class="gdiff-host"></div></div>` : `<div class="gdiff"><div class="gl-bar"><strong>${esc(tb.path)}</strong><span class="dbv-info">${esc(t('git.diffSides', { a: tb.left === 'TEXT' ? t('ai.currentVersion') : tb.left === 'INDEX' ? t('git.staged') : tb.left ? (tb.left === 'HEAD' ? 'HEAD' : String(tb.left).replace(/\^$/, '').slice(0, 7) + '^') : t('git.none'), b: tb.label }))}</span><label class="gdiff-inline"><input type="checkbox" ${tb.inline ? 'checked' : ''}> ${esc(t('git.inline'))}</label>${tb.right === 'WORKTREE' ? `<button class="btn sm" data-gd="edit">${esc(t('git.editFile'))}</button>` : ''}</div><div class="gdiff-host"></div></div>`;
   let left, right;
-  try { [left, right] = await Promise.all([diffSide(tb.left, tb.path, tb.added, tb.leftText), diffSide(tb.right, tb.path, tb.deleted, tb.rightText)]); }
+  try { [left, right] = tb.cmp ? await Promise.all([readAny(tb.leftPath), readAny(tb.rightPath)]) : await Promise.all([diffSide(tb.left, tb.path, tb.added, tb.leftText), diffSide(tb.right, tb.path, tb.deleted, tb.rightText)]); }
   catch (err) { view.querySelector('.gdiff-host').innerHTML = `<div class="dj-error">${esc(errMsg(err))}</div>`; return; }
   if (activeTab(group) !== tb) return;
   if (group.diffEditor) { group.diffEditor.dispose(); group.diffModels?.forEach((m) => m.dispose()); }
@@ -3844,6 +4198,7 @@ async function renderDiff(tb, group) {
   group.diffEditor.setModel({ original, modified });
   view.querySelector('.gdiff-inline input').onchange = (event) => { tb.inline = event.target.checked; group.diffEditor.updateOptions({ renderSideBySide: !tb.inline }); };
   const edit = view.querySelector('[data-gd="edit"]'); if (edit) edit.onclick = () => openPath(tb.path, true);
+  const swap = view.querySelector('[data-gd="swap"]'); if (swap) swap.onclick = () => { [tb.leftPath, tb.rightPath] = [tb.rightPath, tb.leftPath]; tb.path = tb.rightPath; renderDiff(tb, group); renderTabs(); };
 }
 /* conflitos: botões em cima de cada bloco <<<<<<< ======= >>>>>>> e cores nas duas versões */
 const conflictCmd = monaco.editor.registerCommand('nexcode.resolveConflict', (_accessor, uri, index, choice) => {
@@ -4110,9 +4465,23 @@ $('#updDlg').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#up
 /* ================= Início ================= */
 /* extensões do VS Code instaladas: carregam antes do tema (o tema escolhido pode vir de uma delas) */
 NexVsx.init({ monaco, nex, t, toast, onIcons: () => { renderTree(); renderTabs(); } });
-await NexVsx.loadAll();
-if (/^vsx-/.test(SET.theme)) { const o = await NexVsx.themeObject(SET.theme).catch(() => null); if (o) T[o.id] = o; else SET.theme = 'nexcode'; }
-if (SET.iconTheme) await useIconTheme(SET.iconTheme);
+// só espera as extensões do VS Code quando o tema ou os ícones em uso vêm delas; senão carregam em segundo plano
+const vsxNeeded = /^vsx-/.test(SET.theme) || !!SET.iconTheme;
+const vsxLoading = NexVsx.loadAll().catch(() => []);
+if (vsxNeeded) {
+  await vsxLoading;
+  if (/^vsx-/.test(SET.theme)) { const o = await NexVsx.themeObject(SET.theme).catch(() => null); if (o) T[o.id] = o; else SET.theme = 'nexcode'; }
+  if (SET.iconTheme) await useIconTheme(SET.iconTheme);
+}
+// arquivos abertos antes de as extensões carregarem: ganham a linguagem certa (ex.: .prisma) quando elas chegam
+vsxLoading.then(() => {
+  const langs = monaco.languages.getLanguages();
+  for (const [rel, d] of docs) {
+    if (d.model.getLanguageId() !== 'plaintext') continue;
+    const name = baseName(rel).toLowerCase(), l = langs.find((x) => (x.filenames || []).some((f) => f.toLowerCase() === name) || (x.extensions || []).some((e) => name.endsWith(e.toLowerCase())));
+    if (l) monaco.editor.setModelLanguage(d.model, l.id);
+  }
+});
 applyLayout(); applyTheme(SET.theme); buildKeymap(); buildMenus();
 document.body.classList.add('nopanel');
 renderTree(); renderExtList(); renderStatus();
@@ -4127,7 +4496,7 @@ async function openLooseFiles() {
   }
 }
 let looseTimer = 0;
-function rememberLoose() { clearTimeout(looseTimer); looseTimer = setTimeout(() => nex.loose.remember([...new Set(allTabs().map((tb) => tb.p).filter(isLoose))]), 300); }
+function rememberLoose() { clearTimeout(looseTimer); looseTimer = setTimeout(() => { const list = [...new Set(allTabs().map((tb) => tb.p).filter(isLoose))]; store.looseFiles = [...new Set([...(store.looseFiles || []).filter((x) => !list.includes(x)), ...list])].slice(-12); nex.loose.remember(list); }, 300); }
 async function openFromSystem(target) {
   const isDir = await nex.isDir(target);
   if (isDir == null) return false;
@@ -4157,5 +4526,6 @@ const newVersion = store.seenVersion !== VERSION;
 if (newVersion) { openSpecial('welcome', undefined, allTabs().some((tb) => tb.kind === 'file')); nex.store.set({ seenVersion: VERSION }); }
 else if (SET.showWelcome && !opened) openSpecial('welcome');
 else if (!allTabs().length) activate(null);
-window.__nex = { updTest: (s) => { updState = s; $("#updDlg").hidden = false; renderUpdate(); }, openPath, openProject, run, useExtTheme, useIconTheme, tabs: () => allTabs(), groups: () => [...groups.values()], layout: () => editorLayout.serialize(editorLayoutTree), activeId: () => activeGroup().activeId, previewId: () => activeGroup().previewId, ed: currentEditor(), terms, openPal, openSpecial, newTerminal, sel: () => sel, setSetting, P: () => P, showSide, openSitePreview };
+document.getElementById('boot')?.remove();
+window.__nex = { newTerminal: () => newTerminal(), updTest: (s) => { updState = s; $("#updDlg").hidden = false; renderUpdate(); }, openPath, openProject, run, useExtTheme, useIconTheme, tabs: () => allTabs(), groups: () => [...groups.values()], layout: () => editorLayout.serialize(editorLayoutTree), activeId: () => activeGroup().activeId, previewId: () => activeGroup().previewId, ed: currentEditor(), terms, openPal, openSpecial, newTerminal, sel: () => sel, setSetting, P: () => P, showSide, openSitePreview };
 })().catch((err) => { document.body.innerHTML = `<pre style="color:#EF4444;padding:20px;white-space:pre-wrap">NEXCODE:\n${String((err && err.stack) || err)}</pre>`; });

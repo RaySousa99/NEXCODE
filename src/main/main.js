@@ -12,6 +12,10 @@ const django = require('./django');
 const ai = require('./ai');
 const exttools = require('./exttools');
 const textcodec = require('./textcodec');
+const report = require('./report');
+// erros guardados para o "Relatar problema" (o monitor não muda o comportamento normal do Electron)
+process.on('uncaughtExceptionMonitor', (err) => report.logError('principal', err));
+process.on('unhandledRejection', (err) => report.logError('principal (promessa)', err));
 /* codificação de cada arquivo aberto (UTF-8, UTF-16, Windows-1252…): salva do mesmo jeito que estava */
 const fileEnc = new Map();
 function readText(full, buf) {
@@ -121,6 +125,7 @@ function createWindow() {
   win.loadURL('nex://app/src/renderer/index.html');
   win.once('ready-to-show', () => win.show());
   if (process.argv.includes('--dev')) win.webContents.openDevTools({ mode: 'detach' });
+  win.webContents.on('render-process-gone', (_e, d) => report.logError('janela', `a janela fechou sozinha: ${d.reason} (código ${d.exitCode})`));
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
 }
 
@@ -648,6 +653,68 @@ ipcMain.handle('scm:sync', async (_e, root, action) => {
   assertGitResult(result, action === 'push' ? 'O Git não conseguiu enviar os commits.' : 'O Git não conseguiu receber as alterações.');
   return true;
 });
+/* ---------- Clonar do GitHub e publicar projeto no GitHub ---------- */
+function repoNameFromUrl(url) { return (String(url).trim().replace(/\/+$/, '').replace(/\.git$/i, '').split(/[/:]/).pop() || 'repositorio').replace(/[^\w.-]/g, '-'); }
+function normalizeCloneUrl(raw) {
+  let u = String(raw || '').trim();
+  if (/^[\w.-]+\/[\w.-]+$/.test(u)) u = `https://github.com/${u}`; // "dono/repo"
+  if (/^github\.com\//i.test(u)) u = 'https://' + u;
+  if (!/^(https?:\/\/[^\s]+|git@[\w.-]+:[\w./-]+)$/i.test(u)) throw new Error('NEX_BAD_REPO_URL');
+  // link de uma página do repositório (…/tree/main, …/blob/…): fica só dono/repo
+  const m = /^https?:\/\/github\.com\/([^/\s]+)\/([^/\s?#]+)/i.exec(u);
+  return m ? `https://github.com/${m[1]}/${m[2].replace(/\.git$/i, '')}.git` : u;
+}
+ipcMain.handle('git:clone', async (_e, raw, parent) => {
+  const url = normalizeCloneUrl(raw);
+  const base = scmRoot(parent);
+  let name = repoNameFromUrl(url), dest = path.join(base, name), n = 2;
+  while (fs.existsSync(dest)) dest = path.join(base, `${name}-${n++}`);
+  return new Promise((resolve, reject) => {
+    const child = require('child_process').spawn('git', ['clone', '--progress', url, dest], { windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+    let err = '';
+    child.stderr.on('data', (d) => {
+      const text = String(d); err = (err + text).slice(-4000);
+      const pcts = [...text.matchAll(/(Receiving objects|Resolving deltas|Recebendo objetos|Resolvendo deltas):\s+(\d+)%/g)];
+      const last = pcts.at(-1);
+      if (last) send('git:progress', { stage: /Resolv/.test(last[1]) ? 'resolve' : 'receive', pct: +last[2] });
+    });
+    child.on('error', (e) => reject(new Error(e.code === 'ENOENT' ? 'NEX_NO_GIT' : e.message)));
+    child.on('close', (code) => {
+      if (code === 0) return resolve(dest);
+      if (/not found|Repository not found|could not read Username|Authentication failed/i.test(err)) return reject(new Error('NEX_REPO_PRIVATE'));
+      reject(new Error(err.trim().split('\n').filter(Boolean).pop() || 'O Git não conseguiu clonar.'));
+    });
+  });
+});
+ipcMain.handle('git:publish', async (_e, root, opts = {}) => {
+  const cwd = scmRoot(root);
+  const name = String(opts.name || '').trim().replace(/\s+/g, '-').replace(/[^\w.-]/g, '');
+  if (!name) throw new Error('Escolha um nome para o repositório.');
+  const gh = await execFileResult('gh', ['auth', 'status', '--hostname', 'github.com']);
+  if (gh.missing) throw new Error('NEX_NO_GH');
+  if (!gh.ok) throw new Error('NEX_GH_LOGIN');
+  const repo = await execFileResult('git', ['-C', cwd, 'rev-parse', '--show-toplevel']);
+  if (repo.missing) throw new Error('NEX_NO_GIT');
+  if (!repo.ok) assertGitResult(await execFileResult('git', ['-C', cwd, 'init', '-b', 'main']), 'O Git não conseguiu criar o repositório.');
+  // precisa de pelo menos um commit para enviar
+  const head = await execFileResult('git', ['-C', cwd, 'rev-parse', '--verify', 'HEAD']);
+  if (!head.ok) {
+    assertGitResult(await execFileResult('git', ['-C', cwd, 'add', '-A']), 'O Git não conseguiu preparar os arquivos.');
+    const c = await execFileResult('git', ['-C', cwd, 'commit', '-m', opts.message || 'Primeiro commit'], { timeout: 120000 });
+    if (!c.ok && /Please tell me who you are|user\.email|user\.name/i.test(c.stderr + c.stdout)) throw new Error('NEX_GIT_IDENTITY');
+    assertGitResult(c, 'O Git não conseguiu criar o primeiro commit.');
+  }
+  const remotes = await execFileResult('git', ['-C', cwd, 'remote']);
+  if (remotes.stdout.split(/\r?\n/).includes('origin')) throw new Error('NEX_HAS_ORIGIN');
+  const args = ['repo', 'create', name, opts.private === false ? '--public' : '--private', '--source', cwd, '--remote', 'origin', '--push'];
+  if (opts.description) args.push('--description', String(opts.description).slice(0, 300));
+  const r = await execFileResult('gh', args, { cwd, timeout: 300000 });
+  if (!r.ok) {
+    if (/already exists|Name already exists/i.test(r.stderr)) throw new Error('NEX_REPO_EXISTS');
+    throw new Error((r.stderr || r.stdout || 'O GitHub não conseguiu criar o repositório.').trim().split('\n').pop());
+  }
+  return (/(https:\/\/github\.com\/[^\s]+)/.exec(r.stdout + '\n' + r.stderr)?.[1] || '').replace(/\.git$/, '');
+});
 ipcMain.handle('scm:commit', async (_e, root, message) => {
   const cwd = scmRoot(root), text = typeof message === 'string' ? message.trim() : '';
   if (!text) throw new Error('A mensagem do commit não pode ficar vazia.');
@@ -716,6 +783,8 @@ ipcMain.on('device:event', (e, ev) => {
 });
 
 /* ---------- Extensões do NEXCODE: ferramentas, HTTP e chaves ---------- */
+ipcMain.handle('report:error', (_e, msg) => { report.logError('janela', String(msg).slice(0, 4000)); return true; });
+ipcMain.handle('report:build', async (_e, extra) => { const r = await report.build({ store: readStore(), extra: extra || {} }); shell.showItemInFolder(r.file); return r.file; });
 ipcMain.handle('ext:run', (_e, tool, args, opts) => exttools.run(String(tool), args, opts || {}));
 ipcMain.handle('ext:http', (_e, req) => exttools.http(req));
 ipcMain.handle('ext:eslint', (_e, text, rel) => require('./eslintrun').verify(text, rel));

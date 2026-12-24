@@ -1,5 +1,21 @@
 # Histórico de versões
 
+## 0.5.2 — dezembro de 2026
+- Estrutura do arquivo (no Explorador, abaixo da lista de arquivos): mostra funções, classes, métodos, seções do Markdown, tags do HTML, seletores do CSS e chaves de JSON/YAML do arquivo aberto, com filtro. Clique para ir até o item; o item onde está o cursor fica marcado. Funciona em JavaScript/TypeScript, Python, HTML, CSS, Markdown, JSON, YAML, Go, Rust, PHP, Java, Kotlin, C#, Dart, C/C++ e Swift.
+- Buscar no terminal (Ctrl+F com o terminal em foco): destaca todas as ocorrências, mostra "1 de 4", ↑/↓ para navegar e opção de maiúsculas/minúsculas.
+- Comparar dois arquivos: botão direito no Explorador ou na aba > "Selecionar para comparar" e depois "Comparar com o selecionado", ou "Comparar com…" para escolher qualquer arquivo do computador. Abre lado a lado com as diferenças destacadas e um botão para inverter os lados.
+- Modo foco (Ctrl+K Z ou Ver > Modo foco (Zen)): esconde barras, painéis e abas para ficar só o código. Esc duas vezes sai.
+- Clonar do GitHub (Arquivo > Git: clonar repositório do GitHub…): cole o link (ou só dono/repositório) e escolha onde salvar; mostra o progresso e abre o projeto no final. Avisa quando o Git não está instalado ou quando o repositório é privado.
+- Publicar no GitHub (painel Controle de código ou paleta): cria o repositório (privado ou público, com descrição), faz o primeiro commit se precisar e envia tudo com um clique, usando o GitHub CLI. Se você ainda não entrou na conta, o login abre no terminal.
+- Pacotes (Ver > Projeto: pacotes npm e pip…): lista os pacotes do npm (package.json) e do pip (com o .venv do projeto), mostra a versão instalada e se há versão nova, e deixa instalar, atualizar e remover com um clique, com o log na própria aba.
+- Editor do .env: o botão "Editar as variáveis numa tabela" no topo de arquivos .env abre um formulário com as variáveis. Senhas e chaves ficam escondidas (olho para ver), copiar, apagar, adicionar e completar o que falta em relação ao .env.example. Avisa se o .env não está no .gitignore (e adiciona com um clique) e se há variáveis repetidas.
+- Tela inicial nova: saudação, "Continuar de onde parou" com o último projeto e os arquivos que estavam abertos, projetos recentes com as linguagens e quando foram abertos, arquivos avulsos recentes e atalhos para criar, abrir e clonar.
+- 6 temas novos feitos para o NEXCODE: Floresta, Ameixa, Café e Meia-noite (escuros), Papel e Manhã (claros), todos com contraste conferido para leitura confortável.
+- Relatar problema (Ajuda > Relatar problema…): gera um arquivo de texto na Área de trabalho com a versão, o sistema, as extensões e os últimos erros, sem chaves, senhas ou o nome da sua pasta de usuário, para enviar ao desenvolvedor. Erros do programa passam a ficar registrados.
+- Correção: os terminais abertos voltam ao reabrir o projeto, com o mesmo tipo de terminal (PowerShell, Prompt etc.); o terminal ▶ Executar não reabre vazio.
+- O NEXCODE abre mais rápido: as extensões do VS Code carregam em segundo plano (quando não são o tema em uso) e aparece uma tela de abertura enquanto carrega.
+- Atualizações mais leves: o instalador ficou menor (compressão máxima e só os idiomas usados), e o download continua baixando só o que mudou.
+
 ## 0.5.1 — dezembro de 2026
 - ▶ Executar inteligente: o NEXCODE analisa o projeto para saber o que rodar, em vez de rodar sempre o arquivo aberto. Reconhece Django, scripts do package.json (Vite, React, Next, Express, Electron; usa npm, pnpm, yarn ou bun e instala as dependências se faltar a node_modules), Flask, FastAPI, Streamlit, o arquivo principal do Python (editar um módulo roda o main.py), Go, Rust, .NET, Flutter, PHP, Makefile e sites simples. Um script Python com if __name__ == "__main__" e arquivos de outra linguagem continuam rodando sozinhos.
 - O ▶ mostra antes o que vai rodar (na dica do botão e na barra de status, ex.: "▶ npm run dev"). O ▾ ao lado do ▶ lista tudo que dá para executar (inclusive build, test e outros scripts), deixa escolher e salvar a escolha no projeto, ou usar um comando personalizado.

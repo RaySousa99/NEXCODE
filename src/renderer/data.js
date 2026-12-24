@@ -1,7 +1,7 @@
 // NEXCODE — dados: linguagens, combinações, extensões, temas e novidades
 (() => {
 const SC = '<' + '/script>';
-const VERSION = '0.5.1';
+const VERSION = '0.5.2';
 
 /* rt: o que precisa estar instalado · check: comando para verificar · install: como instalar */
 const LANGS = [
@@ -115,7 +115,25 @@ const THEMES = [
     syn: { bg: '#17181c', fg: '#e4e5e9', kw: '#ff6f91', ctl: '#c9a0ff', str: '#b6e388', num: '#ffd166', com: '#6c707b', fn: '#77c1ff', type: '#7fdbca', vr: '#e4e5e9', tag: '#ff6f91', attr: '#77c1ff', ln: '#4a4d57', sel: '#2a2c33' } },
   { id: 'alto-contraste', n: 'Alto Contraste', type: 'dark',
     ui: { bg: '#000000', p1: '#000000', p2: '#0c0c0c', p3: '#1a1a1a', ln: '#6FC3DF', ink: '#FFFFFF', mute: '#d0d0d0', acc: '#F38518', acc2: '#F38518', sel: '#0f4a85', status: '#000000', statusInk: '#ffffff' },
-    syn: { bg: '#000000', fg: '#FFFFFF', kw: '#569CD6', ctl: '#C586C0', str: '#CE9178', num: '#B5CEA8', com: '#7CA668', fn: '#DCDCAA', type: '#4EC9B0', vr: '#9CDCFE', tag: '#569CD6', attr: '#9CDCFE', ln: '#FFFFFF', sel: '#0f4a85' } }
+    syn: { bg: '#000000', fg: '#FFFFFF', kw: '#569CD6', ctl: '#C586C0', str: '#CE9178', num: '#B5CEA8', com: '#7CA668', fn: '#DCDCAA', type: '#4EC9B0', vr: '#9CDCFE', tag: '#569CD6', attr: '#9CDCFE', ln: '#FFFFFF', sel: '#0f4a85' } },
+  { id: 'floresta', n: 'Floresta', type: 'dark',
+    ui: { bg: '#0E1A14', p1: '#13221A', p2: '#182B21', p3: '#20372A', ln: '#284434', ink: '#DDEBE1', mute: '#8AA394', acc: '#2F9E5B', acc2: '#7BD389', sel: '#1E4A32', status: '#237A47', statusInk: '#ffffff' },
+    syn: { bg: '#0E1A14', fg: '#DDEBE1', kw: '#7BD389', ctl: '#C3E88D', str: '#E6C07B', num: '#F2A65A', com: '#5F7A69', fn: '#8FD3C1', type: '#A6E3A1', vr: '#DDEBE1', tag: '#7BD389', attr: '#E6C07B', ln: '#3B5546', sel: '#1E4A32' } },
+  { id: 'ameixa', n: 'Ameixa', type: 'dark',
+    ui: { bg: '#17111F', p1: '#1D1627', p2: '#251C31', p3: '#2F243D', ln: '#3A2D4B', ink: '#ECE3F5', mute: '#A091B3', acc: '#9B5DE5', acc2: '#F15BB5', sel: '#3D2A57', status: '#7B3FC4', statusInk: '#ffffff' },
+    syn: { bg: '#17111F', fg: '#ECE3F5', kw: '#C792EA', ctl: '#F15BB5', str: '#A6E3A1', num: '#FFB86C', com: '#75668A', fn: '#82AAFF', type: '#FFCB6B', vr: '#ECE3F5', tag: '#F15BB5', attr: '#C792EA', ln: '#4D3F5E', sel: '#3D2A57' } },
+  { id: 'cafe', n: 'Café', type: 'dark',
+    ui: { bg: '#1B1613', p1: '#221B17', p2: '#2A221D', p3: '#352A23', ln: '#43352C', ink: '#EEE2D6', mute: '#A8968A', acc: '#C8834E', acc2: '#E8B76B', sel: '#4A3526', status: '#9C5F33', statusInk: '#ffffff' },
+    syn: { bg: '#1B1613', fg: '#EEE2D6', kw: '#E8B76B', ctl: '#D98E73', str: '#A9C77E', num: '#E39B6B', com: '#7A6A5E', fn: '#8FB8C9', type: '#E8B76B', vr: '#EEE2D6', tag: '#D98E73', attr: '#E8B76B', ln: '#5A4A3E', sel: '#4A3526' } },
+  { id: 'meia-noite', n: 'Meia-noite', type: 'dark',
+    ui: { bg: '#06070B', p1: '#0B0D14', p2: '#11141E', p3: '#181C2A', ln: '#1F2433', ink: '#E4E7F2', mute: '#878EA6', acc: '#5865F2', acc2: '#8B95FF', sel: '#232B52', status: '#3B44C9', statusInk: '#ffffff' },
+    syn: { bg: '#06070B', fg: '#E4E7F2', kw: '#8B95FF', ctl: '#C792EA', str: '#7EE2B8', num: '#FFB86C', com: '#5E6680', fn: '#6CC4FF', type: '#FFD580', vr: '#E4E7F2', tag: '#8B95FF', attr: '#6CC4FF', ln: '#2E3448', sel: '#232B52' } },
+  { id: 'papel', n: 'Papel', type: 'light',
+    ui: { bg: '#FBF7EF', p1: '#F3EDE2', p2: '#EBE3D5', p3: '#E1D7C5', ln: '#D6CAB5', ink: '#2F2A24', mute: '#6E6457', acc: '#B4562D', acc2: '#8A5A2B', sel: '#EAD9BF', status: '#9A4A26', statusInk: '#ffffff' },
+    syn: { bg: '#FBF7EF', fg: '#2F2A24', kw: '#A0422A', ctl: '#8B3F8E', str: '#4A7225', num: '#9C4F00', com: '#857866', fn: '#2B6A8E', type: '#7A5A00', vr: '#2F2A24', tag: '#A0422A', attr: '#4A7225', ln: '#B5A892', sel: '#EAD9BF' } },
+  { id: 'manha', n: 'Manhã', type: 'light',
+    ui: { bg: '#F6F8FB', p1: '#EDF1F6', p2: '#E3E9F1', p3: '#D7DFEA', ln: '#CBD5E2', ink: '#1C2533', mute: '#5A677A', acc: '#0B72D9', acc2: '#0E9F8E', sel: '#CFE2F7', status: '#0B5FB5', statusInk: '#ffffff' },
+    syn: { bg: '#F6F8FB', fg: '#1C2533', kw: '#0B5FB5', ctl: '#8B3FC4', str: '#137A3E', num: '#A84705', com: '#768296', fn: '#0A7064', type: '#8A5C00', vr: '#1C2533', tag: '#0B5FB5', attr: '#0A7064', ln: '#A4B0C2', sel: '#CFE2F7' } }
 ];
 
 
@@ -136,6 +154,17 @@ const RUN = {
 };
 
 const CHANGELOG = [
+  { v: '0.5.2', date: 'dezembro de 2026', title: 'Tela inicial nova, Git com um clique e ferramentas do projeto', items: [
+    "Tela inicial nova com \"Continuar de onde parou\" (último projeto e arquivos abertos), recentes com linguagens e atalhos para criar, abrir e clonar.",
+    "Estrutura do arquivo no Explorador: funções, classes, seções e seletores do arquivo aberto, com filtro e clique para ir até o item.",
+    "Clonar do GitHub e Publicar no GitHub com um clique (cria o repositório e envia tudo).",
+    "Pacotes do projeto: npm e pip numa aba, com versão instalada, atualizações e instalar/remover.",
+    "Editor do .env com senhas escondidas, completar pelo .env.example e aviso do .gitignore.",
+    "Comparar dois arquivos lado a lado, buscar no terminal (Ctrl+F) e Modo foco (Ctrl+K Z).",
+    "6 temas novos: Floresta, Ameixa, Café, Meia-noite, Papel e Manhã.",
+    "Relatar problema (menu Ajuda): gera um relatório sem chaves nem senhas para enviar.",
+    "Terminais voltam ao reabrir o projeto, o programa abre mais rápido e as atualizações ficaram mais leves."
+  ] },
   { v: '0.5.1', date: 'dezembro de 2026', title: '▶ Executar inteligente e arquivos em qualquer codificação', items: [
     "▶ Executar inteligente: analisa o projeto para saber o que rodar (Django, npm run dev do Vite/React/Next, Flask, FastAPI, Streamlit, o main.py do Python, Go, Rust, .NET, Flutter, PHP e sites). Editar um módulo roda o programa principal; scripts soltos rodam sozinhos.",
     "O ▶ mostra antes o que vai rodar (na barra de status, ex.: ▶ npm run dev), e o ▾ ao lado dele lista tudo o que dá para executar, deixa escolher e salvar no projeto ou usar um comando personalizado.",
