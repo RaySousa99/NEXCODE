@@ -1,5 +1,5 @@
 // NEXCODE — processo principal (Electron)
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, net } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, net, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -15,6 +15,7 @@ const textcodec = require('./textcodec');
 const report = require('./report');
 const recovery = require('./recovery');
 const sync = require('./sync');
+const db = require('./db');
 // erros guardados para o "Relatar problema" (o monitor não muda o comportamento normal do Electron)
 process.on('uncaughtExceptionMonitor', (err) => report.logError('principal', err));
 process.on('unhandledRejection', (err) => report.logError('principal (promessa)', err));
@@ -174,6 +175,7 @@ app.whenReady().then(() => {
   });
   ai.init(app.getPath('userData'));
   recovery.init(app.getPath('userData'));
+  db.init(app.getPath('userData'), safeStorage);
   exttools.init(app.getPath('userData'));
   pyintel.init(app.getPath('userData'), (st) => send('py:status', st));
   history.init(app.getPath('userData'));
@@ -909,6 +911,20 @@ ipcMain.handle('tests:run', async (_e, root, cmd) => {
   } finally { testsChild = null; fs.rmSync(dir, { recursive: true, force: true }); }
 });
 ipcMain.handle('tests:stop', () => { if (testsChild) { try { process.platform === 'win32' ? exec(`taskkill /pid ${testsChild.pid} /T /F`) : testsChild.kill('SIGTERM'); } catch {} } return true; });
+/* banco de dados (SQLite, MySQL, PostgreSQL) */
+const dbErr = (fn) => async (...args) => { try { return await fn(...args); } catch (err) { throw new Error(err?.code === 'ECONNREFUSED' ? 'NEX_DB_REFUSED' : err?.code === 'ENOTFOUND' ? 'NEX_DB_HOST' : err?.code === 'ER_ACCESS_DENIED_ERROR' || err?.code === '28P01' ? 'NEX_DB_AUTH' : err?.code === 'ETIMEDOUT' || /timeout expired/i.test(err?.message) ? 'NEX_DB_TIMEOUT' : String(err?.message || err)); } };
+ipcMain.handle('db:list', () => db.list());
+ipcMain.handle('db:save', (_e, c) => db.save(c || {}));
+ipcMain.handle('db:remove', (_e, id) => db.remove(String(id)));
+ipcMain.handle('db:connect', dbErr((_e, c) => { if (c?.kind === 'sqlite' && c.root && c.rel) c = { ...c, file: projectPath(c.root, c.rel) }; return db.connect(c || {}); }));
+ipcMain.handle('db:close', (_e, id) => db.close(+id));
+ipcMain.handle('db:tables', dbErr((_e, id) => db.tables(+id)));
+ipcMain.handle('db:rows', dbErr((_e, id, t, o) => db.rows(+id, t, o)));
+ipcMain.handle('db:query', dbErr((_e, id, sql) => db.query(+id, sql)));
+ipcMain.handle('db:update', dbErr((_e, id, t, key, changes) => db.update(+id, t, key, changes)));
+ipcMain.handle('db:insert', dbErr((_e, id, t, values) => db.insert(+id, t, values)));
+ipcMain.handle('db:delete', dbErr((_e, id, t, key) => db.del(+id, t, key)));
+app.on('before-quit', () => { db.closeAll().catch(() => {}); });
 ipcMain.handle('recovery:put', (_e, entry) => { try { return recovery.put(entry); } catch (err) { report.logError('cópia de segurança', err); return false; } });
 ipcMain.handle('recovery:drop', (_e, key) => recovery.drop(key));
 ipcMain.handle('recovery:pending', (_e, where) => {

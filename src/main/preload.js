@@ -110,6 +110,7 @@ contextBridge.exposeInMainWorld('nex', {
     onProgress: (fn) => ipcRenderer.on('git:progress', (_e, p) => fn(p))
   },
   sync: { enable: (content) => ipcRenderer.invoke('sync:enable', content), push: (id, content) => ipcRenderer.invoke('sync:push', id, content), pull: (id) => ipcRenderer.invoke('sync:pull', id) },
+  db: { list: () => ipcRenderer.invoke('db:list'), save: (c) => ipcRenderer.invoke('db:save', c), remove: (id) => ipcRenderer.invoke('db:remove', id), connect: (c) => ipcRenderer.invoke('db:connect', c), close: (id) => ipcRenderer.invoke('db:close', id), tables: (id) => ipcRenderer.invoke('db:tables', id), rows: (id, t, o) => ipcRenderer.invoke('db:rows', id, t, o), query: (id, sql) => ipcRenderer.invoke('db:query', id, sql), update: (id, t, k, c) => ipcRenderer.invoke('db:update', id, t, k, c), insert: (id, t, v) => ipcRenderer.invoke('db:insert', id, t, v), remove_row: (id, t, k) => ipcRenderer.invoke('db:delete', id, t, k) },
   tests: { run: (root, cmd) => ipcRenderer.invoke('tests:run', root, cmd), stop: () => ipcRenderer.invoke('tests:stop') },
   keys: { readVscode: () => ipcRenderer.invoke('keys:readVscode') },
   recovery: {

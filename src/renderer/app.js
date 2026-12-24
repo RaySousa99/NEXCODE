@@ -1237,6 +1237,8 @@ function renderGroup(group) {
     else if (tb.kind === 'pkgs') NexPkgs.render(group.view);
     else if (tb.kind === 'env') renderEnv(tb, group);
     else if (tb.kind === 'themeEdit') renderThemeEditor(tb, group);
+    else if (tb.kind === 'dbt') renderDbGrid(tb, group);
+    else if (tb.kind === 'dbq') renderDbQuery(tb, group);
     else if (tb.kind === 'aiProject') renderAiProject(tb, group);
     else if (tb.kind === 'preview') renderPreview(tb, group);
     else if (tb.kind === 'image') renderImage(tb.p, group);
@@ -1273,7 +1275,7 @@ function renderGroupTabs(group) {
   group.actions.querySelector('[data-group-action="closeGroup"]').hidden = groups.size < 2;
   group.actions.querySelector('[data-group-action="split"]').setAttribute('aria-pressed', String(groups.size > 1));
   group.tabsEl.innerHTML = group.tabs.map((tb) => {
-    const name = tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'vsx' ? (tb.title || tb.vsxId) : tb.kind === 'nexext' ? (tb.title || tb.view) : tb.kind === 'binary' ? baseName(tb.p) : tb.kind === 'pkgs' ? t('pk.title') : tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.kind === 'themeEdit' ? t('te.tab') : tb.kind === 'aiProject' ? t('aip.tab') : tb.kind === 'preview' ? `${baseName(tb.src)} · ${t(tb.mode === 'md' ? 'pv.tabMd' : 'pv.tabTable')}` : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? (tb.cmp ? `${baseName(tb.leftPath)} ↔ ${baseName(tb.rightPath)}` : `${baseName(tb.path)} (${tb.label})`) : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
+    const name = tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'vsx' ? (tb.title || tb.vsxId) : tb.kind === 'nexext' ? (tb.title || tb.view) : tb.kind === 'binary' ? baseName(tb.p) : tb.kind === 'pkgs' ? t('pk.title') : tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.kind === 'themeEdit' ? t('te.tab') : tb.kind === 'dbt' ? tb.t.name : tb.kind === 'dbq' ? `SQL · ${tb.label}` : tb.kind === 'aiProject' ? t('aip.tab') : tb.kind === 'preview' ? `${baseName(tb.src)} · ${t(tb.mode === 'md' ? 'pv.tabMd' : 'pv.tabTable')}` : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? (tb.cmp ? `${baseName(tb.leftPath)} ↔ ${baseName(tb.rightPath)}` : `${baseName(tb.path)} (${tb.label})`) : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
     const dirty = tb.kind === 'file' && docs.get(tb.p)?.dirty;
     const ic = tb.p ? fileIcon(tb.p) : SPECIAL_ICON[tb.kind] || '';
     const title = tb.p ? tb.p + (tb.id === group.previewId ? ` (${t('tab.preview')})` : '') : name;
@@ -1297,6 +1299,7 @@ async function closeTab(id, noSave = false, groupId = focusedGroupId) {
   if (tb.kind === 'image') { tb.ieInst?.destroy(); tb.ieInst = null; tb.ieEl = null; }
   if (tb.kind === 'themeEdit' && !tb.saved && tb.prevTheme) applyTheme(tb.prevTheme);
   if (tb.kind === 'preview') tb.scrollSub?.dispose();
+  if (tb.kind === 'dbq') { tb.editor?.dispose(); tb.model?.dispose(); }
   if (tb.kind === 'file') {
     const doc = docs.get(tb.p);
     if (doc?.dirty && !noSave && !(await save(tb.p))) return;
@@ -2547,12 +2550,13 @@ let searchScope = '';
 function showSide(v) {
   sideView = v; document.body.classList.remove('noside');
   $$('.act [data-v]').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-  $('#vFiles').hidden = v !== 'files'; $('#vSearch').hidden = v !== 'search'; $('#vExt').hidden = v !== 'ext'; $('#vScm').hidden = v !== 'scm'; $('#vDjango').hidden = v !== 'django'; $('#vAi').hidden = v !== 'ai'; $('#vDebug').hidden = v !== 'debug'; $('#vTests').hidden = v !== 'tests';
+  $('#vFiles').hidden = v !== 'files'; $('#vSearch').hidden = v !== 'search'; $('#vExt').hidden = v !== 'ext'; $('#vScm').hidden = v !== 'scm'; $('#vDjango').hidden = v !== 'django'; $('#vAi').hidden = v !== 'ai'; $('#vDebug').hidden = v !== 'debug'; $('#vTests').hidden = v !== 'tests'; $('#vDbs').hidden = v !== 'dbs';
   requestAnimationFrame(() => { layoutEditors(); fitTerm(); });
   if (v === 'search') setTimeout(() => $('#sIn').focus(), 20);
   if (v === 'scm') refreshScm();
   if (v === 'django') refreshDjango();
   if (v === 'debug') renderDebugView();
+  if (v === 'dbs') refreshDbs();
   if (v === 'tests') { if (!tst.loaded || tst.root !== P?.root) discoverTests(); else renderTests(); }
   if (v === 'ai') { NexAI.render(); setTimeout(() => $('#aiInput')?.focus(), 30); }
   saveProjectState();
@@ -3376,6 +3380,8 @@ const CMDS = [
   { id: 'ai.newProject', t: 'aip.cmd', run: () => openAiProject() },
   { id: 'ai.readme', t: 'doc.readmeCmd', run: () => aiReadme() },
   { id: 'ai.docFile', t: 'doc.fileCmd', run: () => aiDocFile() },
+  { id: 'view.dbs', t: 'dbx.title', run: () => showSide('dbs') },
+  { id: 'db.new', t: 'dbx.newCmd', run: () => openDbDialog() },
   { id: 'file.closeFolder', t: 'cmd.closeFolder', run: () => closeFolder() },
   { id: 'app.quit', t: 'cmd.quit', run: () => nex.win.quit() },
   { id: 'edit.undo', t: 'cmd.undo', nk: 'Ctrl+Z', run: role('undo', 'undo') },
@@ -3889,6 +3895,226 @@ function renderAiProject(tb, group) {
   };
   view.onkeydown = (e) => { if (e.target.id === 'aipDesc' && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); generateAiProject(tb, group); } };
 }
+/* ---------- banco de dados: SQLite, MySQL e PostgreSQL ---------- */
+const dbs = { conns: new Map(), saved: [], root: null };
+const DB_FILE = /\.(sqlite3?|db|db3)$/i;
+const DB_KIND = { sqlite: 'SQLite', mysql: 'MySQL', postgres: 'PostgreSQL' };
+function dbErrText(err) {
+  const m = errMsg(err);
+  const map = { NEX_DB_REFUSED: 'dbx.e.refused', NEX_DB_HOST: 'dbx.e.host', NEX_DB_AUTH: 'dbx.e.auth', NEX_DB_TIMEOUT: 'dbx.e.timeout', NEX_DB_NOFILE: 'dbx.e.nofile', NEX_DB_URL: 'dbx.e.url', NEX_DB_NOPK: 'dbx.e.nopk', NEX_DB_WHERE: 'dbx.e.where', NEX_DB_CLOSED: 'dbx.e.closed', NEX_DB_EMPTY: 'dbx.e.empty' };
+  const k = Object.keys(map).find((x) => m.includes(x));
+  return k ? t(map[k]) : m;
+}
+async function refreshDbs() {
+  if (P?.root !== dbs.root) { for (const c of dbs.conns.values()) if (c.id) nex.db.close(c.id); dbs.conns.clear(); dbs.root = P?.root || null; }
+  dbs.saved = await nex.db.list().catch(() => []);
+  const want = new Map();
+  if (P) {
+    for (const f of P.files.filter((x) => !x.dir && DB_FILE.test(x.p)).slice(0, 20)) want.set('f:' + f.p, { key: 'f:' + f.p, label: f.p, kind: 'sqlite', cfg: { kind: 'sqlite', root: P.root, rel: f.p }, from: 'project' });
+    for (const ef of P.files.filter((x) => !x.dir && /(^|\/)\.env(\.[\w.-]+)?$/.test(x.p) && !/example|sample/i.test(x.p)).slice(0, 4)) {
+      const text = docs.get(ef.p)?.model.getValue() ?? await nex.read(P.root, ef.p).catch(() => '');
+      for (const e of NexEnv.parse(text)) if (e.kind === 'var' && /^(postgres(ql)?|mysql2?):\/\//i.test(e.value)) want.set('e:' + ef.p + ':' + e.key, { key: 'e:' + ef.p + ':' + e.key, label: `${e.key} (${ef.p})`, kind: /^mysql/i.test(e.value) ? 'mysql' : 'postgres', cfg: { url: e.value }, from: 'env' });
+    }
+  }
+  for (const c of dbs.saved) want.set('s:' + c.id, { key: 's:' + c.id, label: c.name || c.database || c.host || c.file, kind: c.kind, cfg: { savedId: c.id }, from: 'saved', saved: c });
+  for (const [k, c] of want) if (!dbs.conns.has(k)) dbs.conns.set(k, { ...c, id: null, tables: null, open: false, err: '', busy: false }); else Object.assign(dbs.conns.get(k), { label: c.label, saved: c.saved });
+  for (const k of [...dbs.conns.keys()]) if (!want.has(k)) { const c = dbs.conns.get(k); if (c.id) nex.db.close(c.id); dbs.conns.delete(k); }
+  renderDbs();
+}
+async function dbEnsure(c) {
+  if (c.id) return c.id;
+  c.busy = true; c.err = ''; renderDbs();
+  try { const r = await nex.db.connect(c.cfg); c.id = r.id; c.tables = await nex.db.tables(c.id); c.open = true; }
+  catch (err) { c.err = dbErrText(err); c.id = null; }
+  c.busy = false; renderDbs();
+  return c.id;
+}
+function renderDbs() {
+  const box = $('#dbsView'); if (!box || $('#vDbs').hidden) return;
+  const groups3 = [['project', t('dbx.fromProject')], ['env', t('dbx.fromEnv')], ['saved', t('dbx.saved')]];
+  const item = (c) => `<div class="dbc"><div class="dbc-h" data-dbc="${esc(c.key)}">${CHEV_OF(c.open)}<span class="dbk ${c.kind}">${esc(DB_KIND[c.kind] || c.kind)}</span><span class="dbc-n" title="${esc(c.label)}">${esc(c.label)}</span>${c.busy ? '<span class="ts run"></span>' : ''}<button class="ib" data-dbsql="${esc(c.key)}" title="${esc(t('dbx.sql'))}" aria-label="${esc(t('dbx.sql'))}">SQL</button>${c.from === 'saved' ? `<button class="ib" data-dbedit="${esc(c.key)}" title="${esc(t('dbx.edit'))}" aria-label="${esc(t('dbx.edit'))}">✎</button>` : ''}</div>
+    ${c.err ? `<div class="dbc-err">${esc(c.err)}</div>` : ''}${c.open && c.tables ? (c.tables.length ? c.tables.map((tt, i) => `<div class="dbt-row" data-dbxt="${esc(c.key)}" data-i="${i}" title="${esc((tt.schema ? tt.schema + '.' : '') + tt.name)}">${tt.view ? '◇' : '▦'} <span>${esc(tt.schema && tt.schema !== 'public' ? tt.schema + '.' + tt.name : tt.name)}</span></div>`).join('') : `<div class="dbc-err mute">${esc(t('dbx.noTables'))}</div>`) : ''}</div>`;
+  const list = [...dbs.conns.values()];
+  box.innerHTML = `<header class="tst-head"><h2>${esc(t('dbx.title'))}</h2><button class="ib" data-dbs="refresh" title="${esc(t('tst.refresh'))}" aria-label="${esc(t('tst.refresh'))}">↻</button><button class="btn sm" data-dbs="new">+ ${esc(t('dbx.new'))}</button></header>`
+    + (list.length ? groups3.map(([from, title]) => { const xs = list.filter((c) => c.from === from); return xs.length ? `<div class="dbs-g">${esc(title)}</div>` + xs.map(item).join('') : ''; }).join('') : `<div class="tst-empty">${esc(t('dbx.empty'))}</div>`);
+}
+$('#dbsView')?.addEventListener('click', async (e) => {
+  const a = e.target.closest('[data-dbs]')?.dataset.dbs;
+  if (a === 'refresh') { refreshDbs(); return; }
+  if (a === 'new') { openDbDialog(); return; }
+  const ed = e.target.closest('[data-dbedit]'); if (ed) { openDbDialog(dbs.conns.get(ed.dataset.dbedit)?.saved); return; }
+  const sq = e.target.closest('[data-dbsql]'); if (sq) { const c = dbs.conns.get(sq.dataset.dbsql); if (c && await dbEnsure(c)) openDbQuery(c); return; }
+  const h = e.target.closest('[data-dbc]');
+  if (h) { const c = dbs.conns.get(h.dataset.dbc); if (!c) return; if (!c.id) await dbEnsure(c); else { c.open = !c.open; renderDbs(); } return; }
+  const tr = e.target.closest('[data-dbxt]');
+  if (tr) { const c = dbs.conns.get(tr.dataset.dbxt); const tt = c?.tables?.[+tr.dataset.i]; if (tt) openDbxTable(c, tt); }
+});
+function openDbxTable(c, tt) {
+  const id = 'dbt:' + c.key + ':' + (tt.schema || '') + '.' + tt.name, group = activeGroup();
+  const ex = [...groups.values()].find((g) => g.tabs.some((x) => x.id === id));
+  if (ex) { activate(id, true, ex.id); return; }
+  group.tabs.push({ id, kind: 'dbt', conn: c.key, t: tt, offset: 0, limit: 100, order: '', dir: 'asc', where: '' });
+  activate(id, true, group.id);
+}
+function openDbQuery(c) {
+  const group = activeGroup(), id = 'dbq:' + c.key + ':' + Date.now();
+  group.tabs.push({ id, kind: 'dbq', conn: c.key, label: c.label.split(' (')[0], sql: c.kind === 'sqlite' ? 'select name from sqlite_master where type = \'table\';' : c.kind === 'mysql' ? 'show tables;' : 'select table_name from information_schema.tables where table_schema = \'public\';' });
+  activate(id, true, group.id);
+}
+const dbCell = (v) => (v === null ? '<i class="dbnull">NULL</i>' : typeof v === 'object' && v?.bin != null ? `<i class="dbnull">${esc(t('dbx.binary', { n: v.bin }))}</i>` : esc(String(v).length > 300 ? String(v).slice(0, 300) + '…' : String(v)));
+function dbResultTable(r, { editable = false, pkIdx = [] } = {}) {
+  const head = r.columns.map((c, i) => `<th data-col="${i}">${esc(c === '__rowid' ? 'rowid' : c)}${r.sortCol === i ? `<span class="tv-arrow">${r.sortDir === 'desc' ? '▼' : '▲'}</span>` : ''}</th>`).join('');
+  const body = r.rows.map((row, k) => `<tr data-row="${k}">${editable ? `<td class="tv-n"><button class="ib dbdel" data-dbdel="${k}" title="${esc(t('dbx.delRow'))}" aria-label="${esc(t('dbx.delRow'))}">×</button></td>` : `<td class="tv-n">${k + 1}</td>`}${row.map((v, i) => `<td data-ci="${i}" class="${typeof v === 'number' ? 'num' : ''}${pkIdx.includes(i) ? ' pk' : ''}"${editable && !pkIdx.includes(i) ? ' data-edit="1"' : ''}>${dbCell(v)}</td>`).join('')}</tr>`).join('');
+  return `<table class="tv-t db-t"><thead><tr><th class="tv-n">${editable ? '' : '#'}</th>${head}</tr></thead><tbody>${body}</tbody></table>`;
+}
+async function renderDbGrid(tb, group) {
+  const view = group.view, c = dbs.conns.get(tb.conn);
+  if (!c) { view.innerHTML = `<div class="pv-err">${esc(t('dbx.e.closed'))}</div>`; return; }
+  if (!c.id && !(await dbEnsure(c))) { view.innerHTML = `<div class="pv-err">${esc(c.err)}</div>`; return; }
+  let r;
+  try { r = await nex.db.rows(c.id, tb.t, { offset: tb.offset, limit: tb.limit, order: tb.order, dir: tb.dir, where: tb.where }); tb.err = ''; }
+  catch (err) { tb.err = dbErrText(err); r = null; }
+  if (activeTab(group) !== tb) return;
+  tb.data = r;
+  const pk = r ? r.cols.filter((x) => x.pk).map((x) => x.name) : [];
+  const keyCols = r?.rowid ? ['__rowid'] : pk;
+  const editable = !!r && !tb.t.view && keyCols.length > 0;
+  const pkIdx = r ? keyCols.map((k) => r.columns.indexOf(k)) : [];
+  if (r) { r.sortCol = r.columns.indexOf(tb.order); r.sortDir = tb.dir; }
+  const from = r ? Math.min(r.total, r.offset + 1) : 0, to = r ? Math.min(r.total, r.offset + r.rows.length) : 0;
+  view.innerHTML = `<div class="tv"><div class="tv-bar db-bar"><b>${esc(tb.t.name)}</b><span class="dbk ${c.kind}">${esc(DB_KIND[c.kind])}</span><input class="t" id="dbWhere" placeholder="${esc(t('dbx.where'))}" value="${esc(tb.where)}" spellcheck="false"><span class="tv-info">${r ? esc(t('dbx.range', { a: from.toLocaleString(), b: to.toLocaleString(), n: r.total.toLocaleString() })) : ''}</span>
+    <button class="ib" data-dbg="prev" aria-label="${esc(t('dbx.prev'))}"${!r || tb.offset === 0 ? ' disabled' : ''}>‹</button><button class="ib" data-dbg="next" aria-label="${esc(t('dbx.next'))}"${!r || to >= r.total ? ' disabled' : ''}>›</button>
+    ${editable ? `<button class="btn sm" data-dbg="add">+ ${esc(t('dbx.addRow'))}</button>` : ''}<button class="ib" data-dbg="reload" title="${esc(t('tst.refresh'))}" aria-label="${esc(t('tst.refresh'))}">↻</button></div>
+    ${tb.err ? `<div class="dbc-err">${esc(tb.err)}</div>` : ''}${r && !editable && !tb.t.view ? `<div class="db-ro">${esc(t('dbx.readonly'))}</div>` : ''}
+    ${tb.adding && r ? `<div class="db-add"><b>${esc(t('dbx.newRow'))}</b>${r.cols.map((col) => `<label>${esc(col.name)}${col.pk ? ' 🔑' : ''}<input class="t" data-addcol="${esc(col.name)}" placeholder="${esc(col.type)}${col.pk ? ' · ' + esc(t('dbx.auto')) : ''}"></label>`).join('')}<div class="db-add-acts"><button class="btn sm" data-dbg="addCancel">${esc(t('cancel'))}</button><button class="btn pri sm" data-dbg="addSave">${esc(t('dbx.save'))}</button></div></div>` : ''}
+    <div class="tv-scroll">${r ? dbResultTable(r, { editable, pkIdx }) : ''}</div></div>`;
+  const keyOf = (row) => Object.fromEntries(keyCols.map((k) => [k, row[r.columns.indexOf(k)]]));
+  view.onclick = async (e) => {
+    const th = e.target.closest('th[data-col]');
+    if (th && r) { const col = r.columns[+th.dataset.col]; if (col === '__rowid') return; if (tb.order !== col) { tb.order = col; tb.dir = 'asc'; } else if (tb.dir === 'asc') tb.dir = 'desc'; else tb.order = ''; tb.offset = 0; renderDbGrid(tb, group); return; }
+    const del = e.target.closest('[data-dbdel]');
+    if (del && r) { const row = r.rows[+del.dataset.dbdel]; if (!(await ask(t('dbx.delQ'), Object.entries(keyOf(row)).map(([k, v]) => `${k === '__rowid' ? 'rowid' : k} = ${v}`).join(', '), t('dbx.delRow')))) return; try { await nex.db.remove_row(c.id, tb.t, keyOf(row)); toast(t('dbx.deleted'), 'ok'); } catch (err) { toast(dbErrText(err), 'err', 7000); } renderDbGrid(tb, group); return; }
+    const b = e.target.closest('[data-dbg]')?.dataset.dbg; if (!b) return;
+    if (b === 'prev') { tb.offset = Math.max(0, tb.offset - tb.limit); renderDbGrid(tb, group); }
+    else if (b === 'next') { tb.offset += tb.limit; renderDbGrid(tb, group); }
+    else if (b === 'reload') renderDbGrid(tb, group);
+    else if (b === 'add') { tb.adding = true; renderDbGrid(tb, group); }
+    else if (b === 'addCancel') { tb.adding = false; renderDbGrid(tb, group); }
+    else if (b === 'addSave') {
+      const values = Object.fromEntries([...view.querySelectorAll('[data-addcol]')].map((i) => [i.dataset.addcol, i.value]).filter(([, v]) => v !== ''));
+      try { await nex.db.insert(c.id, tb.t, values); tb.adding = false; toast(t('dbx.inserted'), 'ok'); } catch (err) { toast(dbErrText(err), 'err', 8000); return; }
+      renderDbGrid(tb, group);
+    }
+  };
+  view.ondblclick = (e) => {
+    const td = e.target.closest('td[data-edit]'); if (!td || !r) return;
+    const row = r.rows[+td.closest('tr').dataset.row], ci = +td.dataset.ci, col = r.columns[ci], old = row[ci];
+    if (old && typeof old === 'object') return;
+    const inp = document.createElement('input'); inp.className = 't db-edit'; inp.value = old === null ? '' : String(old); inp.placeholder = 'NULL';
+    td.textContent = ''; td.appendChild(inp); inp.focus(); inp.select();
+    let done = false;
+    const finish = async (ok) => {
+      if (done) return; done = true;
+      const v = inp.value;
+      if (!ok || v === (old === null ? '' : String(old))) { renderDbGrid(tb, group); return; }
+      try { await nex.db.update(c.id, tb.t, keyOf(row), { [col]: v === '' && old === null ? null : v }); toast(t('dbx.saved'), 'ok'); } catch (err) { toast(dbErrText(err), 'err', 8000); }
+      renderDbGrid(tb, group);
+    };
+    inp.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); finish(true); } else if (ev.key === 'Escape') { ev.preventDefault(); finish(false); } };
+    inp.onblur = () => finish(true);
+  };
+  view.onkeydown = (e) => { if (e.target.id === 'dbWhere' && e.key === 'Enter') { tb.where = e.target.value.trim(); tb.offset = 0; renderDbGrid(tb, group); } };
+}
+/* aba SQL: editor com autocompletar das tabelas, Ctrl+Enter roda */
+const DANGER_SQL = /^\s*(drop|truncate|alter)\b|^\s*(delete|update)\b(?![\s\S]*\bwhere\b)/im;
+let dbSqlCompletion = null;
+function ensureDbCompletion() {
+  if (dbSqlCompletion) return;
+  dbSqlCompletion = monaco.languages.registerCompletionItemProvider('sql', {
+    provideCompletionItems(model, pos) {
+      const tb = allTabs().find((x) => x.kind === 'dbq' && x.model === model); const c = tb && dbs.conns.get(tb.conn);
+      const w = model.getWordUntilPosition(pos), range = new monaco.Range(pos.lineNumber, w.startColumn, pos.lineNumber, w.endColumn);
+      const kws = ['select', 'from', 'where', 'order by', 'group by', 'limit', 'insert into', 'values', 'update', 'set', 'delete from', 'join', 'left join', 'on', 'and', 'or', 'count(*)', 'distinct', 'create table', 'alter table'];
+      return { suggestions: [...(c?.tables || []).map((x) => ({ label: x.name, kind: monaco.languages.CompletionItemKind.Struct, insertText: x.name, detail: x.view ? 'view' : t('dbx.table'), range })), ...kws.map((k) => ({ label: k, kind: monaco.languages.CompletionItemKind.Keyword, insertText: k, range }))] };
+    }
+  });
+}
+function renderDbQuery(tb, group) {
+  const view = group.view, c = dbs.conns.get(tb.conn);
+  ensureDbCompletion();
+  tb.editor?.dispose();
+  view.innerHTML = `<div class="dbq"><div class="tv-bar db-bar"><b>SQL</b><span class="dbk ${c?.kind || ''}">${esc(DB_KIND[c?.kind] || '')}</span><span class="tv-info">${esc(c?.label || '')}</span><button class="btn pri sm" data-dbq="run">▶ ${esc(t('dbx.run'))}</button></div><div class="dbq-ed"></div><div class="dbq-res" id="dbqRes">${tb.result || `<p class="tst-empty">${esc(t('dbx.queryHint'))}</p>`}</div></div>`;
+  if (!tb.model || tb.model.isDisposed()) tb.model = monaco.editor.createModel(tb.sql, 'sql');
+  tb.editor = monaco.editor.create(view.querySelector('.dbq-ed'), { model: tb.model, automaticLayout: true, minimap: { enabled: false }, fontFamily: FONTS[SET.fontFamily], fontSize: SET.fontSize, lineNumbers: 'on', scrollBeyondLastLine: false, wordWrap: 'on' });
+  tb.editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => runDbQuery(tb, group));
+  setTimeout(() => tb.editor?.focus(), 30);
+  view.onclick = (e) => { if (e.target.closest('[data-dbq="run"]')) runDbQuery(tb, group); };
+}
+async function runDbQuery(tb, group) {
+  const c = dbs.conns.get(tb.conn); if (!c) return;
+  const sel = tb.editor.getSelection(), sql = (sel && !sel.isEmpty() ? tb.model.getValueInRange(sel) : tb.model.getValue()).trim();
+  tb.sql = tb.model.getValue();
+  if (!sql) return;
+  if (DANGER_SQL.test(sql) && !(await ask(t('dbx.dangerT'), sql.slice(0, 300), t('dbx.run')))) return;
+  if (!c.id && !(await dbEnsure(c))) return;
+  const box = group.view.querySelector('#dbqRes'); if (box) box.innerHTML = `<p class="tst-empty">${esc(t('dbx.running'))}</p>`;
+  try {
+    const r = await nex.db.query(c.id, sql);
+    tb.result = r.columns.length ? `<div class="dbq-info">${esc(t('dbx.rowsMs', { n: r.rows.length.toLocaleString(), ms: r.ms }))}${r.truncated ? ' · ' + esc(t('dbx.truncated')) : ''}</div>${dbResultTable(r)}` : `<div class="dbq-info ok">${esc(t('dbx.affected', { n: r.rowCount ?? 0, ms: r.ms }))}</div>`;
+    if (!r.columns.length) { c.tables = await nex.db.tables(c.id).catch(() => c.tables); renderDbs(); }
+  } catch (err) { tb.result = `<div class="dbc-err">${esc(dbErrText(err))}</div>`; }
+  if (activeTab(group) === tb) { const b2 = group.view.querySelector('#dbqRes'); if (b2) b2.innerHTML = tb.result; }
+}
+/* nova conexão / editar conexão salva */
+const dbDlg = { editing: null, kind: 'postgres' };
+function openDbDialog(saved = null) {
+  dbDlg.editing = saved; dbDlg.kind = saved?.kind || 'postgres';
+  $('#dbDlgT').textContent = t(saved ? 'dbx.editT' : 'dbx.newT');
+  $('#dbDlgTest').textContent = t('dbx.test'); $('#dbDlgNo').textContent = saved ? t('dbx.remove') : t('cancel'); $('#dbDlgGo').textContent = t('dbx.save');
+  drawDbDialog(); $('#dbDlg').hidden = false;
+  setTimeout(() => $('#dbDlgB input')?.focus(), 30);
+}
+function drawDbDialog() {
+  const s = dbDlg.editing || {}, k = dbDlg.kind;
+  $('#dbDlgB').innerHTML = `<div class="gd-f">${esc(t('dbx.kind'))}<div class="seg" id="dbKind">${['postgres', 'mysql', 'sqlite'].map((x) => `<button type="button" data-v="${x}" aria-pressed="${k === x}">${DB_KIND[x]}</button>`).join('')}</div></div>
+    ${k === 'sqlite' ? `<div class="gd-f">${esc(t('dbx.file'))}<div class="gd-row"><code id="dbFile">${esc(s.file || t('dbx.noFile'))}</code><button class="btn sm" id="dbPick">${esc(t('gd.change'))}</button></div></div>`
+    : `<label class="gd-f">${esc(t('dbx.url'))}<input class="t" id="dbUrl" placeholder="${k === 'mysql' ? 'mysql://usuario:senha@localhost:3306/banco' : 'postgres://usuario:senha@localhost:5432/banco'}" spellcheck="false"></label>
+    <div class="db-grid2"><label class="gd-f">${esc(t('dbx.host'))}<input class="t" id="dbHost" value="${esc(s.host || 'localhost')}" spellcheck="false"></label><label class="gd-f">${esc(t('dbx.port'))}<input class="t" id="dbPort" value="${esc(s.port || (k === 'mysql' ? 3306 : 5432))}"></label>
+    <label class="gd-f">${esc(t('dbx.user'))}<input class="t" id="dbUser" value="${esc(s.user || '')}" spellcheck="false"></label><label class="gd-f">${esc(t('dbx.password'))}<input class="t" id="dbPass" type="password" placeholder="${s.hasPassword ? esc(t('dbx.keepPass')) : ''}"></label>
+    <label class="gd-f">${esc(t('dbx.database'))}<input class="t" id="dbName" value="${esc(s.database || '')}" spellcheck="false"></label><label class="gd-chk" style="align-self:end"><input type="checkbox" id="dbSsl"${s.ssl ? ' checked' : ''}> SSL</label></div>`}
+    <label class="gd-f">${esc(t('dbx.label'))}<input class="t" id="dbLabel" value="${esc(s.name || '')}" placeholder="${esc(t('dbx.labelPh'))}"></label>
+    <p class="mute gd-hint">${esc(t('dbx.passHint'))}</p><div class="dj-error" id="dbDlgErr" hidden></div>`;
+}
+function dbDlgValues() {
+  const v = (id) => $('#' + id)?.value.trim() ?? '';
+  if (dbDlg.kind === 'sqlite') return { kind: 'sqlite', file: dbDlg.file || dbDlg.editing?.file || '', name: v('dbLabel') || (dbDlg.file || '').split(/[\\/]/).pop() };
+  const url = v('dbUrl');
+  if (url) { const m = /^(\w+):\/\/(?:([^:@/]*)(?::([^@/]*))?@)?([^:/?]+)(?::(\d+))?\/?([^?]*)/.exec(url); if (m) return { kind: /mysql/i.test(m[1]) ? 'mysql' : 'postgres', host: m[4], port: m[5] ? +m[5] : undefined, user: decodeURIComponent(m[2] || ''), password: decodeURIComponent(m[3] || ''), database: m[6], ssl: /ssl/.test(url), name: v('dbLabel') || m[6] || m[4] }; }
+  const pass = $('#dbPass').value;
+  return { kind: dbDlg.kind, host: v('dbHost'), port: +v('dbPort') || undefined, user: v('dbUser'), ...(pass || !dbDlg.editing ? { password: pass } : {}), database: v('dbName'), ssl: $('#dbSsl').checked, name: v('dbLabel') || v('dbName') || v('dbHost') };
+}
+const dbDlgErr = (m) => { const e = $('#dbDlgErr'); e.hidden = !m; e.textContent = m || ''; };
+$('#dbDlgB').addEventListener('click', async (e) => {
+  const k = e.target.closest('#dbKind [data-v]'); if (k) { dbDlg.kind = k.dataset.v; drawDbDialog(); return; }
+  if (e.target.closest('#dbPick')) { const f = await nex.pickFile?.({ title: 'SQLite', filters: [{ name: 'SQLite', extensions: ['db', 'sqlite', 'sqlite3', 'db3'] }] }).catch(() => null) ?? await nex.loose.pick().then((x) => (Array.isArray(x) ? x[0] : x)).catch(() => null); if (f) { dbDlg.file = f; $('#dbFile').textContent = f; } }
+});
+$('#dbDlgTest').addEventListener('click', async () => {
+  dbDlgErr(''); const c = dbDlgValues(); if (dbDlg.editing && c.password === undefined) c.savedId = dbDlg.editing.id;
+  $('#dbDlgTest').disabled = true;
+  try { const r = await nex.db.connect(c); const tbs = await nex.db.tables(r.id); await nex.db.close(r.id); toast(t('dbx.testOk', { n: tbs.length }), 'ok'); } catch (err) { dbDlgErr(dbErrText(err)); }
+  $('#dbDlgTest').disabled = false;
+});
+$('#dbDlgGo').addEventListener('click', async () => {
+  const c = dbDlgValues(); if (dbDlg.editing) c.id = dbDlg.editing.id;
+  if (c.kind === 'sqlite' && !c.file) { dbDlgErr(t('dbx.e.nofile')); return; }
+  await nex.db.save(c); $('#dbDlg').hidden = true; toast(t('dbx.savedConn'), 'ok'); showSide('dbs'); refreshDbs();
+});
+$('#dbDlgNo').addEventListener('click', async () => {
+  if (dbDlg.editing && await ask(t('dbx.removeQ', { n: dbDlg.editing.name || '' }), '', t('dbx.remove'))) { const key = 's:' + dbDlg.editing.id; const c = dbs.conns.get(key); if (c?.id) nex.db.close(c.id); dbs.conns.delete(key); await nex.db.remove(dbDlg.editing.id); refreshDbs(); }
+  $('#dbDlg').hidden = true;
+});
+$('#dbDlgX').addEventListener('click', () => { $('#dbDlg').hidden = true; });
+$('#dbDlg').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#dbDlg').hidden = true; });
 /* ---------- painel de testes ---------- */
 const tst = { root: null, loaded: false, busy: false, fws: [], files: {}, results: new Map(), out: '', last: null, open: new Set(), err: '' };
 const testFwOf = (rel) => tst.fws.find((fw) => NexTests.testFiles(fw, [{ p: rel }]).length);

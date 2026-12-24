@@ -1342,3 +1342,37 @@ body.zen #work{grid-column:1/-1}
 .aip-files li small{color:var(--mute);font-size:11px}
 .aip-files svg,.aip-files img{width:15px;height:15px;flex:none}
 .aip-code{margin:0;padding:12px 16px;overflow:auto;font:12.5px/1.55 var(--code);white-space:pre;background:var(--edbg,var(--bg))}
+/* banco de dados */
+.dbs-g{margin:10px 12px 2px;color:var(--mute);font-size:11px;font-weight:600}
+.dbc-h{display:flex;align-items:center;gap:6px;height:26px;padding:0 6px 0 8px;cursor:pointer;font-size:12.5px}
+.dbc-h:hover{background:var(--p2)}
+.dbc-h .chev{color:var(--mute);flex:none;transition:transform .12s}.dbc-h .chev.open{transform:rotate(90deg)}
+.dbc-n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dbc-h .ib{opacity:0;width:auto;min-width:22px;height:20px;padding:0 4px;font:600 10px var(--ui)}
+.dbc-h:hover .ib,.dbc-h .ib:focus-visible{opacity:1}
+.dbk{flex:none;font:600 9.5px var(--ui);padding:1px 5px;border-radius:4px;background:var(--p3);color:var(--ink)}
+.dbk.postgres{background:#336791;color:#fff}.dbk.mysql{background:#00758f;color:#fff}.dbk.sqlite{background:#0f80cc;color:#fff}
+.dbc-err{margin:2px 12px 6px 30px;font-size:12px;color:#f0883e;line-height:1.45}.dbc-err.mute{color:var(--mute)}
+.dbt-row{display:flex;gap:6px;align-items:center;height:22px;padding:0 8px 0 32px;font-size:12.5px;cursor:pointer;color:var(--mute)}
+.dbt-row span{color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dbt-row:hover{background:var(--p2)}
+.db-bar #dbWhere{flex:1 1 260px;min-width:140px;height:28px;font:12px var(--code)}
+.db-bar .tv-info{flex:0 1 auto}
+.db-ro{padding:6px 14px;font-size:12px;color:var(--mute);border-bottom:1px solid var(--ln)}
+.db-add{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end;padding:10px 14px;border-bottom:1px solid var(--ln);background:var(--p1)}
+.db-add>b{flex-basis:100%;font-size:12.5px}
+.db-add label{display:flex;flex-direction:column;gap:3px;font-size:11.5px;color:var(--mute)}
+.db-add input{width:160px;height:26px}
+.db-add-acts{display:flex;gap:6px;margin-left:auto}
+.db-t td{cursor:default}.db-t td[data-edit]{cursor:text}
+.db-t td.pk{color:var(--acc2)}
+.dbnull{color:var(--mute);font-style:italic;font-size:11px}
+.db-edit{width:100%;min-width:120px;height:24px;font:12.5px var(--ui)}
+.dbdel{opacity:0;width:20px;height:20px;color:#f85149}
+.db-t tr:hover .dbdel,.dbdel:focus-visible{opacity:1}
+.dbq{display:grid;grid-template-rows:auto minmax(120px,38%) minmax(0,1fr);height:100%}
+.dbq-ed{border-bottom:1px solid var(--ln);min-height:0}
+.dbq-res{overflow:auto;min-height:0}
+.dbq-info{padding:7px 14px;font-size:12px;color:var(--mute);border-bottom:1px solid var(--ln)}.dbq-info.ok{color:#3fb950}
+.db-grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.db-t .tv-n{width:34px;min-width:34px}

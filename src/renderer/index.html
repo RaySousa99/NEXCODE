@@ -32,6 +32,7 @@
     <button data-v="scm" data-i18n-title="scm.title"><svg width="21" height="21" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="6" cy="4" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="16" cy="6" r="2"/><path d="M6 6v10M8 16c5 0 8-3 8-8"/></svg></button>
     <button data-v="debug" data-i18n-title="dbg.title"><svg width="21" height="21" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M4 3.5v10l7.5-5z"/><path d="M14.5 12.5c0-1.4 1.1-2.5 2.5-2.5s2.5 1.1 2.5 2.5v3.5c0 1.4-1.1 2.5-2.5 2.5s-2.5-1.1-2.5-2.5z"/><path d="M17 10V8.5M13 14h1.5M19.5 14H21M13.3 17.5l1.4-.6M19.3 16.9l1.4.6"/></svg></button>
     <button data-v="tests" data-i18n-title="tst.title"><svg width="21" height="21" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M8.5 3.5h5M9.5 3.5v5.2L4.6 16.4A1.5 1.5 0 0 0 5.9 18.5h10.2a1.5 1.5 0 0 0 1.3-2.1L12.5 8.7V3.5"/><path d="M7 13.5h8"/></svg></button>
+    <button data-v="dbs" data-i18n-title="dbx.title"><svg width="21" height="21" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5"><ellipse cx="11" cy="5.5" rx="6.5" ry="2.5"/><path d="M4.5 5.5v11c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5v-11M4.5 11c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5"/></svg></button>
     <button data-v="ai" data-i18n-title="ai.title"><svg width="21" height="21" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M11 2.5l1.9 5.1 5.1 1.9-5.1 1.9L11 16.5l-1.9-5.1L4 9.5l5.1-1.9z"/><path d="M17.5 14.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg></button>
     <button data-v="django" data-i18n-title="dj.title" hidden><svg width="21" height="21" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 3v13.5c-1.2.4-2.2.5-3 .5-2.4 0-3.5-1.4-3.5-3.6C2.5 11 4.2 9.6 6.6 9.6c.8 0 1.6.1 2.4.4"/><path d="M14 3h3M15.5 7.5v7c0 3-1.2 4.5-4 5.5"/></svg></button>
     <button data-v="ext" data-i18n-title="cmd.extensions"><svg width="21" height="21" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="12" width="7" height="7" rx="1.5"/><rect x="12" y="12" width="7" height="7" rx="1.5"/><rect x="12.5" y="2.5" width="7" height="7" rx="1.5" transform="rotate(15 16 6)"/></svg></button>
@@ -83,6 +84,7 @@
       <div class="sbody" id="sRes"></div>
     </section>
     <section id="vExt" class="sview" hidden><div class="sbody" id="extList"></div></section>
+    <section id="vDbs" class="sview" hidden><div class="sbody" id="dbsView"></div></section>
     <section id="vTests" class="sview" hidden><div class="sbody" id="tstView"></div></section>
     <section id="vScm" class="sview" hidden><div class="sbody" id="scmView"></div></section>
     <section id="vDjango" class="sview" hidden><div class="sbody" id="djangoView"></div></section>
@@ -256,6 +258,7 @@
   <button data-dbg="stop" class="dbg-stop" data-i18n-title="dbg.k.stop"><svg width="16" height="16" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="1" fill="currentColor"/></svg></button>
 </div>
 <div id="recDlg" class="back" hidden><div class="box recdlg" role="dialog" aria-modal="true" aria-labelledby="recT"><div class="bh"><h2 id="recT"></h2><button class="x" id="recX" data-i18n-title="rec.later">×</button></div><div class="recdlg-b" id="recB"></div><div class="foot"><button class="btn" id="recNo"></button><button class="btn pri" id="recGo"></button></div></div></div>
+<div id="dbDlg" class="back" hidden><div class="box gitdlg" role="dialog" aria-modal="true" aria-labelledby="dbDlgT"><div class="bh"><h2 id="dbDlgT"></h2><button class="x" id="dbDlgX" data-i18n-title="tab.close">×</button></div><div class="gitdlg-b" id="dbDlgB"></div><div class="foot"><button class="btn" id="dbDlgTest"></button><span style="flex:1"></span><button class="btn" id="dbDlgNo"></button><button class="btn pri" id="dbDlgGo"></button></div></div></div>
 <div id="gitDlg" class="back" hidden><div class="box gitdlg" role="dialog" aria-modal="true" aria-labelledby="gitT"><div class="bh"><h2 id="gitT"></h2><button class="x" id="gitX" data-i18n-title="tab.close">×</button></div><div class="gitdlg-b" id="gitB"></div><div class="foot"><button class="btn" id="gitNo"></button><button class="btn pri" id="gitGo"></button></div></div></div>
 <div id="updDlg" class="back" hidden><div class="box upddlg" role="dialog" aria-modal="true" aria-labelledby="updT">
   <div class="bh"><h2 id="updT" data-i18n="upd.title"></h2><button class="x" id="updX" data-i18n-title="tab.close">×</button></div>

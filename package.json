@@ -22,7 +22,9 @@
     "eslint-linter-browserify": "10.17.0",
     "marked": "18.4.4",
     "monaco-editor": "0.52.2",
+    "mysql2": "3.27.0",
     "onnxruntime-web": "1.31.1",
+    "pg": "8.23.1",
     "prettier": "3.10.3",
     "vscode-oniguruma": "2.0.1",
     "vscode-textmate": "9.4.1"
