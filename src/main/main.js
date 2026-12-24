@@ -11,6 +11,20 @@ const server = require('./server');
 const django = require('./django');
 const ai = require('./ai');
 const exttools = require('./exttools');
+const textcodec = require('./textcodec');
+/* codificação de cada arquivo aberto (UTF-8, UTF-16, Windows-1252…): salva do mesmo jeito que estava */
+const fileEnc = new Map();
+function readText(full, buf) {
+  const r = textcodec.decode(buf);
+  if (r.binary) throw new Error('NEX_BINARY');
+  fileEnc.set(path.resolve(full), r.enc);
+  return r.text;
+}
+function textBytes(full, content) {
+  const key = path.resolve(full), r = textcodec.encode(content, fileEnc.get(key) || 'utf8');
+  fileEnc.set(key, r.enc);
+  return r.buf;
+}
 const device = require('./device');
 const pyintel = require('./pyintel');
 const history = require('./history');
@@ -249,9 +263,12 @@ ipcMain.handle('loose:allow', (_e, p) => { allowLoose(p); return looseAllowed.ha
 ipcMain.handle('loose:read', async (_e, p) => {
   const full = loosePath(p);
   if ((await fsp.stat(full)).size > 10 * 1024 * 1024) throw new Error('Arquivo grande demais para abrir no editor (mais de 10 MB).');
-  return fsp.readFile(full, 'utf8');
+  return readText(full, await fsp.readFile(full));
 });
-ipcMain.handle('loose:write', async (_e, p, text) => { await fsp.writeFile(loosePath(p), String(text)); return true; });
+ipcMain.handle('loose:write', async (_e, p, text) => { const full = loosePath(p); await fsp.writeFile(full, textBytes(full, text)); return true; });
+ipcMain.handle('loose:reveal', (_e, p) => { shell.showItemInFolder(loosePath(p)); return true; });
+ipcMain.handle('fs:encoding', (_e, root, rel) => { try { const full = rel == null ? path.resolve(String(root)) : projectPath(root, rel); const enc = fileEnc.get(path.resolve(full)); return enc ? textcodec.NAMES[enc] : ''; } catch { return ''; } });
+ipcMain.handle('fs:openDefault', async (_e, root, rel) => { const full = rel == null ? loosePath(root) : projectPath(root, rel); const err = await shell.openPath(full); if (err) throw new Error(err); return true; });
 ipcMain.handle('loose:dataUrl', async (_e, p) => {
   const full = loosePath(p);
   if ((await fsp.stat(full)).size > 25 * 1024 * 1024) throw new Error('Imagem grande demais para mostrar (mais de 25 MB).');
@@ -339,14 +356,12 @@ ipcMain.handle('fs:read', async (_e, root, rel) => {
   const full = projectPath(root, rel);
   const st = await fsp.stat(full);
   if (st.size > 5 * 1024 * 1024) throw new Error('Arquivo grande demais para abrir no editor (mais de 5 MB).');
-  const buf = await fsp.readFile(full);
-  if (buf.subarray(0, 8000).includes(0)) throw new Error('Arquivo binário: não dá pra abrir como texto.');
-  return buf.toString('utf8');
+  return readText(full, await fsp.readFile(full));
 });
 ipcMain.handle('fs:write', async (_e, root, rel, content) => {
   const full = projectPath(root, rel);
   await fsp.mkdir(path.dirname(full), { recursive: true });
-  await fsp.writeFile(full, content, 'utf8');
+  await fsp.writeFile(full, textBytes(full, content));
   if (/\.(html?|css|js)$/i.test(rel)) server.reload(150, rel);
   return true;
 });
@@ -420,7 +435,6 @@ ipcMain.handle('fs:listDir', async (_e, root, rel) => {
   return (await fsp.readdir(dir, { withFileTypes: true })).slice(0, 3000).map((e) => ({ p: pre + e.name, dir: e.isDirectory(), skip: e.isDirectory() }));
 });
 ipcMain.handle('fs:showInFolder', (_e, root, rel) => { shell.showItemInFolder(projectPath(root, rel || '.')); return true; });
-ipcMain.handle('fs:openDefault', (_e, root, rel) => shell.openPath(projectPath(root, rel)));
 
 /* ---------- Janela: zoom, tela cheia, editar, sair ---------- */
 ipcMain.handle('win:zoom', (_e, d) => { const wc = win.webContents; wc.setZoomLevel(d === 0 ? 0 : wc.getZoomLevel() + d); return wc.getZoomLevel(); });

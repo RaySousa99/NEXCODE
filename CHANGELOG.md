@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## Próxima versão (ainda não publicada)
+- ▶ Executar inteligente: o NEXCODE analisa o projeto para saber o que rodar, em vez de rodar sempre o arquivo aberto. Reconhece Django, scripts do package.json (Vite, React, Next, Express, Electron; usa npm, pnpm, yarn ou bun e instala as dependências se faltar a node_modules), Flask, FastAPI, Streamlit, o arquivo principal do Python (editar um módulo roda o main.py), Go, Rust, .NET, Flutter, PHP, Makefile e sites simples. Um script Python com if __name__ == "__main__" e arquivos de outra linguagem continuam rodando sozinhos.
+- O ▶ mostra antes o que vai rodar (na dica do botão e na barra de status, ex.: "▶ npm run dev"). O ▾ ao lado do ▶ lista tudo que dá para executar (inclusive build, test e outros scripts), deixa escolher e salvar a escolha no projeto, ou usar um comando personalizado.
+- Comandos de projeto rodam num terminal próprio "▶ Executar", que reinicia a cada ▶. Quando o servidor mostra o endereço (Vite, Next, Flask, uvicorn, Streamlit…), o navegador abre sozinho.
+- Arquivos em outras codificações abrem certo: UTF-16 (PowerShell, Bloco de Notas) e ANSI/Windows-1252 (acentos de programas antigos) apareciam com números e símbolos estranhos, principalmente ao arrastar arquivos de fora do projeto. Agora são detectados, salvos na mesma codificação, e a codificação aparece na barra de status.
+- Arquivos binários (Word, PDF, planilhas, programas, zip) não abrem mais como texto embaralhado: aparece uma aba explicando, com "Abrir no programa padrão" e "Mostrar na pasta".
+
 ## 0.5.0 — dezembro de 2026
 - Abrir qualquer arquivo sem abrir pasta: Arquivo > Abrir arquivo (Ctrl+O; Abrir pasta virou Ctrl+Alt+O), arrastar um arquivo de fora ou "Abrir com NEXCODE". O arquivo fica numa aba própria (caminho completo no topo), salva normal com Ctrl+S, roda com F5 (Python, Node etc.), continua aberto quando você abre um projeto e volta ao reabrir o NEXCODE. Botão direito na aba: copiar caminho ou abrir a pasta dele como projeto.
 - Editor de fotos (botão "Editar imagem" ao abrir PNG, JPG ou WebP, ou botão direito no Explorador): exposição, brilho, contraste, realces, sombras, saturação, temperatura e nitidez; girar, espelhar e cortar; desfazer/refazer. Remover fundo automático (o NEXCODE decide: fundo liso é removido pela cor; foto com fundo complexo usa uma IA que roda no próprio computador, baixada uma vez, 44 MB) ou manual (borracha, restaurar e varinha mágica com tolerância). Salva uma cópia (foto-sem-fundo.png / foto-editada.jpg) ou substitui o original.

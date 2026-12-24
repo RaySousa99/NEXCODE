@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('nex', {
   showInFolder: (root, rel) => ipcRenderer.invoke('fs:showInFolder', root, rel),
   openDefault: (root, rel) => ipcRenderer.invoke('fs:openDefault', root, rel),
   listDir: (root, rel) => ipcRenderer.invoke('fs:listDir', root, rel),
+  encoding: (root, rel) => ipcRenderer.invoke('fs:encoding', root, rel),
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
   clipboard: { readText: () => clipboard.readText(), writeText: (text) => clipboard.writeText(String(text)) },
   scm: {
@@ -66,6 +67,7 @@ contextBridge.exposeInMainWorld('nex', {
   writeBytes: (root, rel, b64) => ipcRenderer.invoke('fs:writeBytes', root, rel, b64),
   fileSize: (root, rel) => ipcRenderer.invoke('fs:size', root, rel),
   loose: {
+    reveal: (p) => ipcRenderer.invoke('loose:reveal', p),
     pick: () => ipcRenderer.invoke('loose:pick'),
     allow: (p) => ipcRenderer.invoke('loose:allow', p),
     read: (p) => ipcRenderer.invoke('loose:read', p),

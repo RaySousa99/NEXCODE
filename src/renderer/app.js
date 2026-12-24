@@ -25,7 +25,7 @@ const WIN = info.platform === 'win32';
 if (WIN) document.body.classList.add('win');
 const store = await nex.store.get();
 const FONTS = { cascadia: '"Cascadia Code", "Cascadia Mono", Consolas, monospace', consolas: 'Consolas, "Courier New", monospace', jetbrains: '"JetBrains Mono", Consolas, monospace', fira: '"Fira Code", Consolas, monospace' };
-const DEF = { termSuggest: true, iconTheme: '',
+const DEF = { termSuggest: true, runOpenBrowser: true, iconTheme: '',
   lang: 'pt', fontSize: 14, fontFamily: 'cascadia', tabSize: 2, wrap: false, minimap: true, lineNumbers: true, cursorStyle: 'line', smoothCaret: true,
   inlineSuggest: true, suggestions: true, autoCloseBrackets: true, autoHtmlClose: true, autoHtmlTags: true, autoFixTypos: true, autoSemicolon: true, autoCloseLine: true, pythonColon: true,
   formatOnPaste: true, formatOnType: true, formatOnSave: false,
@@ -158,7 +158,7 @@ function createEditorGroup(id) {
   element.className = 'editor-group';
   element.dataset.groupId = id;
   element.innerHTML = `<div class="group-tabbar"><div class="group-tabs" role="tablist"></div><div class="group-actions">
-    <button class="ib play" data-group-action="run" title="${esc(t('cmd.run'))}"><svg width="15" height="15" viewBox="0 0 18 18"><path d="M5 3l10 6-10 6z" fill="currentColor"/></svg></button>
+    <button class="ib play" data-group-action="run" title="${esc(t('cmd.run'))}"><svg width="15" height="15" viewBox="0 0 18 18"><path d="M5 3l10 6-10 6z" fill="currentColor"/></svg></button><button class="ib play-more" data-group-action="runMenu" title="${esc(t('run.choose'))}" aria-label="${esc(t('run.choose'))}"><svg width="9" height="9" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
     <button class="ib stop" data-group-action="stop" title="${esc(t('cmd.stop'))}"><svg width="14" height="14" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="1.5" fill="currentColor"/></svg></button>
     <button class="ib" data-group-action="sitePreview" title="${esc(t('cmd.sitePreview'))}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="2.5" width="9" height="7" rx="1"/><rect x="11.5" y="5.5" width="3" height="6" rx=".8"/><path d="M4 12.5h4M6 9.5v3"/></svg></button>
     <button class="ib" data-group-action="split" aria-pressed="false" title="${esc(t('cmd.splitEditor'))}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="2" width="13" height="12" rx="1.5"/><path d="M8 2v12"/></svg></button>
@@ -946,7 +946,8 @@ async function openPath(rel, pin = false, line = null, focus = false, groupId = 
   const id = (image ? 'i:' : 'f:') + rel;
   if (!image && !docs.get(rel)) {
     let text;
-    try { const early = prefetched.get(rel); prefetched.delete(rel); text = await (early || (loose ? nex.loose.read(rel) : nex.read(P.root, rel))); } catch (err) { toast(errMsg(err), 'err'); return; }
+    try { const early = prefetched.get(rel); prefetched.delete(rel); text = await (early || (loose ? nex.loose.read(rel) : nex.read(P.root, rel))); }
+    catch (err) { if (/NEX_BINARY/.test(String(err?.message || err))) return openBinary(rel, group, pin, focus); toast(errMsg(err), 'err'); return; }
     if (!docs.get(rel)) {
       const uri = monaco.Uri.file(loose ? rel.replace(/\\/g, '/') : (P.root + '/' + rel).replace(/\\/g, '/'));
       NexIntel.claim(rel);
@@ -954,7 +955,8 @@ async function openPath(rel, pin = false, line = null, focus = false, groupId = 
       if (reuse && reuse.getValue() !== text) reuse.setValue(text);
       const model = reuse || monaco.editor.createModel(text, undefined, uri);
       model.updateOptions({ tabSize: model.getLanguageId() === 'python' ? 4 : SET.tabSize, insertSpaces: true });
-      const doc = { rel, model, saved: model.getAlternativeVersionId(), dirty: false };
+      const doc = { rel, model, saved: model.getAlternativeVersionId(), dirty: false, enc: '' };
+      (loose ? nex.encoding(rel) : nex.encoding(P.root, rel)).then((e) => { doc.enc = e; renderStatus(); }).catch(() => {});
       doc.sub = model.onDidChangeContent(() => onEdit(doc));
       docs.set(rel, doc);
       if (!loose) nex.history.add(P.root, rel, model.getValue(), 'open').catch(() => {});
@@ -971,6 +973,25 @@ async function openPath(rel, pin = false, line = null, focus = false, groupId = 
   activate(id, focus, group.id);
   if (loose) rememberLoose();
   if (line) { const editor = group.editor; editor.setPosition({ lineNumber: line, column: 1 }); editor.revealLineInCenter(line); editor.focus(); }
+}
+/* arquivo que não é texto (Word, PDF, programa, zip…): explica e oferece abrir no programa do Windows */
+function openBinary(rel, group, pin, focus) {
+  const id = 'b:' + rel;
+  if (!group.tabs.some((x) => x.id === id)) {
+    const ai = group.tabs.findIndex((x) => x.id === group.activeId);
+    group.tabs.splice(ai >= 0 ? ai + 1 : group.tabs.length, 0, { id, kind: 'binary', p: rel });
+  }
+  activate(id, focus, group.id);
+}
+function renderBinary(tb, view) {
+  const loose = isLoose(tb.p);
+  view.innerHTML = `<div class="bin-view"><div class="bin-ic">${fileIcon(tb.p)}</div><h2>${esc(baseName(tb.p))}</h2><p>${esc(t('bin.desc'))}</p>
+    <div class="dj-row"><button class="btn pri" data-bin="open">${esc(t('bin.openDefault'))}</button><button class="btn" data-bin="reveal">${esc(t('bin.reveal'))}</button></div><p class="mute bin-path">${esc(loose ? tb.p : (P.root + '/' + tb.p))}</p></div>`;
+  view.onclick = (e) => {
+    const b = e.target.closest('[data-bin]'); if (!b) return;
+    const run = b.dataset.bin === 'open' ? (loose ? nex.openDefault(tb.p) : nex.openDefault(P.root, tb.p)) : (loose ? nex.loose.reveal(tb.p) : nex.showInFolder(P.root, tb.p));
+    Promise.resolve(run).catch((err) => toast(errMsg(err), 'err'));
+  };
 }
 function dropDoc(tab) {
   if (tab?.kind !== 'file' || allTabs().some((open) => open.p === tab.p)) return;
@@ -999,7 +1020,7 @@ async function save(rel, manual = false) {
   const editor = [...groups.values()].map((group) => group.editor).find((candidate) => candidate.getModel() === d.model);
   if (manual && (SET.formatOnSave || NexExts.formatsOnSave(d.model)) && editor) { try { await editor.getAction('editor.action.formatDocument')?.run(); } catch {} }
   const v = d.model.getAlternativeVersionId();
-  try { const text = d.model.getValue(); await nex.write(P.root, d.rel, text); nex.history.add(P.root, d.rel, text, 'save').then(() => refreshTimelineSoon(d.rel)).catch(() => {}); NexExts.onSave(d.rel, d.model); d.saved = v; d.dirty = d.model.getAlternativeVersionId() !== v; renderTabs(); if (sideView === 'scm') refreshScm(); return !d.dirty; }
+  try { const text = d.model.getValue(); await nex.write(P.root, d.rel, text); nex.history.add(P.root, d.rel, text, 'save').then(() => refreshTimelineSoon(d.rel)).catch(() => {}); NexExts.onSave(d.rel, d.model); if (/(^|\/)(package\.json|manage\.py|pubspec\.yaml|Cargo\.toml|go\.mod|Makefile)$|\.(py|csproj)$/.test(d.rel)) { runPlanCache = null; refreshRunHint(); } d.saved = v; d.dirty = d.model.getAlternativeVersionId() !== v; renderTabs(); if (sideView === 'scm') refreshScm(); return !d.dirty; }
   catch (err) { toast(errMsg(err) === 'NEXCODE_PROJECT_GONE' ? t('proj.goneSave') : t('t.saveFail', { e: errMsg(err) }), 'err'); return false; }
 }
 const saveActive = () => { const tb = focusedTab(); if (tb?.kind === 'file') save(tb.p, true); };
@@ -1022,6 +1043,7 @@ function renderGroup(group) {
     else if (tb.kind === 'extension') renderExtDetails(tb.extId, group);
     else if (tb.kind === 'vsx') renderVsxDetails(tb, group);
     else if (tb.kind === 'nexext') NexExts.renderTab(tb, group.view);
+    else if (tb.kind === 'binary') renderBinary(tb, group.view);
     else if (tb.kind === 'image') renderImage(tb.p, group);
     else if (tb.kind === 'site') renderSitePreview(tb, group);
     else if (tb.kind === 'db') renderDbTable(tb, group);
@@ -1042,13 +1064,16 @@ function activate(id, focus = false, groupId = focusedGroupId) {
 }
 function renderGroupTabs(group) {
   const tab = activeTab(group);
-  group.actions.querySelector('[data-group-action="run"]').hidden = tab?.kind !== 'file';
-  group.actions.querySelector('[data-group-action="stop"]').hidden = tab?.kind !== 'file';
+  // o ▶ roda o projeto (não só o arquivo aberto), então aparece sempre que há projeto ou arquivo
+  const canRun = !!P || (tab?.kind === 'file');
+  group.actions.querySelector('[data-group-action="run"]').hidden = !canRun;
+  group.actions.querySelector('[data-group-action="runMenu"]').hidden = !P;
+  group.actions.querySelector('[data-group-action="stop"]').hidden = !canRun;
   group.actions.querySelector('[data-group-action="sitePreview"]').hidden = !(tab?.kind === 'file' && isSiteFile(tab.p));
   group.actions.querySelector('[data-group-action="closeGroup"]').hidden = groups.size < 2;
   group.actions.querySelector('[data-group-action="split"]').setAttribute('aria-pressed', String(groups.size > 1));
   group.tabsEl.innerHTML = group.tabs.map((tb) => {
-    const name = tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'vsx' ? (tb.title || tb.vsxId) : tb.kind === 'nexext' ? (tb.title || tb.view) : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? `${baseName(tb.path)} (${tb.label})` : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
+    const name = tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'vsx' ? (tb.title || tb.vsxId) : tb.kind === 'nexext' ? (tb.title || tb.view) : tb.kind === 'binary' ? baseName(tb.p) : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? `${baseName(tb.path)} (${tb.label})` : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
     const dirty = tb.kind === 'file' && docs.get(tb.p)?.dirty;
     const ic = tb.p ? fileIcon(tb.p) : SPECIAL_ICON[tb.kind] || '';
     const title = tb.p ? tb.p + (tb.id === group.previewId ? ` (${t('tab.preview')})` : '') : name;
@@ -1248,6 +1273,7 @@ groupLayoutEl.addEventListener('click', (event) => {
   if (action) {
     focusedGroupId = group.id;
     if (action === 'run') run();
+    else if (action === 'runMenu') openRunMenu(event.target.closest('button'));
     else if (action === 'sitePreview') openSitePreview();
     else if (action === 'stop') stop();
     else if (action === 'split') openSplitMenuForGroup(group.id);
@@ -1458,12 +1484,15 @@ const crumbSyms = debounce(() => {
 /* ---------- Barra de status ---------- */
 function renderStatus() {
   if (!$('#vDebug').hidden && !debugSessionId) renderDebugCard(debugConfigs());
+  refreshRunHint();
   document.body.classList.toggle('noproj', !P);
   $('#stProj').textContent = P ? P.name : t('st.noFolder');
   const tb = focusedTab(); const model = tb?.kind === 'file' ? docs.get(tb.p)?.model : null;
   const lang = model?.getLanguageId();
   $('#stLang').textContent = lang ? (monaco.languages.getLanguages().find((l) => l.id === lang)?.aliases?.[0] || lang) : '';
   $('#stIndent').textContent = model ? t('st.spaces', { n: model.getOptions().tabSize }) : '';
+  const encDoc = tb?.kind === 'file' ? docs.get(tb.p) : null;
+  $('#stEnc').textContent = encDoc?.enc || ''; $('#stEnc').title = encDoc?.enc ? t('st.encTitle') : '';
   $('#stPos').hidden = !model;
   $('#stPy').textContent = lang === 'python' ? (pyVersion || 'Python') + (P?.venv ? " ('.venv': venv)" : '') : '';
   $('#stTheme').textContent = (T[SET.theme] || T.nexcode).n;
@@ -1924,7 +1953,7 @@ function pipeInput(tm, d) {
 }
 nex.term.onData((id, data) => {
   const tm = terms.get(id);
-  if (tm) { tm.xt.write(data); feedTerminalErrors(tm, data); }
+  if (tm) { tm.xt.write(data); feedTerminalErrors(tm, data); if (tm.urlWatch) watchRunUrl(tm, data); }
   else if (terminalCreations) pendingTermData.set(id, [...(pendingTermData.get(id) || []), data]);
 });
 nex.term.onExit((id) => {
@@ -2020,31 +2049,114 @@ async function startDjango() {
   return { url, started: true };
 }
 const isSiteFile = (rel) => !!rel && (/\.(html?|css|scss|js)$/i.test(rel) || (isDjango() && /\.py$/i.test(rel)));
+/* ---------- o que o ▶ executa (analisa o projeto) ---------- */
+let runPlanCache = null, runPlanKey = '';
+async function runPlan() {
+  if (!P) return null;
+  const tb = focusedTab(), rel = tb?.kind === 'file' && !isLoose(tb.p) ? tb.p : null;
+  const key = [P.root, P.files.length, rel, JSON.stringify(P.config?.executar || null), P.venv].join('|');
+  if (runPlanCache && runPlanKey === key) return runPlanCache;
+  const hasNodeModules = P.files.some((f) => f.p === 'package.json') ? await nex.isDir(P.root + '/node_modules').catch(() => true) : true;
+  const plan = await NexRunPlan.analyze({
+    files: P.files, read: (r) => nex.read(P.root, r), venv: !!P.venv, win: WIN, hasNodeModules,
+    activeRel: rel, activeText: rel ? docs.get(rel)?.model.getValue() : '', saved: P.config?.executar || null,
+    runnable: (e) => !!RUN[e] || e === 'html' || e === 'htm', fileCmd: (r) => fileRunCmd(r, 'powershell')
+  });
+  runPlanCache = plan; runPlanKey = key;
+  return plan;
+}
+const planTarget = (plan) => (plan?.pick.id === 'custom' ? { id: 'custom', kind: 'cmd', label: t('run.custom'), detail: P.config.executar.cmd, cmd: P.config.executar.cmd, open: 'detect' } : plan?.targets.find((x) => x.id === plan.pick.id) || null);
+function fileRunCmd(rel, shell) {
+  const e = extOf(rel), fn = RUN[e]; if (!fn) return '';
+  const f = WIN ? rel.replace(/\//g, '\\') : rel;
+  const cmd = fn(f, shell === 'powershell' ? ';' : '&&', shell);
+  return e === 'py' && P?.venv ? cmd.replace(/^python\b/, venvPy()) : cmd;
+}
+/* atualiza a dica do ▶ e o item da barra de status ("▶ npm run dev") */
+const refreshRunHint = debounce(async () => {
+  const plan = await runPlan().catch(() => null), tg = planTarget(plan);
+  const label = tg ? t('run.hint', { w: tg.detail || tg.label }) : t('cmd.run');
+  for (const g of groups.values()) { const b = g.actions?.querySelector('[data-group-action="run"]'); if (b) b.title = label + ' (F5)'; }
+  const st = $('#stRun');
+  st.hidden = !tg; st.textContent = tg ? '▶ ' + (tg.detail || tg.label) : ''; st.title = tg ? t('run.stTitle') : '';
+}, 120);
 async function run() {
   const tb = focusedTab(); const rel = tb?.kind === 'file' ? tb.p : null; const ext = rel ? extOf(rel) : '';
   if (rel && isLoose(rel)) return runLoose(rel, ext);
   if (!P) { toast(t('t.noProject'), 'info'); return; }
   if (SET.saveBeforeRun) await saveAll();
-  if (isDjango() && (!rel || ['py', 'html', 'css', 'js'].includes(ext))) {
+  const plan = await runPlan(), tg = planTarget(plan);
+  if (!tg) { toast(rel ? t('t.cantRun', { e: ext }) : t('run.nothing'), 'info'); return; }
+  return runTarget(tg);
+}
+async function runTarget(tg) {
+  if (tg.kind === 'django') {
     const { url, started } = await startDjango();
     setTimeout(() => nex.openUrl(url, SET.browser).catch(() => {}), started ? 3000 : 0);
     toast(t('t.opening', { u: url }), 'info');
     return;
   }
-  const hasIndex = P.files.some((f) => f.p === 'index.html');
-  if (!rel || ['html', 'htm', 'css'].includes(ext) || (ext === 'js' && hasIndex && !rel.startsWith('src/'))) {
-    const page = rel && /\.html?$/.test(rel) ? rel : hasIndex ? 'index.html' : null;
-    if (!page) { toast(rel ? t('t.cantRun', { e: ext }) : t('t.openFile'), 'info'); return; }
-    return openSite(page);
+  if (tg.kind === 'site') return openSite(tg.page);
+  if (tg.kind === 'file') {
+    const tm = await ensureTerm();
+    const rel = focusedTab()?.p, cmd = fileRunCmd(rel, tm.name);
+    logOutput('runtime', t('out.runningFile', { f: rel, c: cmd }) + '\n');
+    if (SET.clearOnRun) tm.xt.clear();
+    if (tm.mode === 'pipe') tm.xt.write(cmd + '\r\n');
+    nex.term.write(tm.id, cmd + '\r'); tm.xt.focus();
+    return;
   }
-  const fn = RUN[ext]; if (!fn) { toast(t('t.cantRun', { e: ext }), 'info'); return; }
-  const tm = await ensureTerm();
-  const f = WIN ? rel.replace(/\//g, '\\') : rel;
-  const cmd = fn(f, tm.name === 'powershell' ? ';' : '&&', tm.name);
-  logOutput('runtime', t('out.runningFile', { f: rel, c: cmd }) + '\n');
+  // comando do projeto (npm run dev, flask, uvicorn, go run…): terminal próprio do ▶, reiniciado a cada ▶
+  await runInRunTerminal(tg.cmd, tg.open === 'detect');
+  if (tg.kind === 'php') setTimeout(() => { nex.openUrl(tg.url, SET.browser).catch(() => {}); toast(t('t.opening', { u: tg.url }), 'info'); }, 1500);
+}
+async function runInRunTerminal(cmd, detectUrl) {
+  let tm = [...terms.values()].find((x) => x.runner);
+  const fresh = !tm;
+  if (fresh) { tm = await newTerminal(); tm.runner = true; tm.label = '▶ ' + t('run.term'); renderTermList(); }
+  else { nex.term.write(tm.id, '\x03'); await new Promise((r) => setTimeout(r, 350)); }
+  showPanel(); selectPanel('terminal'); selectTerm(tm.id);
+  const ps = (x) => (WIN && x.name === 'powershell' && /^(\.venv[\\/]|[A-Za-z]:\\)/.test(cmd) ? '& ' : '');
   if (SET.clearOnRun) tm.xt.clear();
-  if (tm.mode === 'pipe') tm.xt.write(cmd + '\r\n');
-  nex.term.write(tm.id, cmd + '\r'); tm.xt.focus();
+  const line = ps(tm) + cmd;
+  logOutput('runtime', t('out.running', { c: line }) + '\n');
+  if (tm.mode === 'pipe') tm.xt.write(line + '\r\n');
+  nex.term.write(tm.id, line + '\r'); tm.xt.focus();
+  tm.urlWatch = detectUrl ? { until: Date.now() + 120000, tail: '' } : null;
+}
+/* o servidor escreveu o endereço no terminal (Vite, Next, Flask, uvicorn…): abre o navegador uma vez */
+function watchRunUrl(tm, data) {
+  const w = tm.urlWatch;
+  if (Date.now() > w.until) { tm.urlWatch = null; return; }
+  w.tail = (w.tail + data).slice(-2000);
+  const url = NexRunPlan.findUrl(w.tail);
+  if (!url) return;
+  tm.urlWatch = null;
+  if (SET.runOpenBrowser === false) return;
+  nex.openUrl(url, SET.browser).catch(() => {});
+  toast(t('t.opening', { u: url }), 'info');
+}
+/* escolher o que o ▶ executa neste projeto (fica salvo em .nexcode/projeto.json) */
+async function saveRunChoice(value) {
+  if (!P) return;
+  const config = { ...(P.config || {}) };
+  if (value) config.executar = value; else delete config.executar;
+  P.config = config; runPlanCache = null;
+  await nex.write(P.root, '.nexcode/projeto.json', JSON.stringify(config, null, 2) + '\n').catch((err) => toast(errMsg(err), 'err'));
+  refreshRunHint();
+}
+$('#stRun').addEventListener('click', (e) => openRunMenu(e.currentTarget));
+async function openRunMenu(anchor) {
+  const plan = await runPlan(); if (!plan) return;
+  const cur = plan.pick, saved = P.config?.executar;
+  const items = [{ head: t('run.menuHead') }];
+  for (const tg of plan.targets) items.push({ t: `${tg.file ? t('run.thisFile') + ': ' : ''}${tg.label} — ${tg.detail}`, check: cur.id === tg.id, run: () => saveRunChoice({ id: tg.id }).then(() => runTarget(tg)) });
+  if (saved?.cmd) items.push({ t: `${t('run.custom')} — ${saved.cmd}`, check: cur.id === 'custom', run: () => runTarget(planTarget(plan)) });
+  if (!plan.targets.length && !saved?.cmd) items.push({ t: t('run.nothing'), dis: true, run: () => {} });
+  items.push('-');
+  items.push({ t: t('run.customNew'), run: async () => { const v = await askText(t('run.customAsk'), WIN ? 'npm run dev' : 'npm run dev'); if (v) { await saveRunChoice({ cmd: v }); runInRunTerminal(v, true); } } });
+  items.push({ t: t('run.auto'), check: !saved, run: () => saveRunChoice(null) });
+  showMenu(items, anchor);
 }
 /* arquivo avulso: roda pelo caminho completo (sem servidor de site, que precisa da pasta do projeto) */
 async function runLoose(file, ext) {
@@ -2806,6 +2918,7 @@ const CMDS = [
   { id: 'go.nextTab', t: 'cmd.nextTab', k: 'Ctrl+Tab', run: () => cycleTab(1) },
   { id: 'go.prevTab', t: 'cmd.prevTab', k: 'Ctrl+Shift+Tab', run: () => cycleTab(-1) },
   { id: 'run.run', t: 'cmd.run', k: 'F5', run: () => run() },
+  { id: 'run.choose', t: 'run.choose', run: () => openRunMenu($('#stRun').hidden ? $('#stProj') : $('#stRun')) },
   { id: 'run.debug', t: 'dbg.start', k: 'Ctrl+F5', run: () => startDebug() },
   { id: 'term.suggest', t: 'cmd.termSuggest', check: () => SET.termSuggest, run: () => setSetting('termSuggest', !SET.termSuggest) },
   { id: 'run.debugStop', t: 'dbg.stopDebug', run: () => stopDebug() },
