@@ -153,6 +153,7 @@ function bindEditor(editor, groupId) {
   aiAction('nex.ai.explain', t('ai.menuExplain'), () => t('ai.pExplain'), 1);
   aiAction('nex.ai.fix', t('ai.menuFix'), () => t('ai.pFix'), 2);
   aiAction('nex.ai.tests', t('ai.menuComment'), () => t('ai.pComment'), 3);
+  editor.addAction({ id: 'nex.ai.docFile', label: t('doc.fileMenu'), contextMenuGroupId: '0_nexia', contextMenuOrder: 3.5, run: () => aiDocFile() });
   // Shift+Alt+F: formata em qualquer linguagem. No menu, o "Formatar documento" do Monaco aparece quando há formatador; senão, aparece o nosso
   editor.addAction({ id: 'nex.formatAny', label: t('cmd.format'), keybindings: [monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyF], run: (ed) => formatDocument(ed) });
   editor.addAction({ id: 'nex.formatBasic', label: t('cmd.format'), precondition: '!editorHasDocumentFormattingProvider', contextMenuGroupId: '1_modification', contextMenuOrder: 1.3, run: (ed) => formatDocument(ed) });
@@ -1236,6 +1237,7 @@ function renderGroup(group) {
     else if (tb.kind === 'pkgs') NexPkgs.render(group.view);
     else if (tb.kind === 'env') renderEnv(tb, group);
     else if (tb.kind === 'themeEdit') renderThemeEditor(tb, group);
+    else if (tb.kind === 'aiProject') renderAiProject(tb, group);
     else if (tb.kind === 'preview') renderPreview(tb, group);
     else if (tb.kind === 'image') renderImage(tb.p, group);
     else if (tb.kind === 'site') renderSitePreview(tb, group);
@@ -1271,7 +1273,7 @@ function renderGroupTabs(group) {
   group.actions.querySelector('[data-group-action="closeGroup"]').hidden = groups.size < 2;
   group.actions.querySelector('[data-group-action="split"]').setAttribute('aria-pressed', String(groups.size > 1));
   group.tabsEl.innerHTML = group.tabs.map((tb) => {
-    const name = tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'vsx' ? (tb.title || tb.vsxId) : tb.kind === 'nexext' ? (tb.title || tb.view) : tb.kind === 'binary' ? baseName(tb.p) : tb.kind === 'pkgs' ? t('pk.title') : tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.kind === 'themeEdit' ? t('te.tab') : tb.kind === 'preview' ? `${baseName(tb.src)} · ${t(tb.mode === 'md' ? 'pv.tabMd' : 'pv.tabTable')}` : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? (tb.cmp ? `${baseName(tb.leftPath)} ↔ ${baseName(tb.rightPath)}` : `${baseName(tb.path)} (${tb.label})`) : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
+    const name = tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'vsx' ? (tb.title || tb.vsxId) : tb.kind === 'nexext' ? (tb.title || tb.view) : tb.kind === 'binary' ? baseName(tb.p) : tb.kind === 'pkgs' ? t('pk.title') : tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.kind === 'themeEdit' ? t('te.tab') : tb.kind === 'aiProject' ? t('aip.tab') : tb.kind === 'preview' ? `${baseName(tb.src)} · ${t(tb.mode === 'md' ? 'pv.tabMd' : 'pv.tabTable')}` : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? (tb.cmp ? `${baseName(tb.leftPath)} ↔ ${baseName(tb.rightPath)}` : `${baseName(tb.path)} (${tb.label})`) : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
     const dirty = tb.kind === 'file' && docs.get(tb.p)?.dirty;
     const ic = tb.p ? fileIcon(tb.p) : SPECIAL_ICON[tb.kind] || '';
     const title = tb.p ? tb.p + (tb.id === group.previewId ? ` (${t('tab.preview')})` : '') : name;
@@ -3371,6 +3373,9 @@ const CMDS = [
   { id: 'view.tests', t: 'tst.title', run: () => showSide('tests') },
   { id: 'test.all', t: 'tst.runAll', run: () => runTests({}) },
   { id: 'test.file', t: 'tst.runFile', run: () => { const tb = focusedTab(); const fw = tb?.p && testFwOf(tb.p); if (fw) runTests({ fw, files: [tb.p] }); else toast(t('tst.notTestFile'), 'info'); } },
+  { id: 'ai.newProject', t: 'aip.cmd', run: () => openAiProject() },
+  { id: 'ai.readme', t: 'doc.readmeCmd', run: () => aiReadme() },
+  { id: 'ai.docFile', t: 'doc.fileCmd', run: () => aiDocFile() },
   { id: 'file.closeFolder', t: 'cmd.closeFolder', run: () => closeFolder() },
   { id: 'app.quit', t: 'cmd.quit', run: () => nex.win.quit() },
   { id: 'edit.undo', t: 'cmd.undo', nk: 'Ctrl+Z', run: role('undo', 'undo') },
@@ -3510,7 +3515,7 @@ window.addEventListener('beforeunload', () => { for (const [, d] of docs) if (d.
 
 /* ---------- Barra de menus (Arquivo, Editar…) ---------- */
 const MENUS = [
-  ['menu.file', () => [cmdItem('file.newFile'), cmdItem('file.newFolder'), cmdItem('project.new'), '-', cmdItem('file.openFile'), cmdItem('file.openFolder'), cmdItem('git.clone'), ...(recent.length ? [{ head: t('cmd.openRecent') }, ...recent.slice(0, 6).map((r) => ({ t: r.split(/[\\/]/).pop() + '  —  ' + r, run: () => openProject(r) }))] : []), '-', cmdItem('file.save'), cmdItem('file.saveAll'), cmdItem('file.autoSave'), '-', cmdItem('pref.settings'), cmdItem('pref.theme'), cmdItem('pref.language'), cmdItem('pref.keys'), '-', cmdItem('file.closeTab'), cmdItem('file.closeAll'), { ...cmdItem('file.closeFolder'), dis: !P }, '-', cmdItem('app.quit')]],
+  ['menu.file', () => [cmdItem('file.newFile'), cmdItem('file.newFolder'), cmdItem('project.new'), cmdItem('ai.newProject'), '-', cmdItem('file.openFile'), cmdItem('file.openFolder'), cmdItem('git.clone'), ...(recent.length ? [{ head: t('cmd.openRecent') }, ...recent.slice(0, 6).map((r) => ({ t: r.split(/[\\/]/).pop() + '  —  ' + r, run: () => openProject(r) }))] : []), '-', cmdItem('file.save'), cmdItem('file.saveAll'), cmdItem('file.autoSave'), '-', cmdItem('pref.settings'), cmdItem('pref.theme'), cmdItem('pref.language'), cmdItem('pref.keys'), '-', cmdItem('file.closeTab'), cmdItem('file.closeAll'), { ...cmdItem('file.closeFolder'), dis: !P }, '-', cmdItem('app.quit')]],
   ['menu.edit', () => ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', '-', 'edit.find', 'edit.replace', '-', 'edit.findInFiles', '-', 'edit.lineComment', 'edit.blockComment', 'edit.format'].map((x) => (x === '-' ? x : cmdItem(x)))],
   ['menu.selection', () => ['sel.all', 'sel.expand', 'sel.shrink', '-', 'sel.copyLineUp', 'sel.copyLineDown', 'sel.moveLineUp', 'sel.moveLineDown', '-', 'sel.cursorAbove', 'sel.cursorBelow', 'sel.nextMatch', 'sel.skipMatch', 'sel.allMatches', 'sel.undoCursor'].map((x) => (x === '-' ? x : cmdItem(x)))],
   ['menu.view', () => ['view.palette', '-', 'view.explorer', 'view.search', 'view.scm', 'view.debug', 'view.extensions', 'proj.packages', '-', 'view.zen', 'view.sitePreview', 'view.toggleSide', 'view.togglePanel', 'view.splitEditor', 'view.minimap', 'view.wrap', '-', 'view.zoomIn', 'view.zoomOut', 'view.zoomReset', 'view.fullscreen'].map((x) => (x === '-' ? x : cmdItem(x)))],
@@ -3667,6 +3672,7 @@ function renderWelcome(group = activeGroup()) {
       <h2 class="w2-h">${esc(t('w.start'))}</h2>
       <div class="w2-acts">
         ${action('project.new', I('<path d="M12 5v14M5 12h14"/>'), t('cmd.newProject'), t('w.newHint'))}
+        ${action('ai.newProject', I('<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z"/>'), t('aip.cmdShort'), t('aip.hint'))}
         ${action('file.openFolder', I('<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>'), t('cmd.openFolder'), t('w.folderHint'))}
         ${action('file.openFile', I('<path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5"/>'), t('cmd.openFile'), t('w.fileHint'))}
         ${action('git.clone', I('<circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="8" r="2.2"/><path d="M6 8.2v7.6M18 10.2c0 3.4-3.4 4-9.8 5.8"/>'), t('gd.cloneT'), t('w.cloneHint'))}
@@ -3780,6 +3786,108 @@ function setSetting(k, v) {
   if (k === 'theme') { applyTheme(v); if (P?.config) { P.config.tema = v; nex.write(P.root, '.nexcode/projeto.json', JSON.stringify(P.config, null, 2) + '\n'); } for (const group of groups.values()) if (activeTab(group)?.kind === 'settings') group.view.querySelectorAll('.thc').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === v)); }
   for (const tm of terms.values()) { tm.xt.options.fontSize = SET.termFontSize; tm.xt.options.cursorBlink = SET.termCursorBlink; tm.xt.options.fontFamily = FONTS[SET.fontFamily]; }
   fitTerm(); renderStatus();
+}
+/* ---------- NEX IA: documentação (README e comentários do arquivo) ---------- */
+function aiReadme() {
+  if (!P) { toast(t('t.noProject'), 'info'); return; }
+  const has = P.files.some((f) => /^readme\.md$/i.test(f.p));
+  askAi(t(has ? 'doc.pReadmeUpdate' : 'doc.pReadme', { n: P.name }));
+}
+function aiDocFile() {
+  const tb = focusedTab();
+  if (!P || tb?.kind !== 'file' || isLoose(tb.p)) { toast(t('doc.needFile'), 'info'); return; }
+  askAi(t('doc.pFile', { f: tb.p }));
+}
+/* ---------- NEX IA cria o projeto inteiro: descreve, revisa os arquivos e só então cria ---------- */
+const AIP_EXAMPLES = ['aip.ex1', 'aip.ex2', 'aip.ex3', 'aip.ex4'];
+function openAiProject() {
+  const group = activeGroup();
+  let tb = allTabs().find((x) => x.kind === 'aiProject');
+  if (!tb) { tb = { id: 'aiProject', kind: 'aiProject', stage: 'ask', desc: '', base: SET.base || info.defaultBase, sel: new Set(), view: '', token: 0 }; group.tabs.push(tb); }
+  const owner = [...groups.values()].find((g) => g.tabs.includes(tb)) || group;
+  activate(tb.id, false, owner.id);
+}
+async function aiProviderNow() {
+  const st = await nex.ai.status().catch(() => null);
+  const pid = SET.aiProvider || 'anthropic';
+  const prov = st?.providers?.find((p) => p.id === pid && p.configured) || st?.providers?.find((p) => p.configured);
+  if (!prov) return null;
+  const model = prov.id === 'anthropic' ? SET.aiModel : ((SET.aiModels || {})[prov.id] || prov.models[0]);
+  return { id: prov.id, name: prov.name, model };
+}
+const AIP_LANG = { javascript: 'js', typescript: 'ts', python: 'py', node: 'js', nodejs: 'js', react: 'js', 'c#': 'cs', csharp: 'cs', golang: 'go' };
+async function generateAiProject(tb, group) {
+  const desc = tb.desc.trim(); if (desc.length < 8) { tb.err = t('aip.errDesc'); renderAiProject(tb, group); return; }
+  const prov = await aiProviderNow();
+  if (!prov) { tb.err = t('aip.errNoAi'); renderAiProject(tb, group); showSide('ai'); return; }
+  const token = ++tb.token;
+  Object.assign(tb, { stage: 'busy', err: '', started: Date.now(), prov });
+  renderAiProject(tb, group);
+  const timer = setInterval(() => { const el = group.view.querySelector('#aipSecs'); if (el && tb.stage === 'busy') el.textContent = String(Math.round((Date.now() - tb.started) / 1000)); else clearInterval(timer); }, 1000);
+  const r = await nex.ai.once({ system: NexAiProject.systemPrompt(SET.lang), user: NexAiProject.userPrompt(desc, { extra: tb.retryNote || '' }), max: prov.id === 'anthropic' ? 16000 : 8000, fast: false, provider: prov.id, model: prov.model, timeout: 300000 });
+  clearInterval(timer);
+  if (token !== tb.token) return;
+  if (r.error) { Object.assign(tb, { stage: 'ask', err: aiErrText(r.error) }); renderAiProject(tb, group); return; }
+  const m = NexAiProject.parseManifest(r.text);
+  if (m.error) { Object.assign(tb, { stage: 'ask', err: t(m.error === 'NEX_AI_BAD_JSON' ? 'aip.errJson' : 'aip.errFiles') }); renderAiProject(tb, group); return; }
+  Object.assign(tb, { stage: 'review', manifest: m, folder: m.name, sel: new Set(m.files.map((f) => f.path)), view: (m.files.find((f) => /(^|\/)(index\.html|main\.py|app\.py|README\.md)$/i.test(f.path)) || m.files[0]).path });
+  renderAiProject(tb, group);
+}
+async function createAiProject(tb, group) {
+  const m = tb.manifest, folder = NexAiProject.slug(tb.folder) || m.name;
+  const files = Object.fromEntries(m.files.filter((f) => tb.sel.has(f.path)).map((f) => [f.path, f.content]));
+  if (!Object.keys(files).length) { toast(t('aip.errNone'), 'info'); return; }
+  const langs = [...new Set(m.languages.map((x) => AIP_LANG[x] || x))];
+  files['.nexcode/projeto.json'] = JSON.stringify({ nome: folder, linguagens: langs, criadoPor: 'NEX IA', ...(m.run ? { executar: { cmd: m.run } } : {}) }, null, 2) + '\n';
+  tb.stage = 'creating'; renderAiProject(tb, group);
+  let root;
+  try { root = await nex.createProject({ base: tb.base, folder, files }); }
+  catch (err) { Object.assign(tb, { stage: 'review', err: errMsg(err) }); renderAiProject(tb, group); return; }
+  closeTab(tb.id, true, group.id);
+  toast(t('aip.created', { n: Object.keys(files).length - 1 }), 'ok', 6000);
+  await openProject(root, { openMain: true });
+}
+function renderAiProject(tb, group) {
+  const view = group.view;
+  const err = tb.err ? `<div class="dj-error aip-err">${esc(tb.err)}</div>` : '';
+  if (tb.stage === 'busy' || tb.stage === 'creating') {
+    view.innerHTML = `<div class="aip"><div class="aip-busy"><span class="aip-spin" aria-hidden="true"></span><h2>${esc(t(tb.stage === 'busy' ? 'aip.busy' : 'aip.creating'))}</h2>${tb.stage === 'busy' ? `<p>${esc(t('aip.busyD', { p: tb.prov?.name || '' }))} <b id="aipSecs">0</b> s</p><button class="btn" data-aip="cancel">${esc(t('cancel'))}</button>` : ''}</div></div>`;
+  } else if (tb.stage === 'review') {
+    const m = tb.manifest, cur = m.files.find((f) => f.path === tb.view) || m.files[0];
+    const kb = (n) => (n < 1024 ? n + ' B' : (n / 1024).toFixed(1).replace('.', ',') + ' KB');
+    view.innerHTML = `<div class="aip aip-rev"><header class="aip-rh"><div><h1>${esc(t('aip.reviewT'))}</h1><p>${esc(m.summary || '')}</p></div>
+      <div class="aip-acts"><button class="btn" data-aip="back">${esc(t('aip.adjust'))}</button><button class="btn" data-aip="again">${esc(t('aip.again'))}</button><button class="btn pri" data-aip="create">${esc(t('aip.create', { n: tb.sel.size }))}</button></div></header>
+      ${err}
+      <div class="aip-meta"><label class="gd-f">${esc(t('aip.folder'))}<input class="t" id="aipFolder" value="${esc(tb.folder)}" spellcheck="false"></label><div class="gd-f">${esc(t('gd.where'))}<div class="gd-row"><code>${esc(tb.base)}</code><button class="btn sm" data-aip="base">${esc(t('gd.change'))}</button></div></div>${m.run ? `<div class="gd-f">${esc(t('aip.run'))}<code class="aip-run">${esc(m.run)}</code></div>` : ''}</div>
+      ${m.dropped.length ? `<p class="aip-drop">${esc(t('aip.dropped', { n: m.dropped.length, l: m.dropped.map((d) => d.path).slice(0, 5).join(', ') }))}</p>` : ''}
+      <div class="aip-split"><ul class="aip-files" role="listbox">${m.files.map((f) => `<li class="${f.path === cur.path ? 'on' : ''}" data-aip-view="${esc(f.path)}"><input type="checkbox" data-aip-sel="${esc(f.path)}"${tb.sel.has(f.path) ? ' checked' : ''} aria-label="${esc(t('aip.include', { f: f.path }))}">${fileIcon(f.path)}<span>${esc(f.path)}</span><small>${kb(f.bytes)}</small></li>`).join('')}</ul>
+      <pre class="aip-code" id="aipCode"></pre></div></div>`;
+    const code = view.querySelector('#aipCode');
+    code.textContent = cur.content;
+    const lang = monaco.languages.getLanguages().find((l) => l.extensions?.includes('.' + extOf(cur.path)))?.id;
+    if (lang) monaco.editor.colorize(cur.content, lang, { tabSize: 2 }).then((h) => { if (code.isConnected) code.innerHTML = h; }).catch(() => {});
+  } else {
+    view.innerHTML = `<div class="aip"><div class="aip-ask"><h1>${esc(t('aip.title'))}</h1><p class="aip-sub">${esc(t('aip.sub'))}</p>
+      <textarea class="t" id="aipDesc" rows="6" placeholder="${esc(t('aip.ph'))}">${esc(tb.desc)}</textarea>
+      <div class="aip-ex"><span>${esc(t('aip.exT'))}</span>${AIP_EXAMPLES.map((k) => `<button type="button" class="chip" data-aip-ex="${k}">${esc(t(k))}</button>`).join('')}</div>
+      ${err}
+      <div class="aip-foot"><span class="mute">${esc(t('aip.note'))}</span><button class="btn pri" data-aip="go">✦ ${esc(t('aip.go'))}</button></div></div></div>`;
+    setTimeout(() => view.querySelector('#aipDesc')?.focus(), 20);
+  }
+  view.oninput = (e) => { if (e.target.id === 'aipDesc') tb.desc = e.target.value; if (e.target.id === 'aipFolder') tb.folder = e.target.value; };
+  view.onchange = (e) => { const c = e.target.closest('[data-aip-sel]'); if (c) { if (c.checked) tb.sel.add(c.dataset.aipSel); else tb.sel.delete(c.dataset.aipSel); const b = view.querySelector('[data-aip="create"]'); if (b) b.textContent = t('aip.create', { n: tb.sel.size }); } };
+  view.onclick = async (e) => {
+    const ex = e.target.closest('[data-aip-ex]'); if (ex) { tb.desc = t(ex.dataset.aipEx); renderAiProject(tb, group); return; }
+    if (e.target.closest('[data-aip-sel]')) return;
+    const v = e.target.closest('[data-aip-view]'); if (v) { tb.view = v.dataset.aipView; renderAiProject(tb, group); return; }
+    const a = e.target.closest('[data-aip]')?.dataset.aip; if (!a) return;
+    if (a === 'go') generateAiProject(tb, group);
+    else if (a === 'cancel' || a === 'back') { tb.token++; Object.assign(tb, { stage: 'ask', err: '' }); renderAiProject(tb, group); }
+    else if (a === 'again') generateAiProject(tb, group);
+    else if (a === 'create') createAiProject(tb, group);
+    else if (a === 'base') { const dir = await nex.pickFolder({ title: t('gd.where'), defaultPath: tb.base }).catch(() => null); if (dir) { tb.base = dir; renderAiProject(tb, group); } }
+  };
+  view.onkeydown = (e) => { if (e.target.id === 'aipDesc' && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); generateAiProject(tb, group); } };
 }
 /* ---------- painel de testes ---------- */
 const tst = { root: null, loaded: false, busy: false, fws: [], files: {}, results: new Map(), out: '', last: null, open: new Set(), err: '' };
