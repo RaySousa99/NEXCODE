@@ -271,7 +271,7 @@ function createEditorGroup(id) {
   element.className = 'editor-group';
   element.dataset.groupId = id;
   element.innerHTML = `<div class="group-tabbar"><div class="group-tabs" role="tablist"></div><div class="group-actions">
-    <button class="ib" data-group-action="envForm" title="${esc(t('env.open'))}" aria-label="${esc(t('env.open'))}"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2 6.5h12M6 6.5V13"/></svg></button><button class="ib play" data-group-action="run" title="${esc(t('cmd.run'))}"><svg width="15" height="15" viewBox="0 0 18 18"><path d="M5 3l10 6-10 6z" fill="currentColor"/></svg></button><button class="ib play-more" data-group-action="runMenu" title="${esc(t('run.choose'))}" aria-label="${esc(t('run.choose'))}"><svg width="9" height="9" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
+    <button class="ib" data-group-action="preview" title="" aria-label=""><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg></button><button class="ib" data-group-action="envForm" title="${esc(t('env.open'))}" aria-label="${esc(t('env.open'))}"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2 6.5h12M6 6.5V13"/></svg></button><button class="ib play" data-group-action="run" title="${esc(t('cmd.run'))}"><svg width="15" height="15" viewBox="0 0 18 18"><path d="M5 3l10 6-10 6z" fill="currentColor"/></svg></button><button class="ib play-more" data-group-action="runMenu" title="${esc(t('run.choose'))}" aria-label="${esc(t('run.choose'))}"><svg width="9" height="9" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
     <button class="ib stop" data-group-action="stop" title="${esc(t('cmd.stop'))}"><svg width="14" height="14" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="1.5" fill="currentColor"/></svg></button>
     <button class="ib" data-group-action="sitePreview" title="${esc(t('cmd.sitePreview'))}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="2.5" width="9" height="7" rx="1"/><rect x="11.5" y="5.5" width="3" height="6" rx=".8"/><path d="M4 12.5h4M6 9.5v3"/></svg></button>
     <button class="ib" data-group-action="split" aria-pressed="false" title="${esc(t('cmd.splitEditor'))}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="2" width="13" height="12" rx="1.5"/><path d="M8 2v12"/></svg></button>
@@ -1130,6 +1130,7 @@ function onEdit(doc) {
   bpSync(doc);
   if (olOpen && doc.rel === olFor && !doc.big) refreshOutlineSoon(450);
   if (!doc.big) NexExts.onChange(doc.rel, doc.model);
+  previewSoon(doc.rel);
   const was = doc.dirty;
   doc.dirty = doc.model.getAlternativeVersionId() !== doc.saved;
   let redraw = was !== doc.dirty;
@@ -1234,6 +1235,7 @@ function renderGroup(group) {
     else if (tb.kind === 'pkgs') NexPkgs.render(group.view);
     else if (tb.kind === 'env') renderEnv(tb, group);
     else if (tb.kind === 'themeEdit') renderThemeEditor(tb, group);
+    else if (tb.kind === 'preview') renderPreview(tb, group);
     else if (tb.kind === 'image') renderImage(tb.p, group);
     else if (tb.kind === 'site') renderSitePreview(tb, group);
     else if (tb.kind === 'db') renderDbTable(tb, group);
@@ -1262,11 +1264,13 @@ function renderGroupTabs(group) {
   group.actions.querySelector('[data-group-action="runMenu"]').hidden = !P;
   group.actions.querySelector('[data-group-action="stop"]').hidden = !canRun;
   group.actions.querySelector('[data-group-action="envForm"]').hidden = !(tab?.kind === 'file' && ENV_FILE.test(tab.p));
+  const pvKind = tab?.kind === 'file' ? previewKindOf(tab.p) : null, pvBtn = group.actions.querySelector('[data-group-action="preview"]');
+  pvBtn.hidden = !pvKind; if (pvKind) { const lbl = t(pvKind === 'md' ? 'pv.md' : 'pv.table'); pvBtn.title = lbl; pvBtn.setAttribute('aria-label', lbl); }
   group.actions.querySelector('[data-group-action="sitePreview"]').hidden = !(tab?.kind === 'file' && isSiteFile(tab.p));
   group.actions.querySelector('[data-group-action="closeGroup"]').hidden = groups.size < 2;
   group.actions.querySelector('[data-group-action="split"]').setAttribute('aria-pressed', String(groups.size > 1));
   group.tabsEl.innerHTML = group.tabs.map((tb) => {
-    const name = tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'vsx' ? (tb.title || tb.vsxId) : tb.kind === 'nexext' ? (tb.title || tb.view) : tb.kind === 'binary' ? baseName(tb.p) : tb.kind === 'pkgs' ? t('pk.title') : tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.kind === 'themeEdit' ? t('te.tab') : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? (tb.cmp ? `${baseName(tb.leftPath)} ↔ ${baseName(tb.rightPath)}` : `${baseName(tb.path)} (${tb.label})`) : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
+    const name = tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'vsx' ? (tb.title || tb.vsxId) : tb.kind === 'nexext' ? (tb.title || tb.view) : tb.kind === 'binary' ? baseName(tb.p) : tb.kind === 'pkgs' ? t('pk.title') : tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.kind === 'themeEdit' ? t('te.tab') : tb.kind === 'preview' ? `${baseName(tb.src)} · ${t(tb.mode === 'md' ? 'pv.tabMd' : 'pv.tabTable')}` : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? (tb.cmp ? `${baseName(tb.leftPath)} ↔ ${baseName(tb.rightPath)}` : `${baseName(tb.path)} (${tb.label})`) : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
     const dirty = tb.kind === 'file' && docs.get(tb.p)?.dirty;
     const ic = tb.p ? fileIcon(tb.p) : SPECIAL_ICON[tb.kind] || '';
     const title = tb.p ? tb.p + (tb.id === group.previewId ? ` (${t('tab.preview')})` : '') : name;
@@ -1289,6 +1293,7 @@ async function closeTab(id, noSave = false, groupId = focusedGroupId) {
   if (tb.kind === 'image' && tb.ieInst?.isDirty() && !noSave && !(await ask(t('ie.discardT'), t('ie.discardD'), t('ie.discardYes')))) return;
   if (tb.kind === 'image') { tb.ieInst?.destroy(); tb.ieInst = null; tb.ieEl = null; }
   if (tb.kind === 'themeEdit' && !tb.saved && tb.prevTheme) applyTheme(tb.prevTheme);
+  if (tb.kind === 'preview') tb.scrollSub?.dispose();
   if (tb.kind === 'file') {
     const doc = docs.get(tb.p);
     if (doc?.dirty && !noSave && !(await save(tb.p))) return;
@@ -1518,6 +1523,7 @@ groupLayoutEl.addEventListener('click', (event) => {
     else if (action === 'runMenu') openRunMenu(event.target.closest('button'));
     else if (action === 'envForm') { const tb = activeTab(group); if (tb?.p) openEnvEditor(tb.p); }
     else if (action === 'sitePreview') openSitePreview();
+    else if (action === 'preview') { const tb = activeTab(group); if (tb?.p) openPreview(tb.p, group.id); }
     else if (action === 'stop') stop();
     else if (action === 'split') openSplitMenuForGroup(group.id);
     else if (action === 'more') openEditorActionsMenu(event.target.closest('button'));
@@ -3358,6 +3364,7 @@ const CMDS = [
   { id: 'pref.themeNew', t: 'te.cmd', run: () => openThemeEditor(SET.theme, !!T[SET.theme]?.custom) },
   { id: 'help.tour', t: 'tour.cmd', run: () => startTour() },
   { id: 'pref.sync', t: 'sync.cmd', run: () => openSpecial('settings', 'sync') },
+  { id: 'view.preview', t: 'pv.cmd', k: 'Ctrl+Shift+M', run: () => { const tb = focusedTab(); if (tb?.kind === 'file' && previewKindOf(tb.p)) openPreview(tb.p); else toast(t('pv.none'), 'info'); } },
   { id: 'file.closeFolder', t: 'cmd.closeFolder', run: () => closeFolder() },
   { id: 'app.quit', t: 'cmd.quit', run: () => nex.win.quit() },
   { id: 'edit.undo', t: 'cmd.undo', nk: 'Ctrl+Z', run: role('undo', 'undo') },
@@ -3767,6 +3774,109 @@ function setSetting(k, v) {
   if (k === 'theme') { applyTheme(v); if (P?.config) { P.config.tema = v; nex.write(P.root, '.nexcode/projeto.json', JSON.stringify(P.config, null, 2) + '\n'); } for (const group of groups.values()) if (activeTab(group)?.kind === 'settings') group.view.querySelectorAll('.thc').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === v)); }
   for (const tm of terms.values()) { tm.xt.options.fontSize = SET.termFontSize; tm.xt.options.cursorBlink = SET.termCursorBlink; tm.xt.options.fontFamily = FONTS[SET.fontFamily]; }
   fitTerm(); renderStatus();
+}
+/* ---------- prévias: Markdown formatado ao lado e CSV/JSON em tabela ---------- */
+const MD_FILE = /\.(md|markdown|mdx)$/i, TABLE_FILE = /\.(csv|tsv)$/i;
+const previewKindOf = (rel) => (!rel ? null : MD_FILE.test(rel) ? 'md' : TABLE_FILE.test(rel) || /\.json$/i.test(rel) ? 'table' : null);
+function openPreview(rel, groupId = focusedGroupId) {
+  const mode = previewKindOf(rel); if (!mode) return;
+  const id = 'pv:' + rel;
+  const existing = [...groups.values()].find((g) => g.tabs.some((x) => x.id === id));
+  if (existing) { activate(id, false, existing.id); return; }
+  const tab = { id, kind: 'preview', mode, src: rel, sort: null, q: '', limit: 1000 };
+  if (mode === 'md') {
+    // Markdown: ao lado do código, para ver enquanto escreve
+    const other = [...groups.values()].find((g) => g.id !== groupId);
+    const target = other || createEditorSplit(groupId, 'horizontal', false, { empty: true });
+    if (!target) return;
+    target.tabs.push(tab); activate(id, false, target.id); focusedGroupId = groupId; groups.get(groupId)?.editor.focus();
+    return;
+  }
+  const g = groups.get(groupId); g.tabs.splice(g.tabs.findIndex((x) => x.id === g.activeId) + 1, 0, tab);
+  activate(id, true, groupId);
+}
+const previewTimers = new Map();
+function previewSoon(rel) {
+  const targets = [...groups.values()].filter((g) => { const tb = activeTab(g); return tb?.kind === 'preview' && tb.src === rel; });
+  if (!targets.length) return;
+  clearTimeout(previewTimers.get(rel));
+  previewTimers.set(rel, setTimeout(() => { for (const g of targets) if (activeTab(g)?.src === rel) renderPreview(activeTab(g), g, true); }, 250));
+}
+async function previewText(rel) {
+  const d = docs.get(rel); if (d) return d.model.getValue();
+  return isLoose(rel) ? nex.loose.read(rel) : nex.read(P.root, rel);
+}
+const relJoin = (base, href) => { const parts = (base.includes('/') ? base.replace(/\/[^/]*$/, '') + '/' + href : href).split('/'); const out = []; for (const p of parts) { if (p === '..') out.pop(); else if (p && p !== '.') out.push(p); } return out.join('/'); };
+async function renderPreview(tb, group, live = false) {
+  const view = group.view;
+  let text;
+  try { text = await previewText(tb.src); } catch (err) { view.innerHTML = `<div class="pv-err">${esc(errMsg(err))}</div>`; return; }
+  if (activeTab(group) !== tb) return;
+  if (tb.mode === 'md') return renderMarkdown(tb, group, text, live);
+  return renderTableView(tb, group, text);
+}
+function renderMarkdown(tb, group, text, live) {
+  const view = group.view;
+  const prevScroll = view.querySelector('.mdv-wrap')?.scrollTop || 0;
+  const html = DOMPurify.sanitize(marked.parse(text, { gfm: true, breaks: false }), { ADD_ATTR: ['target'] });
+  view.innerHTML = `<div class="mdv-wrap"><article class="mdv">${html || `<p class="mute">${esc(t('pv.empty'))}</p>`}</article></div>`;
+  const wrap = view.querySelector('.mdv-wrap');
+  if (live) wrap.scrollTop = prevScroll;
+  // imagens do projeto (caminho relativo ao .md)
+  for (const img of view.querySelectorAll('img')) {
+    const src = img.getAttribute('src') || '';
+    if (!src || /^(https?:|data:)/i.test(src)) continue;
+    img.removeAttribute('src');
+    const rel = isLoose(tb.src) ? null : relJoin(tb.src, decodeURI(src.split(/[?#]/)[0]));
+    if (rel && P?.files.some((f) => f.p === rel)) nex.dataUrl(P.root, rel).then((u) => { img.src = u; }).catch(() => {});
+  }
+  // blocos de código com as cores do tema
+  for (const code of view.querySelectorAll('pre > code')) {
+    const lang = (/language-([\w+-]+)/.exec(code.className) || [])[1];
+    const id = lang && (monaco.languages.getLanguages().find((l) => l.id === lang || l.aliases?.some((a) => a.toLowerCase() === lang.toLowerCase()) || l.extensions?.includes('.' + lang))?.id);
+    if (id) monaco.editor.colorize(code.textContent.replace(/\n$/, ''), id, { tabSize: 2 }).then((h) => { code.innerHTML = h; code.classList.add('colorized'); }).catch(() => {});
+  }
+  view.onclick = (e) => {
+    const a = e.target.closest('a[href]'); if (!a) return;
+    e.preventDefault();
+    const href = a.getAttribute('href');
+    if (href.startsWith('#')) { const target = view.querySelector(`[id="${CSS.escape(decodeURIComponent(href.slice(1)))}"]`) || [...view.querySelectorAll('h1,h2,h3,h4')].find((h) => h.textContent.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-') === href.slice(1).toLowerCase()); target?.scrollIntoView({ block: 'start' }); return; }
+    if (/^(https?:|mailto:)/i.test(href)) { nex.openUrl(href, SET.browser).catch(() => {}); return; }
+    const rel = relJoin(tb.src, decodeURI(href.split('#')[0]));
+    if (P?.files.some((f) => f.p === rel)) openPath(rel, true, null, true);
+  };
+  // rolar o código rola a prévia junto
+  const ed = [...groups.values()].find((g) => g !== group && g.editor.getModel() === docs.get(tb.src)?.model)?.editor;
+  tb.scrollSub?.dispose();
+  if (ed) tb.scrollSub = ed.onDidScrollChange((ev) => {
+    if (activeTab(group) !== tb || !ev.scrollTopChanged) return;
+    const max = ev.scrollHeight - ed.getLayoutInfo().height, w = group.view.querySelector('.mdv-wrap');
+    if (w && max > 0) w.scrollTop = (ev.scrollTop / max) * (w.scrollHeight - w.clientHeight);
+  });
+}
+function renderTableView(tb, group, text) {
+  const view = group.view;
+  const data = /\.json$/i.test(tb.src) ? NexTable.fromJSON(text) : NexTable.fromCSV(text, /\.tsv$/i.test(tb.src) ? '\t' : undefined);
+  if (!data || !data.headers.length) { view.innerHTML = `<div class="pv-err">${esc(t(/\.json$/i.test(tb.src) ? 'pv.notTable' : 'pv.empty'))}</div>`; return; }
+  const numeric = NexTable.numericCols(data);
+  let rows = NexTable.filterRows(data.rows, tb.q);
+  if (tb.sort) rows = NexTable.sortRows(rows, tb.sort.col, tb.sort.dir, numeric[tb.sort.col]);
+  const shown = rows.slice(0, tb.limit);
+  const sep = { ',': t('pv.sepComma'), ';': t('pv.sepSemi'), '\t': 'Tab', '|': '|' }[data.delim];
+  const head = data.headers.map((h, i) => `<th data-col="${i}" class="${numeric[i] ? 'num' : ''}" aria-sort="${tb.sort?.col === i ? (tb.sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}" title="${esc(t('pv.sortHint'))}">${esc(h)}<span class="tv-arrow">${tb.sort?.col === i ? (tb.sort.dir === 'asc' ? '▲' : '▼') : ''}</span></th>`).join('');
+  const body = shown.map((r, k) => `<tr><td class="tv-n">${k + 1}</td>${data.headers.map((_, c) => { const v = r[c] ?? ''; return `<td class="${numeric[c] ? 'num' : ''}"${v.length > 60 ? ` title="${esc(v.slice(0, 2000))}"` : ''}>${esc(v.length > 200 ? v.slice(0, 200) + '…' : v)}</td>`; }).join('')}</tr>`).join('');
+  const focusQ = document.activeElement?.id === 'tvQ', pos = focusQ ? document.activeElement.selectionStart : 0;
+  view.innerHTML = `<div class="tv"><div class="tv-bar"><input class="t" id="tvQ" placeholder="${esc(t('pv.filter'))}" value="${esc(tb.q)}" spellcheck="false"><span class="tv-info">${esc(t('pv.info', { r: rows.length.toLocaleString(), t: data.rows.length.toLocaleString(), c: data.headers.length }))}${sep ? ' · ' + esc(t('pv.sep', { s: sep })) : ''}</span><button class="btn sm" data-tv="source">${esc(t('pv.source'))}</button></div>
+    <div class="tv-scroll"><table class="tv-t"><thead><tr><th class="tv-n">#</th>${head}</tr></thead><tbody>${body}</tbody></table>${rows.length > shown.length ? `<button class="btn sm tv-more" data-tv="more">${esc(t('pv.more', { n: Math.min(1000, rows.length - shown.length).toLocaleString() }))}</button>` : ''}</div></div>`;
+  if (focusQ) { const q = view.querySelector('#tvQ'); q.focus(); q.setSelectionRange(pos, pos); }
+  view.oninput = (e) => { if (e.target.id === 'tvQ') { tb.q = e.target.value; tb.limit = 1000; renderTableView(tb, group, text); } };
+  view.onclick = (e) => {
+    const th = e.target.closest('th[data-col]');
+    if (th) { const col = +th.dataset.col; tb.sort = tb.sort?.col !== col ? { col, dir: 'asc' } : tb.sort.dir === 'asc' ? { col, dir: 'desc' } : null; renderTableView(tb, group, text); return; }
+    const b = e.target.closest('[data-tv]'); if (!b) return;
+    if (b.dataset.tv === 'more') { tb.limit += 1000; renderTableView(tb, group, text); }
+    else if (b.dataset.tv === 'source') openPath(tb.src, true, null, true, group.id);
+  };
 }
 /* ---------- editor de temas ---------- */
 const TE_UI = [['bg', 'te.bg'], ['ink', 'te.ink'], ['mute', 'te.mute'], ['acc', 'te.acc'], ['acc2', 'te.acc2'], ['status', 'te.status']];

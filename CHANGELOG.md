@@ -1,5 +1,9 @@
 # Histórico de versões
 
+## Próxima versão (ainda não publicada)
+- Prévia do Markdown (botão do olho no topo do arquivo ou Ctrl+Shift+M): o .md aparece formatado ao lado do código e muda enquanto você digita, com as imagens do projeto, blocos de código coloridos com o tema, tabelas, listas de tarefas, links que abrem outros .md do projeto e rolagem junto com o código. Scripts e códigos perigosos dentro do Markdown são removidos.
+- CSV, TSV e JSON como tabela (mesmo botão): detecta o separador (vírgula, ponto e vírgula do Excel ou Tab), entende números como 1.234,56 e R$ 12,50, ordena clicando na coluna (números em ordem de número), filtra as linhas e mostra até mil linhas por vez. JSON que é uma lista de itens (ou um objeto com uma lista dentro) vira tabela.
+
 ## 0.6.1 — dezembro de 2026
 - Correção: o terminal aparecia sem a linha de comando (só um pedacinho no topo do painel) ao reabrir o projeto e depois de fechar outro terminal; só voltava criando um terminal novo no +. O problema veio da barra de busca do terminal da 0.5.2.
 
