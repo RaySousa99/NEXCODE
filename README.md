@@ -3,7 +3,7 @@
 Editor de código multi-linguagem para Windows, feito com Electron e o mesmo editor do VS Code (Monaco).
 Cria projetos prontos, instala o que cada linguagem precisa, roda o código num terminal de verdade e ajuda a digitar com sugestões e correções automáticas.
 
-**Versão atual:** 0.5.2 · gratuito
+**Versão atual:** 0.6.0 · gratuito
 
 ![NEXCODE rodando um projeto Django com editor dividido, terminal e sugestão de linha inteira](docs/capa.webp)
 
@@ -49,6 +49,19 @@ O NEXCODE instalado confere os Releases ao abrir e a cada 4 horas, baixa a vers�
 - **Painel do Django:** servidor, migrações, apps, superusuário, banco de dados, pacotes do pip e ferramentas, sem digitar comandos.
 - **Git visual:** histórico em gráfico, comparação lado a lado e resolução de conflitos com botões.
 - **Configurações** em seções, com pesquisa, e exportar/importar para outro computador. **Boas-vindas** com as novidades de cada versão (abre sozinha depois de atualizar).
+
+## Novidades da 0.6.0
+
+- IA enquanto digita: quando não há sugestão do NEXCODE, a IA conectada sugere o resto do código em cinza (Tab aceita). Liga em Configurações > Sugestões e correção.
+- Formatar documento (Shift+Alt+F) em qualquer linguagem e Organizar imports (Shift+Alt+O) em JavaScript, TypeScript e Python.
+- Recuperar alterações não salvas depois de o NEXCODE ou o PC desligar de repente, e opção de salvar ao trocar de aba ou janela.
+- Git: mensagem de commit escrita pela IA, branch na barra de status (trocar e criar) e Pull Request no GitHub sem sair do editor.
+- Tarefas no Explorador: seus comandos favoritos do projeto com um clique, com sugestões do package.json, Django, Python e outros.
+- Abas fixadas, Ctrl+Shift+T reabre a aba fechada e o mapa do código mostra erros, avisos e alterações do Git.
+- Editor de temas com prévia ao vivo e aviso de contraste; exportar e importar temas.
+- Configurações mostram o que você mudou (volta ao padrão com um clique), atalhos avisam repetidos e importam do VS Code, e um tour para quem está começando.
+- Configurações na nuvem pela sua conta do GitHub (Gist secreto): tema, atalhos e extensões em todos os seus computadores.
+- Projetos com até 150 mil arquivos (antes parava em 5 mil sem avisar) e arquivos de até 50 MB abrem sem travar.
 
 ## Novidades da 0.5.2
 

@@ -1,7 +1,7 @@
 // NEXCODE — dados: linguagens, combinações, extensões, temas e novidades
 (() => {
 const SC = '<' + '/script>';
-const VERSION = '0.5.2';
+const VERSION = '0.6.0';
 
 /* rt: o que precisa estar instalado · check: comando para verificar · install: como instalar */
 const LANGS = [
@@ -154,6 +154,18 @@ const RUN = {
 };
 
 const CHANGELOG = [
+  { v: '0.6.0', date: 'dezembro de 2026', title: 'IA enquanto digita, Git completo, temas próprios e configurações na nuvem', items: [
+    "IA enquanto digita: quando não há sugestão do NEXCODE, a IA conectada sugere o resto do código em cinza (Tab aceita). Liga em Configurações > Sugestões e correção.",
+    "Formatar documento (Shift+Alt+F) em qualquer linguagem e Organizar imports (Shift+Alt+O) em JavaScript, TypeScript e Python.",
+    "Recuperar alterações não salvas depois de o NEXCODE ou o PC desligar de repente, e opção de salvar ao trocar de aba ou janela.",
+    "Git: mensagem de commit escrita pela IA, branch na barra de status (trocar e criar) e Pull Request no GitHub sem sair do editor.",
+    "Tarefas no Explorador: seus comandos favoritos do projeto com um clique, com sugestões do package.json, Django, Python e outros.",
+    "Abas fixadas, Ctrl+Shift+T reabre a aba fechada e o mapa do código mostra erros, avisos e alterações do Git.",
+    "Editor de temas com prévia ao vivo e aviso de contraste; exportar e importar temas.",
+    "Configurações mostram o que você mudou (volta ao padrão com um clique), atalhos avisam repetidos e importam do VS Code, e um tour para quem está começando.",
+    "Configurações na nuvem pela sua conta do GitHub (Gist secreto): tema, atalhos e extensões em todos os seus computadores.",
+    "Projetos com até 150 mil arquivos (antes parava em 5 mil sem avisar) e arquivos de até 50 MB abrem sem travar."
+  ] },
   { v: '0.5.2', date: 'dezembro de 2026', title: 'Tela inicial nova, Git com um clique e ferramentas do projeto', items: [
     "Tela inicial nova com \"Continuar de onde parou\" (último projeto e arquivos abertos), recentes com linguagens e atalhos para criar, abrir e clonar.",
     "Estrutura do arquivo no Explorador: funções, classes, seções e seletores do arquivo aberto, com filtro e clique para ir até o item.",
