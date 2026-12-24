@@ -1,6 +1,6 @@
 # Histórico de versões
 
-## Próxima versão (ainda não publicada)
+## 0.6.1 — dezembro de 2026
 - Correção: o terminal aparecia sem a linha de comando (só um pedacinho no topo do painel) ao reabrir o projeto e depois de fechar outro terminal; só voltava criando um terminal novo no +. O problema veio da barra de busca do terminal da 0.5.2.
 
 ## 0.6.0 — dezembro de 2026

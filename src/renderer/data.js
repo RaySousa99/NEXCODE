@@ -1,7 +1,7 @@
 // NEXCODE — dados: linguagens, combinações, extensões, temas e novidades
 (() => {
 const SC = '<' + '/script>';
-const VERSION = '0.6.0';
+const VERSION = '0.6.1';
 
 /* rt: o que precisa estar instalado · check: comando para verificar · install: como instalar */
 const LANGS = [
@@ -154,6 +154,9 @@ const RUN = {
 };
 
 const CHANGELOG = [
+  { v: '0.6.1', date: 'dezembro de 2026', title: 'Correção do terminal', items: [
+    "Correção: o terminal aparecia sem a linha de comando ao reabrir o projeto e depois de fechar outro terminal (só voltava criando um novo no +)."
+  ] },
   { v: '0.6.0', date: 'dezembro de 2026', title: 'IA enquanto digita, Git completo, temas próprios e configurações na nuvem', items: [
     "IA enquanto digita: quando não há sugestão do NEXCODE, a IA conectada sugere o resto do código em cinza (Tab aceita). Liga em Configurações > Sugestões e correção.",
     "Formatar documento (Shift+Alt+F) em qualquer linguagem e Organizar imports (Shift+Alt+O) em JavaScript, TypeScript e Python.",
