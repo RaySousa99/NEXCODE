@@ -887,6 +887,28 @@ ipcMain.handle('keys:readVscode', async () => {
 ipcMain.handle('sync:enable', (_e, content) => sync.enable(String(content || '')));
 ipcMain.handle('sync:push', async (_e, id, content) => { await sync.ready(); return sync.push(id, String(content || '')); });
 ipcMain.handle('sync:pull', async (_e, id) => { await sync.ready(); return sync.pull(id); });
+/* painel de testes: roda o comando da ferramenta do projeto e devolve o relatório */
+let testsChild = null;
+const TEST_CMD = /^(node --test\b|npx --no-install (jest|vitest)\b|("[^"]+"|[^\s"]+) -m pytest\b)/;
+ipcMain.handle('tests:run', async (_e, root, cmd) => {
+  const cwd = projectPath(root, '');
+  if (typeof cmd !== 'string' || !TEST_CMD.test(cmd) || /[;&|`$<>]/.test(cmd.replace(/"[^"]*"/g, ''))) throw new Error('Comando de teste inválido.');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nextest-'));
+  const report = path.join(dir, 'relatorio.' + (/jest\b/.test(cmd) ? 'json' : 'xml'));
+  const full = cmd.replace('{REPORT}', '"' + report + '"');
+  const t0 = Date.now();
+  try {
+    const r = await new Promise((resolve) => {
+      testsChild = exec(full, { cwd, timeout: 10 * 60 * 1000, windowsHide: true, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1', CI: '1' } }, (err, stdout, stderr) => {
+        resolve({ code: err ? (err.killed ? 'stopped' : err.code ?? 1) : 0, out: (String(stdout || '') + String(stderr || '')).slice(-20000) });
+      });
+    });
+    let text = '';
+    try { text = fs.readFileSync(report, 'utf8'); } catch {}
+    return { ...r, report: text, ms: Date.now() - t0, cmd: full };
+  } finally { testsChild = null; fs.rmSync(dir, { recursive: true, force: true }); }
+});
+ipcMain.handle('tests:stop', () => { if (testsChild) { try { process.platform === 'win32' ? exec(`taskkill /pid ${testsChild.pid} /T /F`) : testsChild.kill('SIGTERM'); } catch {} } return true; });
 ipcMain.handle('recovery:put', (_e, entry) => { try { return recovery.put(entry); } catch (err) { report.logError('cópia de segurança', err); return false; } });
 ipcMain.handle('recovery:drop', (_e, key) => recovery.drop(key));
 ipcMain.handle('recovery:pending', (_e, where) => {

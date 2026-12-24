@@ -2,6 +2,7 @@
 
 ## Próxima versão (ainda não publicada)
 - Prévia do Markdown (botão do olho no topo do arquivo ou Ctrl+Shift+M): o .md aparece formatado ao lado do código e muda enquanto você digita, com as imagens do projeto, blocos de código coloridos com o tema, tabelas, listas de tarefas, links que abrem outros .md do projeto e rolagem junto com o código. Scripts e códigos perigosos dentro do Markdown são removidos.
+- Painel de testes (ícone do frasco na barra lateral): encontra os testes do projeto (Jest, Vitest, node --test e pytest), mostra por arquivo e por grupo (describe/classe), roda todos, um arquivo ou um teste só, e mostra ✓ passou, ✗ falhou e ○ pulado com o tempo de cada um e a mensagem do erro. No código aparece "▶ Rodar teste · passou/falhou" em cima de cada teste e ✓/✗ na margem. Botão Parar, saída completa no painel e no canal "Testes" da Saída. Salvar um arquivo de teste atualiza a lista.
 - CSV, TSV e JSON como tabela (mesmo botão): detecta o separador (vírgula, ponto e vírgula do Excel ou Tab), entende números como 1.234,56 e R$ 12,50, ordena clicando na coluna (números em ordem de número), filtra as linhas e mostra até mil linhas por vez. JSON que é uma lista de itens (ou um objeto com uma lista dentro) vira tabela.
 
 ## 0.6.1 — dezembro de 2026

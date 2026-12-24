@@ -1090,6 +1090,7 @@ async function openPath(rel, pin = false, line = null, focus = false, groupId = 
       docs.set(rel, doc);
       if (!loose) nex.history.add(P.root, rel, model.getValue(), 'open').catch(() => {});
       if (!loose && !big) setTimeout(() => NexExts.onOpen(rel, model), 0);
+      if (tst.files[rel]) setTimeout(markTestsInEditors, 0);
     }
   }
   if (!group.tabs.some((x) => x.id === id)) {
@@ -1208,7 +1209,7 @@ async function save(rel, manual = false) {
   const editor = [...groups.values()].map((group) => group.editor).find((candidate) => candidate.getModel() === d.model);
   if (manual && (SET.formatOnSave || NexExts.formatsOnSave(d.model)) && editor) { try { await formatDocument(editor, { quiet: true }); } catch {} }
   const v = d.model.getAlternativeVersionId();
-  try { const text = d.model.getValue(); await nex.write(P.root, d.rel, text); nex.history.add(P.root, d.rel, text, 'save').then(() => refreshTimelineSoon(d.rel)).catch(() => {}); NexExts.onSave(d.rel, d.model); if (/(^|\/)(package\.json|manage\.py|pubspec\.yaml|Cargo\.toml|go\.mod|Makefile)$|\.(py|csproj)$/.test(d.rel)) { runPlanCache = null; refreshRunHint(); } d.saved = v; d.dirty = d.model.getAlternativeVersionId() !== v; backupDone(d); renderTabs(); if (sideView === 'scm') refreshScm(); return !d.dirty; }
+  try { const text = d.model.getValue(); await nex.write(P.root, d.rel, text); nex.history.add(P.root, d.rel, text, 'save').then(() => refreshTimelineSoon(d.rel)).catch(() => {}); NexExts.onSave(d.rel, d.model); if (/(^|\/)(package\.json|manage\.py|pubspec\.yaml|Cargo\.toml|go\.mod|Makefile)$|\.(py|csproj)$/.test(d.rel)) { runPlanCache = null; refreshRunHint(); } d.saved = v; d.dirty = d.model.getAlternativeVersionId() !== v; backupDone(d); renderTabs(); if (sideView === 'scm') refreshScm(); if (tst.loaded && (tst.files[d.rel] || testFwOf(d.rel))) testsFileChanged(d.rel, text); return !d.dirty; }
   catch (err) { toast(errMsg(err) === 'NEXCODE_PROJECT_GONE' ? t('proj.goneSave') : t('t.saveFail', { e: errMsg(err) }), 'err'); return false; }
 }
 const saveActive = () => { const tb = focusedTab(); if (tb?.kind === 'file') save(tb.p, true); };
@@ -1845,6 +1846,7 @@ async function openProject(root, { openMain = false } = {}) {
   setTimeout(() => checkRecovery({ root }), 400);
   if (P.truncated) toast(t('big.truncated', { n: P.files.length.toLocaleString() }), 'info', 9000);
   renderTasks(); refreshBranch();
+  Object.assign(tst, { loaded: false, files: {}, results: new Map(), out: '', last: null, err: '' }); if (sideView === 'tests') discoverTests();
   // o terminal "▶ Executar" não volta (o servidor que rodava nele já parou); os outros voltam com o mesmo tipo (PowerShell, CMD…)
   if (termCount) (async () => { for (let i = 0; i < termCount && P?.root === projectRoot; i++) await newTerminal(ps.termShells?.[i] || undefined); if (ps?.panelView && ps.panelView !== 'terminal') selectPanel(ps.panelView); })().catch((err) => console.error(err));
   return true;
@@ -2543,12 +2545,13 @@ let searchScope = '';
 function showSide(v) {
   sideView = v; document.body.classList.remove('noside');
   $$('.act [data-v]').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-  $('#vFiles').hidden = v !== 'files'; $('#vSearch').hidden = v !== 'search'; $('#vExt').hidden = v !== 'ext'; $('#vScm').hidden = v !== 'scm'; $('#vDjango').hidden = v !== 'django'; $('#vAi').hidden = v !== 'ai'; $('#vDebug').hidden = v !== 'debug';
+  $('#vFiles').hidden = v !== 'files'; $('#vSearch').hidden = v !== 'search'; $('#vExt').hidden = v !== 'ext'; $('#vScm').hidden = v !== 'scm'; $('#vDjango').hidden = v !== 'django'; $('#vAi').hidden = v !== 'ai'; $('#vDebug').hidden = v !== 'debug'; $('#vTests').hidden = v !== 'tests';
   requestAnimationFrame(() => { layoutEditors(); fitTerm(); });
   if (v === 'search') setTimeout(() => $('#sIn').focus(), 20);
   if (v === 'scm') refreshScm();
   if (v === 'django') refreshDjango();
   if (v === 'debug') renderDebugView();
+  if (v === 'tests') { if (!tst.loaded || tst.root !== P?.root) discoverTests(); else renderTests(); }
   if (v === 'ai') { NexAI.render(); setTimeout(() => $('#aiInput')?.focus(), 30); }
   saveProjectState();
 }
@@ -3365,6 +3368,9 @@ const CMDS = [
   { id: 'help.tour', t: 'tour.cmd', run: () => startTour() },
   { id: 'pref.sync', t: 'sync.cmd', run: () => openSpecial('settings', 'sync') },
   { id: 'view.preview', t: 'pv.cmd', k: 'Ctrl+Shift+M', run: () => { const tb = focusedTab(); if (tb?.kind === 'file' && previewKindOf(tb.p)) openPreview(tb.p); else toast(t('pv.none'), 'info'); } },
+  { id: 'view.tests', t: 'tst.title', run: () => showSide('tests') },
+  { id: 'test.all', t: 'tst.runAll', run: () => runTests({}) },
+  { id: 'test.file', t: 'tst.runFile', run: () => { const tb = focusedTab(); const fw = tb?.p && testFwOf(tb.p); if (fw) runTests({ fw, files: [tb.p] }); else toast(t('tst.notTestFile'), 'info'); } },
   { id: 'file.closeFolder', t: 'cmd.closeFolder', run: () => closeFolder() },
   { id: 'app.quit', t: 'cmd.quit', run: () => nex.win.quit() },
   { id: 'edit.undo', t: 'cmd.undo', nk: 'Ctrl+Z', run: role('undo', 'undo') },
@@ -3775,6 +3781,125 @@ function setSetting(k, v) {
   for (const tm of terms.values()) { tm.xt.options.fontSize = SET.termFontSize; tm.xt.options.cursorBlink = SET.termCursorBlink; tm.xt.options.fontFamily = FONTS[SET.fontFamily]; }
   fitTerm(); renderStatus();
 }
+/* ---------- painel de testes ---------- */
+const tst = { root: null, loaded: false, busy: false, fws: [], files: {}, results: new Map(), out: '', last: null, open: new Set(), err: '' };
+const testFwOf = (rel) => tst.fws.find((fw) => NexTests.testFiles(fw, [{ p: rel }]).length);
+async function discoverTests() {
+  if (!P) { tst.loaded = false; renderTests(); return; }
+  const root = P.root;
+  let pkg = null;
+  if (P.files.some((f) => f.p === 'package.json')) { try { pkg = JSON.parse(await nex.read(root, 'package.json')); } catch {} }
+  const fws = NexTests.detect(pkg, P.files);
+  const files = {};
+  for (const fw of fws) for (const rel of NexTests.testFiles(fw, P.files).slice(0, 400)) files[rel] = { fw, tests: [] };
+  const rels = Object.keys(files);
+  for (let i = 0; i < rels.length; i += 24) {
+    const batch = rels.slice(i, i + 24);
+    const texts = await Promise.all(batch.map((r) => Promise.resolve(docs.get(r)?.model.getValue() ?? nex.read(root, r)).catch(() => '')));
+    batch.forEach((r, k) => { files[r].tests = files[r].fw === 'pytest' ? NexTests.parsePy(texts[k] || '') : NexTests.parseJs(texts[k] || ''); });
+  }
+  if (P?.root !== root) return;
+  Object.assign(tst, { root, loaded: true, fws, files });
+  for (const [rel, f] of Object.entries(files)) if (!f.tests.length) delete files[rel];
+  renderTests(); markTestsInEditors();
+}
+const tKey = (fw, rel, tt) => NexTests.testKey(fw, rel, tt);
+function testsFileChanged(rel, text) {
+  const fw = tst.files[rel]?.fw || testFwOf(rel); if (!fw) return;
+  const tests = fw === 'pytest' ? NexTests.parsePy(text) : NexTests.parseJs(text);
+  if (tests.length) tst.files[rel] = { fw, tests }; else delete tst.files[rel];
+  renderTests(); markTestsInEditors();
+}
+function statusOf(fw, rel, tt) { return tst.results.get(tKey(fw, rel, tt)) || null; }
+const ST_ICON = { passed: '<span class="ts ok" aria-label="passou">✓</span>', failed: '<span class="ts bad" aria-label="falhou">✗</span>', skipped: '<span class="ts skip" aria-label="pulado">○</span>', none: '<span class="ts none" aria-hidden="true">•</span>', run: '<span class="ts run" aria-label="rodando"></span>' };
+function renderTests() {
+  const box = $('#tstView'); if (!box || $('#vTests').hidden) return;
+  if (!P) { box.innerHTML = `<div class="tst-empty">${esc(t('tst.noProject'))}</div>`; return; }
+  const files = Object.entries(tst.files);
+  const all = files.flatMap(([rel, f]) => f.tests.map((tt) => statusOf(f.fw, rel, tt)?.status || 'none'));
+  const count = (st) => all.filter((x) => x === st).length;
+  const head = `<header class="tst-head"><h2>${esc(t('tst.title'))}</h2><button class="ib" data-tst="refresh" title="${esc(t('tst.refresh'))}" aria-label="${esc(t('tst.refresh'))}">↻</button>${tst.busy ? `<button class="btn sm" data-tst="stop">${esc(t('tst.stop'))}</button>` : `<button class="btn pri sm" data-tst="all"${files.length ? '' : ' disabled'}>▶ ${esc(t('tst.runAll'))}</button>`}</header>`;
+  if (!tst.loaded) { box.innerHTML = head + `<div class="tst-empty">${esc(t('tst.loading'))}</div>`; return; }
+  if (!files.length) { box.innerHTML = head + `<div class="tst-empty">${esc(t('tst.none'))}</div>`; return; }
+  const sum = tst.last ? `<div class="tst-sum${count('failed') ? ' bad' : ''}">${tst.busy ? esc(t('tst.running')) : esc(t('tst.sum', { p: count('passed'), f: count('failed'), s: count('skipped'), ms: (tst.last.ms / 1000).toFixed(1).replace('.', ',') }))}</div>` : `<div class="tst-sum mute">${esc(t('tst.found', { n: all.length, f: files.length, fw: tst.fws.map((x) => ({ jest: 'Jest', vitest: 'Vitest', node: 'node --test', pytest: 'pytest' })[x]).join(', ') }))}</div>`;
+  const rows = files.map(([rel, f]) => {
+    const sts = f.tests.map((tt) => statusOf(f.fw, rel, tt)?.status || 'none');
+    const fileSt = tst.busy && tst.running?.has(rel) ? 'run' : sts.includes('failed') ? 'failed' : sts.every((x) => x === 'passed' || x === 'skipped') && sts.includes('passed') ? 'passed' : 'none';
+    const open = tst.open.has(rel) || sts.includes('failed');
+    const tests = open ? f.tests.map((tt, i) => {
+      const r = statusOf(f.fw, rel, tt), st = tst.busy && tst.running?.has(rel) ? 'run' : r?.status || (tt.skip ? 'skipped' : 'none');
+      return `<div class="tst-t" data-tst-open="${esc(rel)}" data-line="${tt.line}">${ST_ICON[st]}<span class="tst-n">${tt.suite.length ? `<small>${esc(tt.suite.join(' › '))} › </small>` : ''}${esc(tt.name)}</span>${r?.ms ? `<em>${r.ms} ms</em>` : ''}<button class="ib tst-play" data-tst-one="${esc(rel)}" data-i="${i}" title="${esc(t('tst.runOne'))}" aria-label="${esc(t('tst.runOne'))}">▶</button></div>${r?.status === 'failed' && r.message ? `<pre class="tst-msg">${esc(r.message.slice(0, 1500))}</pre>` : ''}`;
+    }).join('') : '';
+    return `<div class="tst-f"><div class="tst-fh" data-tst-toggle="${esc(rel)}">${CHEV_OF(open)}${ST_ICON[fileSt]}<span class="tst-fn" title="${esc(rel)}">${esc(baseName(rel))}<small>${esc(rel.includes('/') ? rel.replace(/\/[^/]*$/, '') : '')}</small></span><em>${f.tests.length}</em><button class="ib tst-play" data-tst-file="${esc(rel)}" title="${esc(t('tst.runFile'))}" aria-label="${esc(t('tst.runFile'))}">▶</button></div>${tests}</div>`;
+  }).join('');
+  box.innerHTML = head + sum + (tst.err ? `<div class="tst-err">${esc(tst.err)}</div>` : '') + `<div class="tst-list">${rows}</div>${tst.out ? `<details class="tst-out"><summary>${esc(t('tst.output'))}</summary><pre>${esc(tst.out.slice(-8000))}</pre></details>` : ''}`;
+}
+const CHEV_OF = (open) => `<svg class="chev${open ? ' open' : ''}" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" fill="none"/></svg>`;
+async function runTests({ fw, files, name, suite } = {}) {
+  if (!P) { toast(t('t.noProject'), 'info'); return; }
+  if (tst.busy) return;
+  if (!tst.loaded || tst.root !== P.root) await discoverTests();
+  const groups2 = fw ? [{ fw, files: files || [] }] : tst.fws.map((x) => ({ fw: x, files: [] }));
+  if (!groups2.length) { toast(t('tst.none'), 'info', 6000); return; }
+  if (SET.saveBeforeRun) await saveAll();
+  showSide('tests');
+  tst.busy = true; tst.err = ''; tst.running = new Set(groups2.flatMap((g) => g.files.length ? g.files : Object.keys(tst.files).filter((r) => tst.files[r].fw === g.fw)));
+  tst.last = tst.last || { ms: 0 }; renderTests();
+  let total = 0, outs = [];
+  try {
+    for (const g of groups2) {
+      const py = P.venv ? (WIN ? '.venv\\Scripts\\python.exe' : '.venv/bin/python') : (WIN ? 'python' : 'python3');
+      const cmd = NexTests.commandFor(g.fw, { files: g.files, name, suite, py, all: Object.keys(tst.files).filter((r) => tst.files[r].fw === g.fw) });
+      logOutput('tests', t('out.running', { c: cmd }) + '\n');
+      let r;
+      try { r = await nex.tests.run(P.root, cmd); } catch (err) { tst.err = errMsg(err); break; }
+      total += r.ms; outs.push(r.out);
+      logOutput('tests', r.out + '\n');
+      const results = g.fw === 'jest' ? NexTests.parseJest(r.report, P.root) : NexTests.parseJUnit(r.report);
+      if (!results.length && r.code !== 0) tst.err = r.code === 'stopped' ? t('tst.stopped') : t(/not found|não é reconhecido|ENOENT|No module named pytest|could not determine executable/i.test(r.out) ? 'tst.missing' : 'tst.noReport', { fw: g.fw });
+      // rodando um teste só, as ferramentas podem marcar os outros como pulados: só o teste escolhido muda
+      for (const res of results) if (!name || res.name === name) tst.results.set(NexTests.resultKey(g.fw, res), res);
+    }
+  } finally {
+    tst.busy = false; tst.running = null; tst.out = outs.join('\n').trim(); tst.last = { ms: total };
+    renderTests(); markTestsInEditors();
+  }
+  const sum = NexTests.summary([...tst.results.values()]);
+  if (sum.failed) toast(t('tst.failedToast', { n: sum.failed }), 'err', 5000);
+}
+/* marcas ✓/✗ na margem e "▶ Rodar" em cima de cada teste */
+const testDecos = new Map();
+function markTestsInEditors() {
+  for (const [rel, d] of docs) {
+    const f = tst.files[rel];
+    const decs = !f ? [] : f.tests.map((tt) => { const st = statusOf(f.fw, rel, tt)?.status; return st ? { range: new monaco.Range(tt.line, 1, tt.line, 1), options: { glyphMarginClassName: 'tglyph ' + st, glyphMarginHoverMessage: { value: t('tst.st.' + st) } } } : null; }).filter(Boolean);
+    testDecos.set(rel, d.model.deltaDecorations(testDecos.get(rel) || [], decs));
+  }
+  codeLensEmitter.fire();
+}
+const codeLensEmitter = new monaco.Emitter();
+monaco.editor.registerCommand('nex.test.run', (_acc, rel, i) => { const f = tst.files[rel], tt = f?.tests[i]; if (tt) runTests({ fw: f.fw, files: [rel], name: tt.name, suite: tt.suite }); });
+for (const lang of ['javascript', 'typescript', 'python']) monaco.languages.registerCodeLensProvider(lang, {
+  onDidChange: codeLensEmitter.event,
+  provideCodeLenses(model) {
+    const rel = [...docs].find(([, d]) => d.model === model)?.[0], f = rel && tst.files[rel];
+    if (!f) return { lenses: [], dispose() {} };
+    return { lenses: f.tests.map((tt, i) => { const r = statusOf(f.fw, rel, tt); return { range: new monaco.Range(tt.line, 1, tt.line, 1), command: { id: 'nex.test.run', title: '▶ ' + t('tst.runOne') + (r ? ' · ' + t('tst.st.' + r.status) : ''), arguments: [rel, i] } }; }), dispose() {} };
+  },
+  resolveCodeLens: (_m, l) => l
+});
+$('#tstView')?.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tst]');
+  if (b) { const a = b.dataset.tst; if (a === 'all') runTests({}); else if (a === 'stop') nex.tests.stop(); else if (a === 'refresh') { tst.loaded = false; discoverTests(); } return; }
+  const one = e.target.closest('[data-tst-one]');
+  if (one) { const rel = one.dataset.tstOne, f = tst.files[rel], tt = f?.tests[+one.dataset.i]; if (tt) runTests({ fw: f.fw, files: [rel], name: tt.name, suite: tt.suite }); return; }
+  const file = e.target.closest('[data-tst-file]');
+  if (file) { const rel = file.dataset.tstFile; runTests({ fw: tst.files[rel].fw, files: [rel] }); return; }
+  const tog = e.target.closest('[data-tst-toggle]');
+  if (tog) { const rel = tog.dataset.tstToggle; if (tst.open.has(rel)) tst.open.delete(rel); else tst.open.add(rel); renderTests(); return; }
+  const op = e.target.closest('[data-tst-open]');
+  if (op) openPath(op.dataset.tstOpen, true, +op.dataset.line, true);
+});
 /* ---------- prévias: Markdown formatado ao lado e CSV/JSON em tabela ---------- */
 const MD_FILE = /\.(md|markdown|mdx)$/i, TABLE_FILE = /\.(csv|tsv)$/i;
 const previewKindOf = (rel) => (!rel ? null : MD_FILE.test(rel) ? 'md' : TABLE_FILE.test(rel) || /\.json$/i.test(rel) ? 'table' : null);
