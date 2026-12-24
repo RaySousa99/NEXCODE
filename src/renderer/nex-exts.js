@@ -162,7 +162,7 @@
     const before = gitBase.get(rel);
     if (before == null) { d.gitIds = model.deltaDecorations(d.gitIds || [], []); return; }
     const decs = [];
-    const mark = (line, kind) => decs.push({ range: new A.monaco.Range(line, 1, line, 1), options: kind === 'del' ? { linesDecorationsClassName: 'nx-git-del', overviewRuler: { color: '#e5534b', position: 4 } } : { isWholeLine: true, linesDecorationsClassName: 'nx-git-' + kind, overviewRuler: { color: kind === 'add' ? '#3fb950' : '#2f81f7', position: 4 } } });
+    const mark = (line, kind) => decs.push({ range: new A.monaco.Range(line, 1, line, 1), options: kind === 'del' ? { linesDecorationsClassName: 'nx-git-del', overviewRuler: { color: '#e5534b', position: 4 }, minimap: { color: '#e5534b', position: 2 } } : { isWholeLine: true, linesDecorationsClassName: 'nx-git-' + kind, overviewRuler: { color: kind === 'add' ? '#3fb950' : '#2f81f7', position: 4 }, minimap: { color: kind === 'add' ? '#3fb950' : '#2f81f7', position: 2 } } });
     for (const h of gitHunks(String(before).replace(/\r\n/g, '\n'), model.getValue().replace(/\r\n/g, '\n'))) {
       if (!h.added) { mark(Math.max(1, Math.min(h.line, model.getLineCount())), 'del'); continue; }
       for (let i = 0; i < h.added; i++) mark(h.line + i, i < h.removed ? 'mod' : 'add');

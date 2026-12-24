@@ -130,6 +130,7 @@ contextBridge.exposeInMainWorld('nex', {
     models: (provider) => ipcRenderer.invoke('ai:models', provider),
     clearKey: (provider) => ipcRenderer.invoke('ai:clearKey', provider),
     stream: (id, body, provider) => ipcRenderer.invoke('ai:stream', id, body, provider),
+    complete: (req, provider, model) => ipcRenderer.invoke('ai:complete', req, provider, model),
     abort: (id) => ipcRenderer.invoke('ai:abort', id),
     run: (root, command) => ipcRenderer.invoke('ai:run', root, command),
     onEvent: (fn) => ipcRenderer.on('ai:event', (_e, payload) => fn(payload))

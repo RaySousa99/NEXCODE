@@ -26,13 +26,13 @@ if (WIN) document.body.classList.add('win');
 const store = await nex.store.get();
 const FONTS = { cascadia: '"Cascadia Code", "Cascadia Mono", Consolas, monospace', consolas: 'Consolas, "Courier New", monospace', jetbrains: '"JetBrains Mono", Consolas, monospace', fira: '"Fira Code", Consolas, monospace' };
 const DEF = { termSuggest: true, runOpenBrowser: true, iconTheme: '',
-  lang: 'pt', fontSize: 14, fontFamily: 'cascadia', tabSize: 2, wrap: false, minimap: true, lineNumbers: true, cursorStyle: 'line', smoothCaret: true,
+  lang: 'pt', fontSize: 14, fontFamily: 'cascadia', tabSize: 2, wrap: false, minimap: true, minimapSize: 'normal', lineNumbers: true, cursorStyle: 'line', smoothCaret: true,
   inlineSuggest: true, suggestions: true, autoCloseBrackets: true, autoHtmlClose: true, autoHtmlTags: true, autoFixTypos: true, autoSemicolon: true, autoCloseLine: true, pythonColon: true,
   formatOnPaste: true, formatOnType: true, formatOnSave: false,
   theme: 'nexcode', shell: WIN ? 'powershell' : 'bash', venv: true, termFontSize: 13, termCursorBlink: true,
   autosave: true, autosaveDelay: 800, autosaveWhen: 'delay', base: info.defaultBase, spaceMode: 'hifen', reopenLast: true, showWelcome: true,
   browser: 'padrao', port: 5500, saveBeforeRun: true, clearOnRun: false, sw: 260, ph: 260, keys: {}, custom: [],
-  aiModel: 'claude-sonnet-5-5', aiProvider: 'anthropic', aiModels: {}, aiAutoApply: false, aiContext: true
+  aiModel: 'claude-sonnet-5-5', aiProvider: 'anthropic', aiModels: {}, aiAutoApply: false, aiContext: true, aiInline: false
 };
 const SET = { ...DEF, ...(store.settings || {}) };
 if (!Object.prototype.hasOwnProperty.call(I18N.LANGS, SET.lang)) SET.lang = 'pt';
@@ -107,7 +107,7 @@ for (const th of THEMES) {
 }
 const editorOpts = () => ({
   fontFamily: FONTS[SET.fontFamily], fontSize: SET.fontSize, lineHeight: Math.round(SET.fontSize * 1.55), wordWrap: SET.wrap ? 'on' : 'off',
-  minimap: { enabled: SET.minimap }, lineNumbers: SET.lineNumbers ? 'on' : 'off', cursorStyle: SET.cursorStyle, cursorSmoothCaretAnimation: SET.smoothCaret ? 'on' : 'off',
+  minimap: { enabled: SET.minimap, showSlider: 'always', showRegionSectionHeaders: true, showMarkSectionHeaders: true, sectionHeaderFontSize: 10, ...(SET.minimapSize === 'large' ? { scale: 2, maxColumn: 100 } : SET.minimapSize === 'fill' ? { size: 'fill' } : {}) }, lineNumbers: SET.lineNumbers ? 'on' : 'off', cursorStyle: SET.cursorStyle, cursorSmoothCaretAnimation: SET.smoothCaret ? 'on' : 'off',
   autoClosingBrackets: SET.autoCloseBrackets ? 'always' : 'never', autoClosingQuotes: SET.autoCloseBrackets ? 'always' : 'never',
   inlineSuggest: { enabled: SET.inlineSuggest, suppressSuggestions: true, showToolbar: 'never' }, quickSuggestions: SET.suggestions, suggestOnTriggerCharacters: SET.suggestions,
   tabCompletion: 'on', acceptSuggestionOnEnter: 'off', formatOnPaste: SET.formatOnPaste, formatOnType: SET.formatOnType, autoIndent: 'full'
@@ -146,6 +146,10 @@ function bindEditor(editor, groupId) {
   aiAction('nex.ai.explain', t('ai.menuExplain'), () => t('ai.pExplain'), 1);
   aiAction('nex.ai.fix', t('ai.menuFix'), () => t('ai.pFix'), 2);
   aiAction('nex.ai.tests', t('ai.menuComment'), () => t('ai.pComment'), 3);
+  // Shift+Alt+F: formata em qualquer linguagem. No menu, o "Formatar documento" do Monaco aparece quando há formatador; senão, aparece o nosso
+  editor.addAction({ id: 'nex.formatAny', label: t('cmd.format'), keybindings: [monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyF], run: (ed) => formatDocument(ed) });
+  editor.addAction({ id: 'nex.formatBasic', label: t('cmd.format'), precondition: '!editorHasDocumentFormattingProvider', contextMenuGroupId: '1_modification', contextMenuOrder: 1.3, run: (ed) => formatDocument(ed) });
+  editor.addAction({ id: 'nex.organizeImports', label: t('cmd.organize'), keybindings: [monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyO], contextMenuGroupId: '1_modification', contextMenuOrder: 1.4, precondition: 'editorLangId == javascript || editorLangId == typescript || editorLangId == python', run: (ed) => organizeImports(ed) });
   editor.addAction({ id: 'nex.timeline', label: t('cmd.timeline'), contextMenuGroupId: '9_nexcode', contextMenuOrder: 1, run: () => showTimeline() });
   // cores e botões nos conflitos do Git (<<<<<<< ======= >>>>>>>)
   const conflictsLater = debounce(() => decorateConflicts(editor), 250);
@@ -172,6 +176,89 @@ const attachSmart = NexSmart.install(monaco, () => SET, (m) => {
   else if (m.type === 'tag') toast(t('t.tag', { a: m.text }), 'ai');
 });
 const attachFormat = NexFormat.install(monaco, () => SET);
+/* mapa do código: erros e avisos aparecem como faixas no minimapa (clique leva até a linha) */
+const mmMarks = new Map();
+monaco.editor.onDidChangeMarkers((uris) => {
+  for (const uri of uris) {
+    const model = monaco.editor.getModel(uri); if (!model || model.isDisposed()) continue;
+    const S = monaco.MarkerSeverity;
+    const decs = monaco.editor.getModelMarkers({ resource: uri }).filter((m) => m.severity >= S.Warning).slice(0, 500).map((m) => ({
+      range: new monaco.Range(m.startLineNumber, 1, m.startLineNumber, 1),
+      options: { isWholeLine: true, minimap: { color: m.severity === S.Error ? '#f85149cc' : '#d29922b3', position: monaco.editor.MinimapPosition.Inline } }
+    }));
+    mmMarks.set(uri.toString(), model.deltaDecorations(mmMarks.get(uri.toString()) || [], decs));
+  }
+});
+/* Formatar documento em qualquer linguagem: usa o formatador da linguagem quando existe e sempre faz a limpeza básica
+   (espaços no fim, linhas em branco demais, tabs no recuo, uma linha no fim) */
+const FORMAT_HINT = { python: ['ruff', 'Ruff'], markdown: ['prettier', 'Prettier'], yaml: ['prettier', 'Prettier'] };
+function replaceAll(editor, text, source) {
+  const model = editor.getModel(), pos = editor.getPosition(), top = editor.getScrollTop();
+  editor.pushUndoStop();
+  editor.executeEdits(source, [{ range: model.getFullModelRange(), text }]);
+  editor.pushUndoStop();
+  if (pos) editor.setPosition(model.validatePosition(pos));
+  editor.setScrollTop(top);
+}
+async function formatDocument(editor = focusedEditor(), { quiet = false } = {}) {
+  const model = editor?.getModel(); if (!model) return false;
+  const start = model.getAlternativeVersionId();
+  const action = editor.getAction('editor.action.formatDocument');
+  let ran = false;
+  if (action?.isSupported()) { try { await action.run(); ran = true; } catch {} }
+  const opts = model.getOptions(), lang = model.getLanguageId(), cur = model.getValue();
+  const tidied = NexOrganize.tidy(cur, { lang, tabSize: opts.tabSize, insertSpaces: opts.insertSpaces });
+  if (tidied !== cur) replaceAll(editor, tidied, 'nexcode-formatar');
+  if (quiet) return true;
+  const hint = FORMAT_HINT[lang];
+  if (!ran && hint && !(P?.config?.extensoes || []).includes(hint[0])) toast(t('fmt.hint', { x: hint[1] }), 'ai', 5200);
+  else if (model.getAlternativeVersionId() === start) toast(t('fmt.already'), 'ok');
+  return true;
+}
+function organizeImports(editor = focusedEditor()) {
+  const model = editor?.getModel(); if (!model) return;
+  const rel = [...docs].find(([, d]) => d.model === model)?.[0] || '';
+  const text = model.getValue();
+  let out = null;
+  try { out = NexOrganize.organize(model.getLanguageId(), text, { file: rel }); } catch (err) { console.error(err); }
+  if (out == null) { toast(t(['javascript', 'typescript', 'python'].includes(model.getLanguageId()) ? 'org.none' : 'org.lang'), 'ai'); return; }
+  if (out === text) { toast(t('org.already'), 'ok'); return; }
+  replaceAll(editor, out, 'nexcode-organizar');
+  toast(t('org.done'), 'ok');
+}
+/* IA enquanto digita: quando não há regra local para a linha, a IA conectada no painel sugere o resto em cinza (Tab aceita) */
+const aiIn = { st: null, at: 0, last: null, busy: 0, errAt: 0, warned: false };
+async function aiInlineProvider() {
+  if (!aiIn.st || Date.now() - aiIn.at > 60000) { try { aiIn.st = await nex.ai.status(); aiIn.at = Date.now(); } catch { return null; } }
+  const pid = SET.aiProvider || 'anthropic';
+  return aiIn.st?.providers?.find((p) => p.id === pid && p.configured) || null;
+}
+function aiInlineBusy(d) { aiIn.busy = Math.max(0, aiIn.busy + d); $('#stAi')?.classList.toggle('think', aiIn.busy > 0); }
+Object.defineProperty(SET, 'aiInlineHook', { enumerable: false, configurable: true, value: async (model, pos, token) => {
+  if (model.getValueLength() > 400000 || model.getLanguageId() === 'plaintext') return '';
+  const full = model.getValue(), offset = model.getOffsetAt(pos), uri = model.uri.toString();
+  // continuando a digitar o que a IA sugeriu: mostra o resto sem pedir de novo
+  const L = aiIn.last;
+  if (L && L.uri === uri && offset >= L.offset && offset - L.offset < L.text.length && full.slice(L.offset, offset) === L.text.slice(0, offset - L.offset)) return L.text.slice(offset - L.offset);
+  const prefix = full.slice(Math.max(0, offset - 6000), offset);
+  if (!prefix.trim()) return '';
+  if (Date.now() - aiIn.errAt < 60000) return '';
+  const prov = await aiInlineProvider(); if (!prov) return '';
+  await new Promise((r) => setTimeout(r, 450));
+  if (token?.isCancellationRequested) return '';
+  aiInlineBusy(1);
+  let r;
+  try { r = await nex.ai.complete({ prefix, suffix: full.slice(offset, offset + 1500), lang: model.getLanguageId(), file: [...docs].find(([, d]) => d.model === model)?.[0] || '' }, prov.id, (SET.aiModels || {})[prov.id] || ''); }
+  finally { aiInlineBusy(-1); }
+  if (r?.error) {
+    aiIn.errAt = Date.now();
+    if (!aiIn.warned) { aiIn.warned = true; toast(t('aiin.err', { e: String(r.error).replace(/^NEXIA_[A-Z_]+:?/, '').slice(0, 160) || r.error }), 'err'); }
+    return '';
+  }
+  if (token?.isCancellationRequested || model.isDisposed() || !r?.text) return '';
+  aiIn.last = { uri, offset, text: r.text };
+  return r.text;
+} });
 function createEditorGroup(id) {
   const element = document.createElement('section');
   element.className = 'editor-group';
@@ -1097,7 +1184,7 @@ async function save(rel, manual = false) {
   }
   clearTimeout(d.timer);
   const editor = [...groups.values()].map((group) => group.editor).find((candidate) => candidate.getModel() === d.model);
-  if (manual && (SET.formatOnSave || NexExts.formatsOnSave(d.model)) && editor) { try { await editor.getAction('editor.action.formatDocument')?.run(); } catch {} }
+  if (manual && (SET.formatOnSave || NexExts.formatsOnSave(d.model)) && editor) { try { await formatDocument(editor, { quiet: true }); } catch {} }
   const v = d.model.getAlternativeVersionId();
   try { const text = d.model.getValue(); await nex.write(P.root, d.rel, text); nex.history.add(P.root, d.rel, text, 'save').then(() => refreshTimelineSoon(d.rel)).catch(() => {}); NexExts.onSave(d.rel, d.model); if (/(^|\/)(package\.json|manage\.py|pubspec\.yaml|Cargo\.toml|go\.mod|Makefile)$|\.(py|csproj)$/.test(d.rel)) { runPlanCache = null; refreshRunHint(); } d.saved = v; d.dirty = d.model.getAlternativeVersionId() !== v; backupDone(d); renderTabs(); if (sideView === 'scm') refreshScm(); return !d.dirty; }
   catch (err) { toast(errMsg(err) === 'NEXCODE_PROJECT_GONE' ? t('proj.goneSave') : t('t.saveFail', { e: errMsg(err) }), 'err'); return false; }
@@ -1161,7 +1248,8 @@ function renderGroupTabs(group) {
     const dirty = tb.kind === 'file' && docs.get(tb.p)?.dirty;
     const ic = tb.p ? fileIcon(tb.p) : SPECIAL_ICON[tb.kind] || '';
     const title = tb.p ? tb.p + (tb.id === group.previewId ? ` (${t('tab.preview')})` : '') : name;
-    return `<div class="tab${tb.id === group.activeId ? ' on' : ''}${tb.id === group.previewId ? ' preview' : ''}${dirty ? ' dirty' : ''}" role="tab" aria-selected="${tb.id === group.activeId}" data-id="${esc(tb.id)}" title="${esc(title)}" draggable="${tb.p ? 'true' : 'false'}">${ic}<span class="tn">${esc(name)}</span><button class="tx" data-x="${esc(tb.id)}" aria-label="${esc(t('tab.close'))}"><span>×</span></button></div>`;
+    const btn = tb.pinned ? `<button class="tx tpin" data-unpin="${esc(tb.id)}" aria-label="${esc(t('tab.unpin'))}" title="${esc(t('tab.unpin'))}"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M9.6 1.4a.6.6 0 0 1 .85 0l4.15 4.15a.6.6 0 0 1 0 .85l-1.2 1.2a.6.6 0 0 1-.6.15l-1.4-.45-2.3 2.3.3 2.2a.6.6 0 0 1-.17.5l-.8.8a.6.6 0 0 1-.85 0L5.2 10.7 2 13.9a.6.6 0 1 1-.85-.85L4.35 9.85 2 7.5a.6.6 0 0 1 0-.85l.8-.8a.6.6 0 0 1 .5-.17l2.2.3 2.3-2.3-.45-1.4a.6.6 0 0 1 .15-.6z"/></svg></button>` : `<button class="tx" data-x="${esc(tb.id)}" aria-label="${esc(t('tab.close'))}"><span>×</span></button>`;
+    return `<div class="tab${tb.id === group.activeId ? ' on' : ''}${tb.id === group.previewId ? ' preview' : ''}${dirty ? ' dirty' : ''}${tb.pinned ? ' pinned' : ''}" role="tab" aria-selected="${tb.id === group.activeId}" data-id="${esc(tb.id)}" title="${esc(title)}" draggable="${tb.p ? 'true' : 'false'}">${ic}<span class="tn">${esc(name)}</span>${btn}</div>`;
   }).join('');
   group.tabsEl.querySelector('.tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
@@ -1183,6 +1271,7 @@ async function closeTab(id, noSave = false, groupId = focusedGroupId) {
     if (doc?.dirty && !noSave && !(await save(tb.p))) return;
   }
   group.tabs.splice(i, 1);
+  if (tb.kind === 'file' || tb.kind === 'image') rememberClosed(tb, group);
   if (group.previewId === id) group.previewId = null;
   if (wasActive) group.activeId = (group.tabs[i] || group.tabs[i - 1])?.id || null;
   if (tb.kind === 'file' && !allTabs().some((tab) => tab.p === tb.p)) {
@@ -1191,6 +1280,36 @@ async function closeTab(id, noSave = false, groupId = focusedGroupId) {
   }
   if (!group.tabs.length && groups.size > 1 && removeEmptyEditorGroup(group.id)) return;
   renderGroup(group); renderTabs(); renderStatus(); renderCrumbs(); markSel(); saveProjectState();
+}
+/* abas fixadas ficam no começo, sem o ×, e não fecham com "Fechar as outras" */
+function togglePin(group, tab) {
+  const i = group.tabs.indexOf(tab); if (i < 0) return;
+  group.tabs.splice(i, 1);
+  tab.pinned = !tab.pinned;
+  if (tab.pinned && group.previewId === tab.id) group.previewId = null;
+  const lastPinned = group.tabs.reduce((n, x, k) => (x.pinned ? k + 1 : n), 0);
+  group.tabs.splice(lastPinned, 0, tab);
+  renderTabs(); saveProjectState();
+}
+/* reabrir aba fechada (Ctrl+Shift+T) */
+const closedTabs = [];
+function rememberClosed(tab, group) {
+  if (!tab.p || allTabs().some((x) => x.p === tab.p)) return;
+  const pos = group.editor.getModel() === docs.get(tab.p)?.model ? group.editor.getPosition() : null;
+  closedTabs.push({ p: tab.p, root: isLoose(tab.p) ? null : P?.root || null, group: group.id, line: pos?.lineNumber || null, pinned: !!tab.pinned });
+  if (closedTabs.length > 30) closedTabs.shift();
+}
+async function reopenClosedTab() {
+  while (closedTabs.length) {
+    const c = closedTabs.pop();
+    if (c.root ? c.root !== P?.root : !isLoose(c.p)) continue;
+    if (allTabs().some((x) => x.p === c.p)) continue;
+    const gid = groups.has(c.group) ? c.group : focusedGroupId;
+    try { await openPath(c.p, true, c.line, true, gid); } catch { continue; }
+    if (c.pinned) { const g = groups.get(gid); const tb = g?.tabs.find((x) => x.p === c.p); if (tb && !tb.pinned) togglePin(g, tb); }
+    return;
+  }
+  toast(t('tab.noClosed'), 'ai');
 }
 function removeEmptyEditorGroup(groupId) {
   if (groups.size < 2) return false;
@@ -1374,6 +1493,8 @@ groupLayoutEl.addEventListener('click', (event) => {
   }
   const close = event.target.closest('[data-x]');
   if (close) { event.stopPropagation(); closeTab(close.dataset.x, false, group.id); return; }
+  const unpin = event.target.closest('[data-unpin]');
+  if (unpin) { event.stopPropagation(); const tb = group.tabs.find((x) => x.id === unpin.dataset.unpin); if (tb) togglePin(group, tb); return; }
   const tab = event.target.closest('.tab[data-id]');
   if (tab) { activate(tab.dataset.id, true, group.id); return; }
   const dir = event.target.closest('[data-cd]');
@@ -1436,7 +1557,8 @@ groupLayoutEl.addEventListener('contextmenu', (event) => {
   const tabEl = event.target.closest('.group-tabs .tab'); if (!tabEl) return;
   const group = groups.get(tabEl.closest('.editor-group')?.dataset.groupId); const tab = group?.tabs.find((x) => x.id === tabEl.dataset.id); if (!tab) return;
   event.preventDefault();
-  const items = [{ t: t('tab.close'), run: () => closeTab(tab.id, false, group.id) }, { t: t('tab.closeOthers'), run: async () => { for (const other of [...group.tabs]) if (other.id !== tab.id) await closeTab(other.id, false, group.id); } }];
+  const items = [{ t: t('tab.close'), run: () => closeTab(tab.id, false, group.id) }, { t: t('tab.closeOthers'), run: async () => { for (const other of [...group.tabs]) if (other.id !== tab.id && !other.pinned) await closeTab(other.id, false, group.id); } }, { t: t('tab.closeRight'), run: async () => { const k = group.tabs.indexOf(tab); for (const other of group.tabs.slice(k + 1)) if (!other.pinned) await closeTab(other.id, false, group.id); } },
+    '-', { t: t(tab.pinned ? 'tab.unpin' : 'tab.pin'), run: () => togglePin(group, tab) }, { t: t('tab.reopen'), k: 'Ctrl+Shift+T', dis: !closedTabs.length, run: () => reopenClosedTab() }];
   if (tab.p) {
     items.push('-', { t: t('tab.copyPath'), run: () => nex.clipboard.writeText(isLoose(tab.p) ? tab.p : (P.root + (WIN ? '\\' : '/') + tab.p.split('/').join(WIN ? '\\' : '/'))) });
     if (isLoose(tab.p)) items.push({ t: t('loose.openFolder'), run: () => openProject(tab.p.replace(/[\\/][^\\/]+$/, '')) });
@@ -1649,7 +1771,7 @@ async function openProject(root, { openMain = false } = {}) {
       for (const saved of savedGroups) {
         const group = groups.get(idMap.get(saved.id)); if (!group) continue;
         for (const tab of saved.tabs) {
-          if (P.files.some((file) => file.p === tab.p && !file.dir)) await openPath(tab.p, !tab.pv, null, false, group.id);
+          if (P.files.some((file) => file.p === tab.p && !file.dir)) { await openPath(tab.p, !tab.pv || tab.pin, null, false, group.id); if (tab.pin) { const tb = group.tabs.find((x) => x.p === tab.p); if (tb) tb.pinned = true; } }
         }
         if (saved.active && group.tabs.some((tab) => tab.p === saved.active)) group.activeId = tabIdForPath(saved.active);
       }
@@ -1721,7 +1843,7 @@ async function openFolder() { const dir = await nex.pickFolder({ title: t('cmd.o
 function saveProjectState(now) {
   if (!P || restoring) return;
   pstate[P.root] = {
-    groups: [...groups.values()].map((group) => ({ id: group.id, tabs: group.tabs.filter((tab) => tab.p && !isLoose(tab.p)).map((tab) => ({ p: tab.p, pv: tab.id === group.previewId })), active: isLoose(activeTab(group)?.p) ? null : activeTab(group)?.p || null })),
+    groups: [...groups.values()].map((group) => ({ id: group.id, tabs: group.tabs.filter((tab) => tab.p && !isLoose(tab.p)).map((tab) => ({ p: tab.p, pv: tab.id === group.previewId, pin: !!tab.pinned })), active: isLoose(activeTab(group)?.p) ? null : activeTab(group)?.p || null })),
     layout: editorLayout.serialize(editorLayoutTree), focusedGroup: focusedGroupId,
     panel: panelOpen(), panelView: selectedPanel, terms: [...terms.values()].filter((x) => !x.runner).length, termShells: [...terms.values()].filter((x) => !x.runner).map((x) => x.name).slice(0, 4), expanded: [...expanded], side: sideView,
     breakpoints: serializeBps(), bpsOff: bpsAllOff, watch: dbgWatch,
@@ -3060,6 +3182,8 @@ const CMDS = [
   { id: 'file.autoSave', t: 'cmd.autoSave', check: () => SET.autosave, run: () => setSetting('autosave', !SET.autosave) },
   { id: 'file.closeTab', t: 'cmd.closeTab', k: 'Ctrl+W', run: () => { const tab = focusedTab(); if (tab) closeTab(tab.id, false, focusedGroupId); } },
   { id: 'file.closeAll', t: 'cmd.closeAll', run: async () => { for (const group of groups.values()) for (const tab of [...group.tabs]) await closeTab(tab.id, false, group.id); } },
+  { id: 'file.reopenClosed', t: 'tab.reopen', k: 'Ctrl+Shift+T', run: () => reopenClosedTab() },
+  { id: 'file.pinTab', t: 'tab.pinCmd', run: () => { const g = activeGroup(), tb = activeTab(g); if (tb) togglePin(g, tb); } },
   { id: 'file.closeFolder', t: 'cmd.closeFolder', run: () => closeFolder() },
   { id: 'app.quit', t: 'cmd.quit', run: () => nex.win.quit() },
   { id: 'edit.undo', t: 'cmd.undo', nk: 'Ctrl+Z', run: role('undo', 'undo') },
@@ -3072,7 +3196,8 @@ const CMDS = [
   { id: 'edit.findInFiles', t: 'cmd.findInFiles', k: 'Ctrl+Shift+F', run: () => findIn('') },
   { id: 'edit.lineComment', t: 'cmd.lineComment', nk: 'Ctrl+/', run: ed_('editor.action.commentLine') },
   { id: 'edit.blockComment', t: 'cmd.blockComment', nk: 'Shift+Alt+A', run: ed_('editor.action.blockComment') },
-  { id: 'edit.format', t: 'cmd.format', nk: 'Shift+Alt+F', run: ed_('editor.action.formatDocument') },
+  { id: 'edit.format', t: 'cmd.format', nk: 'Shift+Alt+F', run: () => formatDocument() },
+  { id: 'edit.organize', t: 'cmd.organize', nk: 'Shift+Alt+O', run: () => organizeImports() },
   { id: 'sel.all', t: 'cmd.selectAll', nk: 'Ctrl+A', run: role('selectAll', 'editor.action.selectAll') },
   { id: 'sel.expand', t: 'cmd.expandSel', nk: 'Shift+Alt+Right', run: ed_('editor.action.smartSelect.expand') },
   { id: 'sel.shrink', t: 'cmd.shrinkSel', nk: 'Shift+Alt+Left', run: ed_('editor.action.smartSelect.shrink') },
@@ -3117,6 +3242,7 @@ const CMDS = [
   { id: 'proj.packages', t: 'pk.cmd', run: () => openPackages() },
   { id: 'git.clone', t: 'gd.cloneCmd', run: () => openGitDialog('clone') },
   { id: 'git.publish', t: 'gd.pubCmd', run: () => openGitDialog('publish') },
+  { id: 'ai.inline', t: 'aiin.cmd', check: () => SET.aiInline, run: () => { setSetting('aiInline', !SET.aiInline); toast(t(SET.aiInline ? 'aiin.on' : 'aiin.off'), 'ai'); } },
   { id: 'view.zen', t: 'zen.cmd', nk: 'Ctrl+K Z', check: () => document.body.classList.contains('zen'), run: () => toggleZen() },
   { id: 'file.compare', t: 'cmp.cmd', run: () => compareActiveWithPicked() },
   { id: 'term.find', t: 'cmd.termFind', run: () => { showPanel(); selectPanel('terminal'); openTermFind(); } },
@@ -3373,9 +3499,9 @@ const SECTIONS = () => [
   { id: 'language', items: [{ k: 'lang', type: 'select', opts: I18N.LANGS }] },
   { id: 'editor', items: [
     { k: 'fontSize', type: 'range', min: 10, max: 26, unit: 'px' }, { k: 'fontFamily', type: 'select', opts: { cascadia: 'Cascadia Code', consolas: 'Consolas', jetbrains: 'JetBrains Mono', fira: 'Fira Code' } },
-    { k: 'tabSize', type: 'select', opts: { 2: t('opt.spaces2'), 4: t('opt.spaces4') } }, { k: 'wrap', type: 'toggle' }, { k: 'minimap', type: 'toggle' }, { k: 'lineNumbers', type: 'toggle' },
+    { k: 'tabSize', type: 'select', opts: { 2: t('opt.spaces2'), 4: t('opt.spaces4') } }, { k: 'wrap', type: 'toggle' }, { k: 'minimap', type: 'toggle' }, { k: 'minimapSize', type: 'select', opts: { normal: t('mm.normal'), large: t('mm.large'), fill: t('mm.fill') } }, { k: 'lineNumbers', type: 'toggle' },
     { k: 'cursorStyle', type: 'select', opts: { line: t('opt.line'), block: t('opt.block'), underline: t('opt.underline') } }, { k: 'smoothCaret', type: 'toggle' }] },
-  { id: 'smart', items: ['inlineSuggest', 'suggestions', 'autoCloseBrackets', 'autoHtmlClose', 'autoHtmlTags', 'autoFixTypos', 'autoSemicolon', 'autoCloseLine', 'pythonColon'].map((k) => ({ k, type: 'toggle' })) },
+  { id: 'smart', items: ['inlineSuggest', 'aiInline', 'suggestions', 'autoCloseBrackets', 'autoHtmlClose', 'autoHtmlTags', 'autoFixTypos', 'autoSemicolon', 'autoCloseLine', 'pythonColon'].map((k) => ({ k, type: 'toggle' })) },
   { id: 'format', items: ['formatOnPaste', 'formatOnType', 'formatOnSave'].map((k) => ({ k, type: 'toggle' })) },
   { id: 'look', items: [{ k: 'theme', type: 'theme' }] },
   { id: 'terminal', items: [{ k: 'shell', type: 'select', opts: { powershell: 'PowerShell', cmd: 'Prompt de Comando', bash: 'Git Bash' } }, { k: 'venv', type: 'toggle' }, { k: 'termFontSize', type: 'range', min: 10, max: 22, unit: 'px' }, { k: 'termCursorBlink', type: 'toggle' }] },

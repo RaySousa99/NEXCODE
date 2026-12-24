@@ -2,6 +2,12 @@
 
 ## Próxima versão (ainda não publicada)
 - Recuperar depois de travar: enquanto um arquivo tem alterações não salvas, o NEXCODE guarda uma cópia de segurança. Se o programa ou o computador desligar de repente, na próxima abertura do projeto aparece "Recuperar alterações não salvas" com a lista dos arquivos para escolher quais restaurar (ou descartar as cópias). Os restaurados abrem como alterados, e Ctrl+Z ou a Linha do tempo voltam à versão do disco. Vale também para arquivos avulsos.
+- IA enquanto digita (Configurações > Inteligência, ou na paleta "NEX IA: ligar/desligar IA enquanto digita"): quando o NEXCODE não tem sugestão própria para a linha, a IA conectada no painel NEX IA sugere o resto do código em cinza, até 8 linhas. Tab aceita, como as outras sugestões, e o Enter continua igual. Com o Claude usa o modelo mais rápido (Haiku); com as outras IAs, o modelo escolhido no painel. Continuar digitando o que foi sugerido não faz outro pedido. Vem desligada, porque cada sugestão é um pedido à IA.
+- Formatar documento (Shift+Alt+F) funciona em qualquer linguagem: usa o formatador da linguagem quando existe e sempre faz a limpeza básica (espaços no fim da linha, linhas em branco demais, tabs no recuo e uma linha no fim do arquivo). No Markdown, os dois espaços de quebra de linha ficam. Em Python, YAML e Markdown sem extensão, avisa qual extensão formata de verdade.
+- Organizar imports (Shift+Alt+O ou botão direito no editor) em JavaScript, TypeScript e Python: ordena, junta imports do mesmo módulo, separa pacotes de arquivos do projeto (no Python: padrão, terceiros e locais) e tira o que não é usado. Imports de CSS e só de efeito ficam no lugar; o __init__.py do Python não perde nada. Ctrl+Z desfaz.
+- Mapa do código (minimapa): erros e avisos aparecem como faixas vermelhas e amarelas, alterações do Git na lateral do mapa, comentários // MARK: e //#region viram títulos e a área visível fica sempre marcada. Novo tamanho em Configurações: normal, grande ou altura da tela.
+- Abas fixadas: botão direito na aba > Fixar aba. Ficam no começo, com um alfinete no lugar do ×, não fecham com "Fechar as outras" e "Fechar as da direita" (novo) e voltam fixadas ao reabrir o projeto.
+- Reabrir aba fechada (Ctrl+Shift+T): volta as últimas abas fechadas, na mesma linha e no mesmo lado da tela dividida.
 - Salvar automaticamente ganhou a opção "Quando salvar sozinho" (Configurações > Arquivos): logo depois de parar de digitar (como antes) ou só ao trocar de aba ou de janela.
 
 ## 0.5.2 — dezembro de 2026

@@ -822,6 +822,7 @@ ipcMain.handle('ai:stream', async (_e, id, body, provider) => {
   catch (err) { send('ai:event', { id: key, done: true, error: String(err?.message || err) }); }
   return true;
 });
+ipcMain.handle('ai:complete', async (_e, req, provider, model) => { try { return { text: await ai.complete(req || {}, provider || 'anthropic', model || '') }; } catch (err) { return { error: String(err?.message || err) }; } });
 ipcMain.handle('ai:abort', (_e, id) => ai.abort(String(id)));
 ipcMain.handle('ai:run', (_e, root, command) => {
   if (typeof root !== 'string' || !fs.existsSync(root)) throw new Error('NEXCODE_PROJECT_GONE');

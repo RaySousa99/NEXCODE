@@ -176,7 +176,7 @@ function install(monaco, getS, notify) {
   };
   /* 1) Sugestão do resto da linha, em cinza; Tab aceita */
   monaco.languages.registerInlineCompletionsProvider('*', {
-    provideInlineCompletions(model, pos) {
+    async provideInlineCompletions(model, pos, context, token) {
       const S = getS();
       if (!S.inlineSuggest) return { items: [] };
       const line = model.getLineContent(pos.lineNumber);
@@ -195,6 +195,11 @@ function install(monaco, getS, notify) {
         for (const w of WORDS[lang] || []) if (w.startsWith(pre) && w !== pre) counts.set(w, (counts.get(w) || 0) + 0.5);
         const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
         if (best) return { items: [{ insertText: best[0].slice(pre.length), range }] };
+      }
+      // sem regra local: a NEX IA pode sugerir (só se "IA enquanto digita" estiver ligada)
+      if (S.aiInline && typeof S.aiInlineHook === 'function') {
+        const text = await S.aiInlineHook(model, pos, token);
+        if (text && !token?.isCancellationRequested) return { items: [{ insertText: text, range }] };
       }
       return { items: [] };
     },

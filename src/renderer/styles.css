@@ -1159,3 +1159,10 @@ body.zen #work{grid-column:1/-1}
 .rec-n b{font-size:13px;font-weight:600}.rec-n small{color:var(--mute);font:11.5px var(--code);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rec-m{color:var(--mute);font-size:12px;white-space:nowrap}
 .rec-tip{margin:10px 0 0;color:var(--mute);font-size:12px;line-height:1.5}
+#stAi.think{animation:aiThink 1.1s ease-in-out infinite}
+@keyframes aiThink{50%{opacity:.45}}
+@media (prefers-reduced-motion:reduce){#stAi.think{animation:none;text-decoration:underline dotted}}
+/* abas fixadas */
+.tab.pinned .tpin{opacity:.85}
+.tab.pinned .tpin svg{display:block}
+.tab.pinned .tpin:hover{opacity:1}

@@ -175,6 +175,65 @@ async function stream(id, body, onEvent, provider = 'anthropic') {
   } finally { streams.delete(id); }
 }
 
+/* IA enquanto digita: um pedido curto, sem streaming, que devolve só o código que vai no cursor */
+const INLINE_SYSTEM = 'You are a code completion engine inside a code editor. You receive a file with the marker <CURSOR>. Reply with ONLY the text to insert at <CURSOR>: no explanations, no markdown fences, no repetition of code before or after the cursor. Complete the current line and, when it clearly helps, the next few lines (at most 8). If nothing sensible fits, reply with an empty message.';
+function cleanCompletion(text, { prefix = '', suffix = '' } = {}) {
+  let out = String(text || '').replace(/\r/g, '');
+  const fence = out.match(/^\s*```[\w+-]*\n([\s\S]*?)\n?```\s*$/);
+  if (fence) out = fence[1];
+  out = out.replace(/<\/?CURSOR>/g, '');
+  // a IA às vezes repete o começo da linha atual
+  const lineStart = prefix.slice(prefix.lastIndexOf('\n') + 1);
+  if (lineStart.trim() && out.startsWith(lineStart)) out = out.slice(lineStart.length);
+  else if (lineStart.trim() && out.startsWith(lineStart.trimStart())) out = out.slice(lineStart.trimStart().length);
+  // corta quando começa a repetir o que já vem depois do cursor
+  const nextLines = suffix.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 3);
+  if (nextLines.length) {
+    const lines = out.split('\n');
+    const cut = lines.findIndex((l, i) => i > 0 && l.trim() && l.trim() === nextLines[0]);
+    if (cut > 0) out = lines.slice(0, cut).join('\n');
+  }
+  const firstAfter = suffix.split('\n')[0];
+  if (firstAfter && out.endsWith(firstAfter)) out = out.slice(0, -firstAfter.length);
+  out = out.split('\n').slice(0, 8).join('\n').replace(/\s+$/, '');
+  if (!out.trim()) return '';
+  return out;
+}
+async function complete(req = {}, provider = 'anthropic', modelWanted = '') {
+  if (!PROVIDERS[provider]) provider = 'anthropic';
+  const prefix = String(req.prefix || '').slice(-6000), suffix = String(req.suffix || '').slice(0, 1500);
+  const user = `File: ${req.file || 'untitled'} (${req.lang || 'text'})\n\n${prefix}<CURSOR>${suffix}`;
+  const id = 'inline:' + (req.id || Date.now());
+  streams.get('inline:current')?.abort();
+  const controller = new AbortController();
+  streams.set('inline:current', controller); streams.set(id, controller);
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    let text = '';
+    if (provider === 'anthropic') {
+      const key = readKey('anthropic');
+      if (!key) throw new Error('NEXIA_NO_KEY');
+      const res = await fetch(`${API}/messages`, { method: 'POST', signal: controller.signal, headers: { 'x-api-key': key, 'anthropic-version': API_VERSION, 'content-type': 'application/json' }, body: JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 200, temperature: 0.2, system: INLINE_SYSTEM, messages: [{ role: 'user', content: user }] }) });
+      if (!res.ok) { let m = `HTTP ${res.status}`; try { const e = await res.json(); m = e?.error?.message || m; } catch {} throw httpError(res.status, m); }
+      const j = await res.json();
+      text = (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+    } else {
+      if (!configured(provider)) throw new Error('NEXIA_NO_KEY');
+      const key = readKey(provider), models = cfg.models[provider] || [];
+      const model = models.includes(modelWanted) ? modelWanted : models[0];
+      const headers = { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}), ...(provider === 'openrouter' ? { 'HTTP-Referer': 'https://github.com/RaySousa99/NEXCODE', 'X-Title': 'NEXCODE' } : {}) };
+      const res = await fetch(`${baseOf(provider)}/chat/completions`, { method: 'POST', signal: controller.signal, headers, body: JSON.stringify({ model, max_tokens: 200, temperature: 0.2, stream: false, messages: [{ role: 'system', content: INLINE_SYSTEM }, { role: 'user', content: user }] }) });
+      if (!res.ok) { let m = `HTTP ${res.status}`; try { const t = await res.text(); m = t.slice(0, 300) || m; } catch {} throw httpError(res.status, m); }
+      const j = await res.json();
+      text = j.choices?.[0]?.message?.content || '';
+    }
+    return cleanCompletion(text, { prefix, suffix });
+  } catch (err) {
+    if (err.name === 'AbortError') return '';
+    throw err;
+  } finally { clearTimeout(timer); streams.delete(id); if (streams.get('inline:current') === controller) streams.delete('inline:current'); }
+}
+
 /* Pedido no formato do Claude -> formato da OpenAI (chat/completions) */
 function toOpenAI(body) {
   const sys = Array.isArray(body.system) ? body.system.map((b) => b.text || '').join('\n\n') : String(body.system || '');
@@ -282,4 +341,4 @@ function runCommand(root, command) {
   });
 }
 
-module.exports = { init, status, setKey, clearKey, refreshModels, stream, abort, runCommand, consumeSSE, toOpenAI, openAIStreamTranslator, pickModels, PROVIDERS, MODELS, API_VERSION };
+module.exports = { init, status, setKey, clearKey, refreshModels, stream, complete, cleanCompletion, abort, runCommand, consumeSSE, toOpenAI, openAIStreamTranslator, pickModels, PROVIDERS, MODELS, API_VERSION };
