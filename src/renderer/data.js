@@ -1,7 +1,7 @@
 // NEXCODE — dados: linguagens, combinações, extensões, temas e novidades
 (() => {
 const SC = '<' + '/script>';
-const VERSION = '0.6.1';
+const VERSION = '0.7.0';
 
 /* rt: o que precisa estar instalado · check: comando para verificar · install: como instalar */
 const LANGS = [
@@ -154,6 +154,15 @@ const RUN = {
 };
 
 const CHANGELOG = [
+  { v: '0.7.0', date: 'dezembro de 2026', title: 'Trabalhar junto ao vivo, banco de dados, testes, prévias e projetos criados pela IA', items: [
+    "Prévia do Markdown (botão do olho no topo do arquivo ou Ctrl+Shift+M): o .md aparece formatado ao lado do código e muda enquanto você digita, com as imagens do projeto, blocos de código coloridos com o tema, tabelas, listas de tarefas, links que abrem outros .md do projeto e rolagem junto com o código. Scripts e códigos perigosos dentro do Markdown são removidos.",
+    "Banco de dados (ícone do cilindro na barra lateral): SQLite, MySQL e PostgreSQL. Os arquivos .db/.sqlite do projeto e os endereços postgres:// e mysql:// do .env aparecem sozinhos; outras conexões são salvas com a senha criptografada só neste computador (botão Testar antes de salvar). Cada tabela abre numa aba com páginas de 100 linhas, ordenar pela coluna, filtro (WHERE), editar a célula com clique duplo, adicionar e excluir linhas (em tabelas com chave primária; no SQLite também pelo rowid). Aba SQL com editor, autocompletar das tabelas e Ctrl+Enter para rodar (ou só o trecho selecionado); comandos que apagam muito (DROP, TRUNCATE, DELETE/UPDATE sem WHERE) pedem confirmação. O SQLite já vem embutido, sem instalar nada.",
+    "Criar projeto com a IA (tela inicial, Arquivo ou paleta): descreva o site ou app (para quem é, páginas, cores, linguagem) ou escolha uma ideia pronta, e a IA conectada no painel NEX IA monta as pastas e os arquivos completos. Antes de criar você revisa tudo: lista de arquivos com o conteúdo colorido, desmarca o que não quer, muda o nome da pasta e o local. Só depois o NEXCODE cria a pasta e abre o projeto. Caminhos perigosos (fora da pasta), arquivos gigantes e pastas como node_modules são recusados.",
+    "Documentação com a NEX IA: \"NEX IA: escrever o README do projeto\" lê os arquivos principais e cria (ou atualiza) o README.md com o que é, funcionalidades, tecnologias, como instalar e rodar no Windows e a estrutura das pastas. \"NEX IA: documentar o arquivo inteiro\" (botão direito no editor) acrescenta JSDoc, docstrings ou comentários em cada função e classe sem mudar o código. As mudanças aparecem lado a lado para você aprovar.",
+    "Painel de testes (ícone do frasco na barra lateral): encontra os testes do projeto (Jest, Vitest, node --test e pytest), mostra por arquivo e por grupo (describe/classe), roda todos, um arquivo ou um teste só, e mostra ✓ passou, ✗ falhou e ○ pulado com o tempo de cada um e a mensagem do erro. No código aparece \"▶ Rodar teste · passou/falhou\" em cima de cada teste e ✓/✗ na margem. Botão Parar, saída completa no painel e no canal \"Testes\" da Saída. Salvar um arquivo de teste atualiza a lista.",
+    "Trabalhar junto ao vivo (ícone das pessoas na barra lateral): \"Compartilhar este projeto\" gera um link; quem estiver na mesma rede (Wi-Fi) entra direto e, com \"Criar link pela internet\", o NEXCODE abre um túnel grátis do Cloudflare para alguém de qualquer lugar (na primeira vez baixa o cloudflared). Cada um edita o mesmo arquivo ao mesmo tempo sem perder nada, vê o cursor e a seleção dos outros com nome e cor, e o convidado salva com Ctrl+S no computador do anfitrião. O anfitrião vê quem está na sessão, pode remover alguém, deixar só para ver e encerrar quando quiser. Os arquivos nunca saem do computador do anfitrião além do que é aberto, e .env, chaves e certificados não são compartilhados. O link tem uma chave secreta: só entra quem recebeu.",
+    "CSV, TSV e JSON como tabela (mesmo botão): detecta o separador (vírgula, ponto e vírgula do Excel ou Tab), entende números como 1.234,56 e R$ 12,50, ordena clicando na coluna (números em ordem de número), filtra as linhas e mostra até mil linhas por vez. JSON que é uma lista de itens (ou um objeto com uma lista dentro) vira tabela."
+  ] },
   { v: '0.6.1', date: 'dezembro de 2026', title: 'Correção do terminal', items: [
     "Correção: o terminal aparecia sem a linha de comando ao reabrir o projeto e depois de fechar outro terminal (só voltava criando um novo no +)."
   ] },
