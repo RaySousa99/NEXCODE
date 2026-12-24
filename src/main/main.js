@@ -16,6 +16,7 @@ const report = require('./report');
 const recovery = require('./recovery');
 const sync = require('./sync');
 const db = require('./db');
+const live = require('./live');
 // erros guardados para o "Relatar problema" (o monitor não muda o comportamento normal do Electron)
 process.on('uncaughtExceptionMonitor', (err) => report.logError('principal', err));
 process.on('unhandledRejection', (err) => report.logError('principal (promessa)', err));
@@ -176,6 +177,7 @@ app.whenReady().then(() => {
   ai.init(app.getPath('userData'));
   recovery.init(app.getPath('userData'));
   db.init(app.getPath('userData'), safeStorage);
+  live.init(send, app.getPath('userData'));
   exttools.init(app.getPath('userData'));
   pyintel.init(app.getPath('userData'), (st) => send('py:status', st));
   history.init(app.getPath('userData'));
@@ -925,6 +927,18 @@ ipcMain.handle('db:update', dbErr((_e, id, t, key, changes) => db.update(+id, t,
 ipcMain.handle('db:insert', dbErr((_e, id, t, values) => db.insert(+id, t, values)));
 ipcMain.handle('db:delete', dbErr((_e, id, t, key) => db.del(+id, t, key)));
 app.on('before-quit', () => { db.closeAll().catch(() => {}); });
+/* trabalhar junto ao vivo */
+const liveErr = (fn) => async (...a) => { try { return await fn(...a); } catch (err) { throw new Error(String(err?.message || err)); } };
+ipcMain.handle('live:start', liveErr((_e, o) => live.start(o || {})));
+ipcMain.handle('live:stop', () => live.stop());
+ipcMain.handle('live:info', () => live.info());
+ipcMain.handle('live:tunnel', liveErr(() => live.tunnel((p) => send('live:event', { kind: 'download', p }))));
+ipcMain.handle('live:kick', (_e, id) => live.kick(String(id)));
+ipcMain.handle('live:hostSend', (_e, to, msg) => live.hostSend(String(to), msg));
+ipcMain.handle('live:join', liveErr((_e, link, name) => live.join(link, name)));
+ipcMain.handle('live:guestSend', (_e, msg) => live.guestSend(msg));
+ipcMain.handle('live:leave', () => live.leave());
+app.on('before-quit', () => { live.stop().catch(() => {}); live.leave(); });
 ipcMain.handle('recovery:put', (_e, entry) => { try { return recovery.put(entry); } catch (err) { report.logError('cópia de segurança', err); return false; } });
 ipcMain.handle('recovery:drop', (_e, key) => recovery.drop(key));
 ipcMain.handle('recovery:pending', (_e, where) => {

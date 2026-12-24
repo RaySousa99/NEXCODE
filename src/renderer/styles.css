@@ -1376,3 +1376,27 @@ body.zen #work{grid-column:1/-1}
 .dbq-info{padding:7px 14px;font-size:12px;color:var(--mute);border-bottom:1px solid var(--ln)}.dbq-info.ok{color:#3fb950}
 .db-grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
 .db-t .tv-n{width:34px;min-width:34px}
+/* ao vivo */
+.live-off{padding:4px 14px 14px;display:flex;flex-direction:column;gap:8px}
+.live-off p{margin:0 0 4px;font-size:12.5px;line-height:1.55}
+.live-note{font-size:11.5px!important;line-height:1.5!important;margin:4px 14px!important}
+.live-off .live-note{margin:6px 0 0!important}
+.live-people{list-style:none;margin:0;padding:0 8px}
+.live-people li{display:flex;align-items:center;gap:8px;height:26px;padding:0 6px;font-size:12.5px;border-radius:5px}
+.live-people li:hover{background:var(--p2)}
+.live-people i{width:9px;height:9px;border-radius:50%;flex:none}
+.live-people span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.live-people small{color:var(--mute);font-size:11px}
+.live-links{display:flex;flex-direction:column;gap:6px;padding:2px 12px 4px}
+.live-link{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px;align-items:center;font-size:11.5px}
+.live-link span{color:var(--mute)}.live-link code{font:11px var(--code);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.live-perm{margin:10px 14px 0!important;font-size:12.5px!important}
+.live-q{margin:2px 12px 6px;width:calc(100% - 24px);height:26px}
+.live-files .dbt-row{padding-left:14px}.live-files svg,.live-files img{width:15px;height:15px;flex:none}
+.live-open{color:#3fb950;font-size:9px;margin-left:auto}
+#stLive{color:#fff;background:#b83280;padding:0 8px}
+.monaco-editor .live-caret{position:relative;border-left:2px solid currentColor;margin-left:-1px}
+.monaco-editor .live-sel{opacity:.28}
+.live-label{color:#fff;font:600 10.5px var(--ui);padding:1px 5px;border-radius:3px 3px 3px 0;white-space:nowrap;pointer-events:none;transform:translateY(2px)}
+.lc0{color:#e5534b}.lc1{color:#57ab5a}.lc2{color:#539bf5}.lc3{color:#c69026}.lc4{color:#b083f0}.lc5{color:#39c5cf}.lc6{color:#e275ad}.lc7{color:#ec775c}
+.monaco-editor .live-sel.lc0{background:#e5534b}.monaco-editor .live-sel.lc1{background:#57ab5a}.monaco-editor .live-sel.lc2{background:#539bf5}.monaco-editor .live-sel.lc3{background:#c69026}.monaco-editor .live-sel.lc4{background:#b083f0}.monaco-editor .live-sel.lc5{background:#39c5cf}.monaco-editor .live-sel.lc6{background:#e275ad}.monaco-editor .live-sel.lc7{background:#ec775c}

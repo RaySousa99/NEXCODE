@@ -144,6 +144,7 @@ function bindEditorKeys(editor) {
   }, 'editorTextFocus && (inlineSuggestionVisible || nexLineSuggestion)');
 }
 function bindEditor(editor, groupId) {
+  liveTrackCursor(editor);
   bindEditorKeys(editor);
   // Monaco monta a caixa de busca na primeira vez que precisa dela; se isso acontece no meio do Ctrl+D
   // (vários cursores) ele se perde e só a primeira ocorrência fica selecionada. Montamos antes.
@@ -902,6 +903,7 @@ async function refreshFiles() {
   updateDjangoActivity();
   for (const d of [...loadedSkip]) { loadedSkip.delete(d); if (expanded.has(d)) await loadSkip(d); }
   renderTree();
+  if (live.role === 'host') liveSendTree();
 }
 async function loadSkip(dir) {
   if (loadedSkip.has(dir)) return;
@@ -1125,7 +1127,7 @@ function renderBinary(tb, view) {
   };
 }
 function dropDoc(tab) {
-  if (tab?.kind !== 'file' || allTabs().some((open) => open.p === tab.p)) return;
+  if (tab?.kind !== 'file' || allTabs().some((open) => open.p === tab.p) || live.binds.has(tab.p)) return;
   const d = docs.get(tab.p); if (d && !d.dirty) { d.sub?.dispose(); clearTimeout(d.timer); docs.delete(tab.p); if (!NexIntel.release(tab.p, d.model)) d.model.dispose(); }
 }
 function onEdit(doc) {
@@ -1213,7 +1215,7 @@ async function save(rel, manual = false) {
   try { const text = d.model.getValue(); await nex.write(P.root, d.rel, text); nex.history.add(P.root, d.rel, text, 'save').then(() => refreshTimelineSoon(d.rel)).catch(() => {}); NexExts.onSave(d.rel, d.model); if (/(^|\/)(package\.json|manage\.py|pubspec\.yaml|Cargo\.toml|go\.mod|Makefile)$|\.(py|csproj)$/.test(d.rel)) { runPlanCache = null; refreshRunHint(); } d.saved = v; d.dirty = d.model.getAlternativeVersionId() !== v; backupDone(d); renderTabs(); if (sideView === 'scm') refreshScm(); if (tst.loaded && (tst.files[d.rel] || testFwOf(d.rel))) testsFileChanged(d.rel, text); return !d.dirty; }
   catch (err) { toast(errMsg(err) === 'NEXCODE_PROJECT_GONE' ? t('proj.goneSave') : t('t.saveFail', { e: errMsg(err) }), 'err'); return false; }
 }
-const saveActive = () => { const tb = focusedTab(); if (tb?.kind === 'file') save(tb.p, true); };
+const saveActive = () => { const tb = focusedTab(); if (tb?.kind === 'file') save(tb.p, true); else if (tb?.kind === 'live') { nex.live.guestSend({ t: 'save', rel: tb.rel }); toast(t('live.savedHost'), 'ok'); } };
 const saveAll = async () => { for (const [rel, d] of docs) if (d.dirty) await save(rel); };
 function renderGroup(group) {
   const tb = activeTab(group), view = group.view;
@@ -1221,7 +1223,13 @@ function renderGroup(group) {
   group.element.classList.toggle('focused', group.id === focusedGroupId);
   if (!tb) {
     group.editor.setModel(null); group.monHost.hidden = true; view.hidden = false; renderEmpty(group);
+  } else if (tb.kind === 'live') {
+    const model = liveModelFor(tb.rel);
+    if (!model) { group.tabs = group.tabs.filter((tab) => tab.id !== tb.id); group.activeId = null; return renderGroup(group); }
+    group.editor.setModel(model); group.editor.updateOptions({ readOnly: !live.canEdit }); group.monHost.hidden = false; view.hidden = true;
+    liveDecorate();
   } else if (tb.kind === 'file') {
+    if (group.editor.getOption(monaco.editor.EditorOption.readOnly)) group.editor.updateOptions({ readOnly: false });
     const doc = docs.get(tb.p);
     if (!doc) { group.tabs = group.tabs.filter((tab) => tab.id !== tb.id); group.activeId = null; return renderGroup(group); }
     group.editor.setModel(doc.model); group.monHost.hidden = false; view.hidden = true;
@@ -1275,7 +1283,7 @@ function renderGroupTabs(group) {
   group.actions.querySelector('[data-group-action="closeGroup"]').hidden = groups.size < 2;
   group.actions.querySelector('[data-group-action="split"]').setAttribute('aria-pressed', String(groups.size > 1));
   group.tabsEl.innerHTML = group.tabs.map((tb) => {
-    const name = tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'vsx' ? (tb.title || tb.vsxId) : tb.kind === 'nexext' ? (tb.title || tb.view) : tb.kind === 'binary' ? baseName(tb.p) : tb.kind === 'pkgs' ? t('pk.title') : tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.kind === 'themeEdit' ? t('te.tab') : tb.kind === 'dbt' ? tb.t.name : tb.kind === 'dbq' ? `SQL · ${tb.label}` : tb.kind === 'aiProject' ? t('aip.tab') : tb.kind === 'preview' ? `${baseName(tb.src)} · ${t(tb.mode === 'md' ? 'pv.tabMd' : 'pv.tabTable')}` : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? (tb.cmp ? `${baseName(tb.leftPath)} ↔ ${baseName(tb.rightPath)}` : `${baseName(tb.path)} (${tb.label})`) : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
+    const name = tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'vsx' ? (tb.title || tb.vsxId) : tb.kind === 'nexext' ? (tb.title || tb.view) : tb.kind === 'binary' ? baseName(tb.p) : tb.kind === 'pkgs' ? t('pk.title') : tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.kind === 'themeEdit' ? t('te.tab') : tb.kind === 'live' ? baseName(tb.rel) : tb.kind === 'dbt' ? tb.t.name : tb.kind === 'dbq' ? `SQL · ${tb.label}` : tb.kind === 'aiProject' ? t('aip.tab') : tb.kind === 'preview' ? `${baseName(tb.src)} · ${t(tb.mode === 'md' ? 'pv.tabMd' : 'pv.tabTable')}` : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? (tb.cmp ? `${baseName(tb.leftPath)} ↔ ${baseName(tb.rightPath)}` : `${baseName(tb.path)} (${tb.label})`) : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
     const dirty = tb.kind === 'file' && docs.get(tb.p)?.dirty;
     const ic = tb.p ? fileIcon(tb.p) : SPECIAL_ICON[tb.kind] || '';
     const title = tb.p ? tb.p + (tb.id === group.previewId ? ` (${t('tab.preview')})` : '') : name;
@@ -1308,7 +1316,7 @@ async function closeTab(id, noSave = false, groupId = focusedGroupId) {
   if (tb.kind === 'file' || tb.kind === 'image') rememberClosed(tb, group);
   if (group.previewId === id) group.previewId = null;
   if (wasActive) group.activeId = (group.tabs[i] || group.tabs[i - 1])?.id || null;
-  if (tb.kind === 'file' && !allTabs().some((tab) => tab.p === tb.p)) {
+  if (tb.kind === 'file' && !allTabs().some((tab) => tab.p === tb.p) && !live.binds.has(tb.p)) {
     const doc = docs.get(tb.p);
     if (doc && !doc.dirty) { doc.model.dispose(); docs.delete(tb.p); }
   }
@@ -1859,6 +1867,7 @@ async function openProject(root, { openMain = false } = {}) {
 let restoring = false;
 function hidePanelSilent() { document.body.classList.add('nopanel'); }
 async function closeProjectQuiet() {
+  if (live.role === 'host') await liveEnd();
   for (const [rel, d] of docs) if (d.dirty) await save(rel);
   for (const group of groups.values()) group.editor.setModel(null);
   // arquivos avulsos continuam abertos ao trocar ou fechar o projeto
@@ -2550,13 +2559,14 @@ let searchScope = '';
 function showSide(v) {
   sideView = v; document.body.classList.remove('noside');
   $$('.act [data-v]').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-  $('#vFiles').hidden = v !== 'files'; $('#vSearch').hidden = v !== 'search'; $('#vExt').hidden = v !== 'ext'; $('#vScm').hidden = v !== 'scm'; $('#vDjango').hidden = v !== 'django'; $('#vAi').hidden = v !== 'ai'; $('#vDebug').hidden = v !== 'debug'; $('#vTests').hidden = v !== 'tests'; $('#vDbs').hidden = v !== 'dbs';
+  $('#vFiles').hidden = v !== 'files'; $('#vSearch').hidden = v !== 'search'; $('#vExt').hidden = v !== 'ext'; $('#vScm').hidden = v !== 'scm'; $('#vDjango').hidden = v !== 'django'; $('#vAi').hidden = v !== 'ai'; $('#vDebug').hidden = v !== 'debug'; $('#vTests').hidden = v !== 'tests'; $('#vDbs').hidden = v !== 'dbs'; $('#vLive').hidden = v !== 'live';
   requestAnimationFrame(() => { layoutEditors(); fitTerm(); });
   if (v === 'search') setTimeout(() => $('#sIn').focus(), 20);
   if (v === 'scm') refreshScm();
   if (v === 'django') refreshDjango();
   if (v === 'debug') renderDebugView();
   if (v === 'dbs') refreshDbs();
+  if (v === 'live') renderLive();
   if (v === 'tests') { if (!tst.loaded || tst.root !== P?.root) discoverTests(); else renderTests(); }
   if (v === 'ai') { NexAI.render(); setTimeout(() => $('#aiInput')?.focus(), 30); }
   saveProjectState();
@@ -3382,6 +3392,9 @@ const CMDS = [
   { id: 'ai.docFile', t: 'doc.fileCmd', run: () => aiDocFile() },
   { id: 'view.dbs', t: 'dbx.title', run: () => showSide('dbs') },
   { id: 'db.new', t: 'dbx.newCmd', run: () => openDbDialog() },
+  { id: 'live.start', t: 'live.startCmd', run: () => liveStart() },
+  { id: 'live.join', t: 'live.joinCmd', run: () => liveJoin() },
+  { id: 'live.stop', t: 'live.stopCmd', run: () => liveEnd() },
   { id: 'file.closeFolder', t: 'cmd.closeFolder', run: () => closeFolder() },
   { id: 'app.quit', t: 'cmd.quit', run: () => nex.win.quit() },
   { id: 'edit.undo', t: 'cmd.undo', nk: 'Ctrl+Z', run: role('undo', 'undo') },
@@ -3895,6 +3908,254 @@ function renderAiProject(tb, group) {
   };
   view.onkeydown = (e) => { if (e.target.id === 'aipDesc' && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); generateAiProject(tb, group); } };
 }
+/* ---------- trabalhar junto ao vivo (Yjs) ---------- */
+const live = { role: null, ydoc: null, files: null, aw: null, binds: new Map(), guests: new Map(), clientGuest: new Map(), info: null, canEdit: true, hostName: '', tree: [], filter: '', pending: new Set(), widgets: new Map(), decos: new Map(), busy: '' };
+const { Y: LY, Awareness: LAwareness, encodeAwarenessUpdate: lEncAw, applyAwarenessUpdate: lApplyAw, removeAwarenessStates: lRemoveAw } = window.NexYjs || {};
+const LOCAL = 'local';
+async function liveName() {
+  if (SET.liveName) return SET.liveName;
+  const n = await askText(t('live.nameQ'), t('live.namePh'));
+  if (n) { SET.liveName = n.slice(0, 40); saveSettings(); }
+  return n;
+}
+function liveNewDoc(name) {
+  live.ydoc = new LY.Doc(); live.files = live.ydoc.getMap('files');
+  live.aw = new LAwareness(live.ydoc);
+  live.aw.setLocalState({ name, color: NexLive.colorFor(live.ydoc.clientID), cur: null, host: live.role === 'host' });
+  live.aw.on('change', () => { liveDecorate(); renderLive(); });
+}
+/* liga um modelo do editor a um Y.Text: o que um digita aparece no outro */
+function liveBind(rel, model) {
+  if (live.binds.has(rel)) return live.binds.get(rel);
+  const yt = live.files.get(rel);
+  let applying = false;
+  const sub = model.onDidChangeContent((e) => {
+    if (applying) return;
+    live.ydoc.transact(() => NexLive.applyOps(yt, NexLive.changesToOps(e.changes)), LOCAL);
+  });
+  const obs = (ev, tr) => {
+    if (tr.origin === LOCAL) return;
+    const edits = NexLive.deltaToEdits(ev.delta).map((d) => ({ range: monaco.Range.fromPositions(model.getPositionAt(d.start), model.getPositionAt(d.end)), text: d.text }));
+    applying = true;
+    try { model.applyEdits(edits); } finally { applying = false; }
+    if (model.getValue() !== yt.toString()) { applying = true; try { model.setValue(yt.toString()); } finally { applying = false; } }
+  };
+  yt.observe(obs);
+  const b = { model, yt, dispose: () => { sub.dispose(); yt.unobserve(obs); } };
+  live.binds.set(rel, b);
+  return b;
+}
+/* anfitrião: coloca um arquivo do projeto na sessão (abre o documento em segundo plano se precisar) */
+async function liveShare(rel) {
+  if (live.files.has(rel)) { if (!live.binds.has(rel) && docs.get(rel)) liveBind(rel, docs.get(rel).model); return true; }
+  const f = P?.files.find((x) => x.p === rel && !x.dir);
+  if (!f || NexLive.isSecret(rel) || isLoose(rel)) return false;
+  let doc = docs.get(rel);
+  if (!doc) {
+    let text; try { text = await nex.read(P.root, rel); } catch { return false; }
+    if (text.length > 5 * 1024 * 1024) return false;
+    if (!docs.get(rel)) {
+      const model = monaco.editor.getModel(monaco.Uri.file((P.root + '/' + rel).replace(/\\/g, '/'))) || monaco.editor.createModel(text, undefined, monaco.Uri.file((P.root + '/' + rel).replace(/\\/g, '/')));
+      const d = { rel, model, saved: model.getAlternativeVersionId(), dirty: false, enc: '', bg: true };
+      d.sub = model.onDidChangeContent(() => onEdit(d)); docs.set(rel, d);
+    }
+    doc = docs.get(rel);
+  }
+  live.ydoc.transact(() => { if (!live.files.has(rel)) live.files.set(rel, new LY.Text(doc.model.getValue())); }, LOCAL);
+  liveBind(rel, doc.model);
+  return true;
+}
+const liveTreeNow = () => (P?.files || []).filter((f) => !f.dir && !f.skip && !NexLive.isSecret(f.p)).map((f) => f.p).slice(0, 20000);
+const liveSendTree = debounce(() => { if (live.role === 'host') nex.live.hostSend('*', { t: 'tree', tree: liveTreeNow() }); }, 400);
+function liveUpdateHandler(u, origin) {
+  if (live.role === 'host') { const except = typeof origin === 'string' && origin.startsWith('guest:') ? origin.slice(6) : undefined; nex.live.hostSend('*', { t: 'upd', u: NexLive.b64(u), __except: except }); }
+  else if (live.role === 'guest' && origin !== 'remote') nex.live.guestSend({ t: 'upd', u: NexLive.b64(u) });
+}
+function liveAwHandler({ added, updated, removed }, origin) {
+  const ids = [...added, ...updated, ...removed]; if (!ids.length) return;
+  const u = NexLive.b64(lEncAw(live.aw, ids));
+  if (live.role === 'host') { const except = typeof origin === 'string' && origin.startsWith('guest:') ? origin.slice(6) : undefined; if (except) for (const id of [...added, ...updated]) live.clientGuest.set(id, except); nex.live.hostSend('*', { t: 'aw', u, __except: except }); }
+  else if (live.role === 'guest' && origin !== 'remote') nex.live.guestSend({ t: 'aw', u });
+}
+async function liveStart() {
+  if (!P) { toast(t('t.noProject'), 'info'); return; }
+  if (live.role) { showSide('live'); return; }
+  if (!window.NexYjs) { toast('Yjs', 'err'); return; }
+  const name = await liveName(); if (!name) return;
+  try { live.info = await nex.live.start({ name }); } catch (err) { toast(errMsg(err), 'err'); return; }
+  live.role = 'host'; live.canEdit = true; live.hostName = name;
+  liveNewDoc(name);
+  live.ydoc.on('update', liveUpdateHandler); live.aw.on('update', liveAwHandler);
+  for (const tb of allTabs()) if (tb.kind === 'file' && !isLoose(tb.p)) liveShare(tb.p);
+  showSide('live'); renderLiveStatus();
+  toast(t('live.started'), 'ok', 6000);
+}
+async function liveJoin(link) {
+  if (live.role) { toast(t('live.already'), 'info'); return; }
+  let clip = ''; try { clip = String(nex.clipboard.readText() || ''); } catch {}
+  link = link || await askText(t('live.linkQ'), 'ws://192.168.0.10:51234/?k=…', /^wss?:\/\/.+[?&]k=/.test(clip) ? clip.trim() : '');
+  if (!link) return;
+  const name = await liveName(); if (!name) return;
+  live.busy = 'join'; renderLive();
+  try { await nex.live.join(link, name); }
+  catch (err) { live.busy = ''; renderLive(); toast(t(/NEX_LIVE_KEY/.test(errMsg(err)) ? 'live.e.key' : /NEX_LIVE_LINK/.test(errMsg(err)) ? 'live.e.link' : 'live.e.connect'), 'err', 8000); return; }
+  live.role = 'guest'; live.pendingName = name;
+  liveNewDoc(name);
+  live.ydoc.on('update', liveUpdateHandler); live.aw.on('update', liveAwHandler);
+  live.busy = ''; showSide('live'); renderLiveStatus();
+}
+function liveModelFor(rel) {
+  if (live.role !== 'guest') return null;
+  const b = live.binds.get(rel); if (b) return b.model;
+  if (!live.files?.has(rel)) return null;
+  const yt = live.files.get(rel);
+  const lang = monaco.languages.getLanguages().find((l) => l.extensions?.includes('.' + extOf(rel)))?.id;
+  const model = monaco.editor.createModel(yt.toString(), lang, monaco.Uri.parse('nexlive://host/' + encodeURI(rel)));
+  return liveBind(rel, model).model;
+}
+async function liveOpen(rel) {
+  if (live.role !== 'guest') return;
+  if (!live.files.has(rel)) { live.pending.add(rel); nex.live.guestSend({ t: 'open', rel }); renderLive(); return; }
+  const id = 'lv:' + rel, group = activeGroup();
+  if (!allTabs().some((x) => x.id === id)) group.tabs.push({ id, kind: 'live', rel });
+  activate(id, true, group.id);
+}
+async function liveEnd(silent) {
+  const role = live.role; if (!role) return;
+  if (role === 'host') await nex.live.stop(); else await nex.live.leave();
+  for (const b of live.binds.values()) b.dispose();
+  for (const [, ws] of live.widgets) for (const w of ws.values()) w.editor.removeContentWidget(w);
+  live.widgets.clear();
+  for (const group of groups.values()) { group.liveDecos = group.editor.deltaDecorations(group.liveDecos || [], []); }
+  if (role === 'guest') { for (const group of groups.values()) for (const tb of [...group.tabs]) if (tb.kind === 'live') closeTab(tb.id, true, group.id); for (const b of live.binds.values()) b.model.dispose(); }
+  live.binds.clear(); live.guests.clear(); live.clientGuest.clear(); live.pending.clear();
+  try { live.aw?.destroy(); live.ydoc?.destroy(); } catch {}
+  Object.assign(live, { role: null, ydoc: null, files: null, aw: null, info: null, tree: [] });
+  renderLive(); renderLiveStatus();
+  if (!silent) toast(t(role === 'host' ? 'live.stopped' : 'live.left'), 'info');
+}
+nex.live.onEvent(async (ev) => {
+  if (ev.kind === 'guest-join' && live.role === 'host') {
+    live.guests.set(ev.id, { id: ev.id, name: ev.name });
+    await nex.live.hostSend(ev.id, { t: 'hello', host: live.hostName, project: P?.name || '', canEdit: live.canEdit, tree: liveTreeNow(), state: NexLive.b64(LY.encodeStateAsUpdate(live.ydoc)), aw: NexLive.b64(lEncAw(live.aw, [...live.aw.getStates().keys()])) });
+    toast(t('live.joined', { n: ev.name }), 'ok'); renderLive(); renderLiveStatus();
+  } else if (ev.kind === 'guest-leave' && live.role === 'host') {
+    const g = live.guests.get(ev.id); live.guests.delete(ev.id);
+    const ids = [...live.clientGuest].filter(([, gid]) => gid === ev.id).map(([cid]) => cid);
+    if (ids.length) lRemoveAw(live.aw, ids, 'host');
+    if (g) toast(t('live.leftGuest', { n: g.name }), 'info'); renderLive(); renderLiveStatus();
+  } else if (ev.kind === 'host-gone' && live.role === 'guest') { await liveEnd(true); toast(t('live.hostGone'), 'info', 7000); }
+  else if (ev.kind === 'download') { live.busy = 'tunnel:' + ev.p; renderLive(); }
+  else if (ev.kind === 'tunnel-down') { live.info = await nex.live.info(); renderLive(); toast(t('live.tunnelDown'), 'info'); }
+});
+nex.live.onMsg(async ({ from, msg }) => {
+  if (!live.role || !msg) return;
+  if (live.role === 'host') {
+    if (msg.t === 'upd') { if (live.canEdit) LY.applyUpdate(live.ydoc, NexLive.unb64(msg.u), 'guest:' + from); }
+    else if (msg.t === 'aw') lApplyAw(live.aw, NexLive.unb64(msg.u), 'guest:' + from);
+    else if (msg.t === 'open') { const ok = await liveShare(String(msg.rel || '')); nex.live.hostSend(from, { t: ok ? 'opened' : 'denied', rel: msg.rel }); }
+    else if (msg.t === 'save' && live.canEdit && docs.get(msg.rel)) save(msg.rel);
+    return;
+  }
+  if (msg.t === 'hello') {
+    Object.assign(live, { hostName: msg.host, project: msg.project, canEdit: !!msg.canEdit, tree: msg.tree || [] });
+    LY.applyUpdate(live.ydoc, NexLive.unb64(msg.state), 'remote');
+    if (msg.aw) lApplyAw(live.aw, NexLive.unb64(msg.aw), 'remote');
+    toast(t('live.welcome', { n: msg.host, p: msg.project }), 'ok', 6000); renderLive(); renderLiveStatus();
+  } else if (msg.t === 'upd') LY.applyUpdate(live.ydoc, NexLive.unb64(msg.u), 'remote');
+  else if (msg.t === 'aw') lApplyAw(live.aw, NexLive.unb64(msg.u), 'remote');
+  else if (msg.t === 'tree') { live.tree = msg.tree || []; renderLive(); }
+  else if (msg.t === 'perm') { live.canEdit = !!msg.canEdit; for (const g of groups.values()) if (activeTab(g)?.kind === 'live') g.editor.updateOptions({ readOnly: !live.canEdit }); toast(t(live.canEdit ? 'live.canEditOn' : 'live.canEditOff'), 'info'); renderLive(); }
+  else if (msg.t === 'opened') { live.pending.delete(msg.rel); liveOpen(msg.rel); }
+  else if (msg.t === 'denied') { live.pending.delete(msg.rel); toast(t('live.denied'), 'info'); renderLive(); }
+  else if (msg.t === 'bye') { await liveEnd(true); toast(t(msg.why === 'kick' ? 'live.kicked' : 'live.hostGone'), 'info', 7000); }
+});
+/* cursor e seleção de cada pessoa, com a cor e o nome dela */
+function liveRelOfModel(model) { for (const [rel, b] of live.binds) if (b.model === model) return rel; return null; }
+function liveTrackCursor(editor) {
+  editor.onDidChangeCursorSelection(() => {
+    if (!live.role || !live.aw) return;
+    const model = editor.getModel(), rel = model && liveRelOfModel(model);
+    const sel = editor.getSelection();
+    live.aw.setLocalStateField('cur', rel && sel ? { rel, a: model.getOffsetAt(sel.getSelectionStart()), h: model.getOffsetAt(sel.getPosition()) } : null);
+  });
+}
+function liveDecorate() {
+  if (!live.aw) return;
+  const me = live.ydoc.clientID, states = [...live.aw.getStates()].filter(([id, s]) => id !== me && s?.cur);
+  for (const group of groups.values()) {
+    const model = group.editor.getModel(), rel = model && liveRelOfModel(model);
+    const mine = states.filter(([, s]) => s.cur.rel === rel);
+    const decos = mine.flatMap(([id, s]) => {
+      const n = COLORS_IDX(s.color), a = model.getPositionAt(Math.min(s.cur.a, model.getValueLength())), h = model.getPositionAt(Math.min(s.cur.h, model.getValueLength()));
+      const out = [{ range: monaco.Range.fromPositions(h, h), options: { beforeContentClassName: 'live-caret lc' + n, hoverMessage: { value: s.name }, stickiness: 1 } }];
+      if (s.cur.a !== s.cur.h) out.push({ range: monaco.Range.fromPositions(a.isBefore(h) ? a : h, a.isBefore(h) ? h : a), options: { className: 'live-sel lc' + n } });
+      return out;
+    });
+    group.liveDecos = group.editor.deltaDecorations(group.liveDecos || [], rel ? decos : []);
+    // etiqueta com o nome em cima do cursor
+    const ws = live.widgets.get(group.id) || new Map(); live.widgets.set(group.id, ws);
+    const keep = new Set();
+    for (const [id, s] of (rel ? mine : [])) {
+      keep.add(id);
+      let w = ws.get(id);
+      const pos = model.getPositionAt(Math.min(s.cur.h, model.getValueLength()));
+      if (!w) { const dom = document.createElement('div'); dom.className = 'live-label'; w = { editor: group.editor, dom, pos, getId: () => 'live.' + group.id + '.' + id, getDomNode: () => dom, getPosition: () => ({ position: w.pos, preference: [monaco.editor.ContentWidgetPositionPreference.ABOVE, monaco.editor.ContentWidgetPositionPreference.BELOW] }) }; ws.set(id, w); group.editor.addContentWidget(w); }
+      w.dom.textContent = s.name; w.dom.style.background = s.color; w.pos = pos; group.editor.layoutContentWidget(w);
+    }
+    for (const [id, w] of ws) if (!keep.has(id)) { group.editor.removeContentWidget(w); ws.delete(id); }
+  }
+}
+const COLORS_IDX = (c) => Math.max(0, ['#e5534b', '#57ab5a', '#539bf5', '#c69026', '#b083f0', '#39c5cf', '#e275ad', '#ec775c'].indexOf(c));
+function renderLiveStatus() {
+  const b = $('#stLive'); if (!b) return;
+  b.hidden = !live.role;
+  if (live.role === 'host') b.textContent = '● ' + t('live.stHost', { n: live.guests.size });
+  else if (live.role === 'guest') b.textContent = '● ' + t('live.stGuest', { n: live.hostName || '…' });
+}
+$('#stLive')?.addEventListener('click', () => showSide('live'));
+function renderLive() {
+  const box = $('#liveView'); if (!box || $('#vLive').hidden) return;
+  const head = `<header class="tst-head"><h2>${esc(t('live.title'))}</h2>${live.role ? `<button class="btn sm" data-live="end">${esc(t(live.role === 'host' ? 'live.stop' : 'live.leave'))}</button>` : ''}</header>`;
+  if (!live.role) {
+    box.innerHTML = head + `<div class="live-off"><p>${esc(t('live.offD'))}</p><button class="btn pri" data-live="start"${P ? '' : ' disabled'}>${esc(t('live.start'))}</button><button class="btn" data-live="join"${live.busy === 'join' ? ' disabled' : ''}>${esc(live.busy === 'join' ? t('live.connecting') : t('live.join'))}</button><p class="mute live-note">${esc(t('live.note'))}</p></div>`;
+    return;
+  }
+  const states = live.aw ? [...live.aw.getStates()] : [];
+  const people = states.map(([id, s]) => `<li><i style="background:${esc(s?.color || '#888')}"></i><span>${esc(s?.name || '?')}${id === live.ydoc.clientID ? ' ' + esc(t('live.you')) : ''}${s?.host ? ' · ' + esc(t('live.hostTag')) : ''}</span>${s?.cur?.rel ? `<small>${esc(baseName(s.cur.rel))}</small>` : ''}${live.role === 'host' && !s?.host && live.clientGuest.get(id) ? `<button class="ib" data-live-kick="${esc(live.clientGuest.get(id))}" title="${esc(t('live.kick'))}" aria-label="${esc(t('live.kick'))}">×</button>` : ''}</li>`).join('');
+  let body = `<div class="dbs-g">${esc(t('live.people', { n: states.length }))}</div><ul class="live-people">${people}</ul>`;
+  if (live.role === 'host') {
+    const info = live.info || {};
+    const dl = live.busy.startsWith('tunnel') ? (live.busy.split(':')[1] ? t('live.downloading', { p: live.busy.split(':')[1] }) : t('live.tunneling')) : '';
+    body += `<div class="dbs-g">${esc(t('live.links'))}</div><div class="live-links">${(info.lan || []).map((l) => `<div class="live-link"><span>${esc(t('live.lan'))}</span><code title="${esc(l)}">${esc(l.replace(/\/\?k=.*/, ''))}</code><button class="btn sm" data-live-copy="${esc(l)}">${esc(t('live.copy'))}</button></div>`).join('') || `<p class="mute">${esc(t('live.noLan'))}</p>`}
+      ${info.internet ? `<div class="live-link"><span>${esc(t('live.internet'))}</span><code title="${esc(info.internet)}">${esc(info.internet.replace(/\/\?k=.*/, ''))}</code><button class="btn sm" data-live-copy="${esc(info.internet)}">${esc(t('live.copy'))}</button></div>` : `<button class="btn sm" data-live="tunnel"${dl ? ' disabled' : ''}>${esc(dl || t('live.makeInternet'))}</button><p class="mute live-note">${esc(t('live.internetNote'))}</p>`}</div>
+      <label class="gd-chk live-perm"><input type="checkbox" id="liveCanEdit"${live.canEdit ? ' checked' : ''}> ${esc(t('live.canEdit'))}</label><p class="mute live-note">${esc(t('live.hostNote'))}</p>`;
+  } else {
+    const q = live.filter.toLowerCase();
+    const list = live.tree.filter((p) => !q || p.toLowerCase().includes(q)).slice(0, 500);
+    body += `<div class="dbs-g">${esc(t('live.filesOf', { p: live.project || '' }))}</div><input class="t live-q" id="liveQ" placeholder="${esc(t('live.filter'))}" value="${esc(live.filter)}"><div class="live-files">${list.map((p) => `<div class="dbt-row" data-live-open="${esc(p)}" title="${esc(p)}">${fileIcon(p)}<span>${esc(p)}</span>${live.pending.has(p) ? '<span class="ts run"></span>' : live.files?.has(p) ? '<small class="live-open">●</small>' : ''}</div>`).join('')}</div>${live.canEdit ? '' : `<p class="mute live-note">${esc(t('live.readonly'))}</p>`}`;
+  }
+  const focusQ = document.activeElement?.id === 'liveQ';
+  box.innerHTML = head + body;
+  if (focusQ) { const q = $('#liveQ'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+}
+$('#liveView')?.addEventListener('click', async (e) => {
+  const a = e.target.closest('[data-live]')?.dataset.live;
+  if (a === 'start') return liveStart();
+  if (a === 'join') return liveJoin();
+  if (a === 'end') return liveEnd();
+  if (a === 'tunnel') {
+    live.busy = 'tunnel'; renderLive();
+    try { live.info = await nex.live.tunnel(); toast(t('live.internetOk'), 'ok', 6000); }
+    catch (err) { toast(t(/NEX_LIVE_DOWNLOAD/.test(errMsg(err)) ? 'live.e.download' : /TIMEOUT|EXIT/.test(errMsg(err)) ? 'live.e.tunnel' : 'live.e.tunnel'), 'err', 9000); }
+    live.busy = ''; renderLive(); return;
+  }
+  const cp = e.target.closest('[data-live-copy]'); if (cp) { nex.clipboard.writeText(cp.dataset.liveCopy); toast(t('live.copied'), 'ok'); return; }
+  const k = e.target.closest('[data-live-kick]'); if (k) { nex.live.kick(k.dataset.liveKick); return; }
+  const o = e.target.closest('[data-live-open]'); if (o) liveOpen(o.dataset.liveOpen);
+});
+$('#liveView')?.addEventListener('input', (e) => { if (e.target.id === 'liveQ') { live.filter = e.target.value; renderLive(); } });
+$('#liveView')?.addEventListener('change', (e) => { if (e.target.id === 'liveCanEdit') { live.canEdit = e.target.checked; nex.live.hostSend('*', { t: 'perm', canEdit: live.canEdit }); } });
 /* ---------- banco de dados: SQLite, MySQL e PostgreSQL ---------- */
 const dbs = { conns: new Map(), saved: [], root: null };
 const DB_FILE = /\.(sqlite3?|db|db3)$/i;
@@ -5794,5 +6055,5 @@ if (store.syncGist && SET.syncAuto) setTimeout(() => syncPull(false), 4000);
 if (!store.tourDone && !opened && !recent.length && (!store.seenVersion || !newVersion)) setTimeout(() => { if (!P && tourStep < 0) startTour(); }, 1400);
 else if (!allTabs().length) activate(null);
 document.getElementById('boot')?.remove();
-window.__nex = { runCmd, newTerminal: () => newTerminal(), updTest: (s) => { updState = s; $("#updDlg").hidden = false; renderUpdate(); }, openPath, openProject, run, useExtTheme, useIconTheme, tabs: () => allTabs(), groups: () => [...groups.values()], layout: () => editorLayout.serialize(editorLayoutTree), activeId: () => activeGroup().activeId, previewId: () => activeGroup().previewId, ed: currentEditor(), terms, openPal, openSpecial, newTerminal, sel: () => sel, setSetting, P: () => P, showSide, openSitePreview };
+window.__nex = { runCmd, live, liveJoin, liveOpen, newTerminal: () => newTerminal(), updTest: (s) => { updState = s; $("#updDlg").hidden = false; renderUpdate(); }, openPath, openProject, run, useExtTheme, useIconTheme, tabs: () => allTabs(), groups: () => [...groups.values()], layout: () => editorLayout.serialize(editorLayoutTree), activeId: () => activeGroup().activeId, previewId: () => activeGroup().previewId, ed: currentEditor(), terms, openPal, openSpecial, newTerminal, sel: () => sel, setSetting, P: () => P, showSide, openSitePreview };
 })().catch((err) => { document.body.innerHTML = `<pre style="color:#EF4444;padding:20px;white-space:pre-wrap">NEXCODE:\n${String((err && err.stack) || err)}</pre>`; });
