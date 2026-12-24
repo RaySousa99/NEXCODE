@@ -717,6 +717,70 @@ ipcMain.handle('git:publish', async (_e, root, opts = {}) => {
   }
   return (/(https:\/\/github\.com\/[^\s]+)/.exec(r.stdout + '\n' + r.stderr)?.[1] || '').replace(/\.git$/, '');
 });
+/* contexto para a IA escrever a mensagem do commit: o que está preparado (staged) e o estilo dos últimos commits */
+ipcMain.handle('scm:commitContext', async (_e, root) => {
+  const cwd = scmRoot(root);
+  const [stat, diff, log, branch] = await Promise.all([
+    execFileResult('git', ['-C', cwd, 'diff', '--cached', '--stat', '--no-color']),
+    execFileResult('git', ['-C', cwd, 'diff', '--cached', '--no-color', '-U2', '--no-ext-diff']),
+    execFileResult('git', ['-C', cwd, 'log', '-8', '--pretty=%s']),
+    execFileResult('git', ['-C', cwd, 'branch', '--show-current'])
+  ]);
+  const d = diff.stdout;
+  return { stat: stat.stdout.trim(), diff: d.length > 14000 ? d.slice(0, 14000) + '\n[… diff cortado …]' : d, recent: log.ok ? log.stdout.split(/\r?\n/).filter(Boolean) : [], branch: branch.stdout.trim() };
+});
+/* branches: lista, troca e cria */
+ipcMain.handle('scm:branches', async (_e, root) => {
+  const cwd = scmRoot(root);
+  const [local, remote, cur, def] = await Promise.all([
+    execFileResult('git', ['-C', cwd, 'for-each-ref', '--sort=-committerdate', '--format=%(refname:short)%09%(upstream:short)%09%(upstream:track)%09%(committerdate:unix)', 'refs/heads']),
+    execFileResult('git', ['-C', cwd, 'for-each-ref', '--sort=-committerdate', '--format=%(refname:short)', 'refs/remotes']),
+    execFileResult('git', ['-C', cwd, 'branch', '--show-current']),
+    execFileResult('git', ['-C', cwd, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])
+  ]);
+  if (!local.ok) throw new Error((local.stderr || 'Não é um repositório Git.').trim());
+  const locals = local.stdout.split(/\r?\n/).filter(Boolean).map((l) => { const [name, upstream, track, at] = l.split('\t'); return { name, upstream: upstream || '', track: track || '', at: +at * 1000 || 0 }; });
+  const names = new Set(locals.map((b) => b.name));
+  const remotes = remote.stdout.split(/\r?\n/).filter((r) => r && !/\/HEAD$/.test(r) && r.includes('/') && !names.has(r.replace(/^[^/]+\//, '')));
+  return { current: cur.stdout.trim(), local: locals, remote: remotes, defaultBranch: def.ok ? def.stdout.trim().replace(/^origin\//, '') : (names.has('main') ? 'main' : names.has('master') ? 'master' : '') };
+});
+ipcMain.handle('scm:checkout', async (_e, root, name, opts = {}) => {
+  const cwd = scmRoot(root), raw = String(name || '').trim();
+  const branch = opts.remote ? raw.replace(/^[^/]+\//, '') : raw;
+  const valid = await execFileResult('git', ['-C', cwd, 'check-ref-format', '--branch', branch]);
+  if (!branch || !valid.ok) throw new Error('NEX_BAD_BRANCH');
+  const args = opts.create ? ['switch', '-c', branch] : opts.remote ? ['switch', '--track', raw] : ['switch', branch];
+  const r = await execFileResult('git', ['-C', cwd, ...args], { timeout: 60000 });
+  if (!r.ok) {
+    const msg = (r.stderr || r.stdout).trim();
+    if (/would be overwritten|commit your changes or stash/i.test(msg)) throw new Error('NEX_DIRTY');
+    if (/already exists/i.test(msg)) throw new Error('NEX_BRANCH_EXISTS');
+    throw new Error(msg.split('\n').pop() || 'O Git não conseguiu trocar de branch.');
+  }
+  return branch;
+});
+/* Pull Request no GitHub: envia a branch (se precisar) e abre o PR com o GitHub CLI */
+ipcMain.handle('git:pr', async (_e, root, opts = {}) => {
+  const cwd = scmRoot(root);
+  const gh = await execFileResult('gh', ['auth', 'status', '--hostname', 'github.com']);
+  if (gh.missing) throw new Error('NEX_NO_GH');
+  if (!gh.ok) throw new Error('NEX_GH_LOGIN');
+  const branch = (await execFileResult('git', ['-C', cwd, 'branch', '--show-current'])).stdout.trim();
+  const base = String(opts.base || '').trim();
+  if (!branch) throw new Error('NEX_BAD_BRANCH');
+  if (base && branch === base) throw new Error('NEX_PR_SAME');
+  const existing = await execFileResult('gh', ['pr', 'view', '--json', 'url', '-q', '.url'], { cwd, timeout: 30000 });
+  if (existing.ok && /^https:\/\//.test(existing.stdout.trim())) return { url: existing.stdout.trim(), existed: true };
+  const up = await execFileResult('git', ['-C', cwd, 'rev-parse', '--abbrev-ref', '@{upstream}']);
+  const push = await execFileResult('git', ['-C', cwd, 'push', ...(up.ok ? [] : ['-u', 'origin', 'HEAD'])], { timeout: 300000 });
+  if (!push.ok) throw new Error((push.stderr || 'O Git não conseguiu enviar a branch.').trim().split('\n').pop());
+  const args = ['pr', 'create', '--title', String(opts.title || branch).slice(0, 250), '--body', String(opts.body || '').slice(0, 60000), '--head', branch];
+  if (base) args.push('--base', base);
+  if (opts.draft) args.push('--draft');
+  const r = await execFileResult('gh', args, { cwd, timeout: 120000 });
+  if (!r.ok) throw new Error((r.stderr || r.stdout || 'O GitHub não conseguiu criar o Pull Request.').trim().split('\n').pop());
+  return { url: (/(https:\/\/github\.com\/\S+)/.exec(r.stdout + '\n' + r.stderr)?.[1] || '').trim(), existed: false };
+});
 ipcMain.handle('scm:commit', async (_e, root, message) => {
   const cwd = scmRoot(root), text = typeof message === 'string' ? message.trim() : '';
   if (!text) throw new Error('A mensagem do commit não pode ficar vazia.');
@@ -822,6 +886,7 @@ ipcMain.handle('ai:stream', async (_e, id, body, provider) => {
   catch (err) { send('ai:event', { id: key, done: true, error: String(err?.message || err) }); }
   return true;
 });
+ipcMain.handle('ai:once', async (_e, opts) => { try { return { text: await ai.once(opts || {}) }; } catch (err) { return { error: String(err?.message || err) }; } });
 ipcMain.handle('ai:complete', async (_e, req, provider, model) => { try { return { text: await ai.complete(req || {}, provider || 'anthropic', model || '') }; } catch (err) { return { error: String(err?.message || err) }; } });
 ipcMain.handle('ai:abort', (_e, id) => ai.abort(String(id)));
 ipcMain.handle('ai:run', (_e, root, command) => {

@@ -23,6 +23,9 @@ contextBridge.exposeInMainWorld('nex', {
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
   clipboard: { readText: () => clipboard.readText(), writeText: (text) => clipboard.writeText(String(text)) },
   scm: {
+    commitContext: (root) => ipcRenderer.invoke('scm:commitContext', root),
+    branches: (root) => ipcRenderer.invoke('scm:branches', root),
+    checkout: (root, name, opts) => ipcRenderer.invoke('scm:checkout', root, name, opts),
     status: (root) => ipcRenderer.invoke('scm:status', root),
     stage: (root, rel, staged) => ipcRenderer.invoke('scm:stage', root, rel, staged),
     stageAll: (root) => ipcRenderer.invoke('scm:stageAll', root),
@@ -103,6 +106,7 @@ contextBridge.exposeInMainWorld('nex', {
   git: {
     clone: (url, parent) => ipcRenderer.invoke('git:clone', url, parent),
     publish: (root, opts) => ipcRenderer.invoke('git:publish', root, opts),
+    pr: (root, opts) => ipcRenderer.invoke('git:pr', root, opts),
     onProgress: (fn) => ipcRenderer.on('git:progress', (_e, p) => fn(p))
   },
   recovery: {
@@ -131,6 +135,7 @@ contextBridge.exposeInMainWorld('nex', {
     clearKey: (provider) => ipcRenderer.invoke('ai:clearKey', provider),
     stream: (id, body, provider) => ipcRenderer.invoke('ai:stream', id, body, provider),
     complete: (req, provider, model) => ipcRenderer.invoke('ai:complete', req, provider, model),
+    once: (opts) => ipcRenderer.invoke('ai:once', opts),
     abort: (id) => ipcRenderer.invoke('ai:abort', id),
     run: (root, command) => ipcRenderer.invoke('ai:run', root, command),
     onEvent: (fn) => ipcRenderer.on('ai:event', (_e, payload) => fn(payload))

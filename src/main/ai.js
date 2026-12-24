@@ -199,6 +199,38 @@ function cleanCompletion(text, { prefix = '', suffix = '' } = {}) {
   if (!out.trim()) return '';
   return out;
 }
+/* um pedido curto, sem streaming (mensagem de commit, descrição de PR…). Com o Claude usa o Haiku quando fast=true */
+async function once({ system = '', user = '', max = 400, fast = true, provider = 'anthropic', model: modelWanted = '', timeout = 30000 } = {}) {
+  if (!PROVIDERS[provider]) provider = 'anthropic';
+  const controller = new AbortController();
+  const id = 'once:' + Date.now() + Math.random();
+  streams.set(id, controller);
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    if (provider === 'anthropic') {
+      const key = readKey('anthropic');
+      if (!key) throw new Error('NEXIA_NO_KEY');
+      const model = fast ? 'claude-haiku-5-5' : (MODELS.includes(modelWanted) ? modelWanted : MODELS[0]);
+      const res = await fetch(`${API}/messages`, { method: 'POST', signal: controller.signal, headers: { 'x-api-key': key, 'anthropic-version': API_VERSION, 'content-type': 'application/json' }, body: JSON.stringify({ model, max_tokens: max, temperature: 0.3, system, messages: [{ role: 'user', content: user }] }) });
+      if (!res.ok) { let m = `HTTP ${res.status}`; try { const e = await res.json(); m = e?.error?.message || m; } catch {} throw httpError(res.status, m); }
+      const j = await res.json();
+      return (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+    }
+    if (!configured(provider)) throw new Error('NEXIA_NO_KEY');
+    const key = readKey(provider), models = cfg.models[provider] || [];
+    const model = models.includes(modelWanted) ? modelWanted : models[0];
+    const headers = { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}), ...(provider === 'openrouter' ? { 'HTTP-Referer': 'https://github.com/RaySousa99/NEXCODE', 'X-Title': 'NEXCODE' } : {}) };
+    let res;
+    try { res = await fetch(`${baseOf(provider)}/chat/completions`, { method: 'POST', signal: controller.signal, headers, body: JSON.stringify({ model, max_tokens: max, temperature: 0.3, stream: false, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }) }); }
+    catch (err) { if (err.name === 'AbortError') throw err; throw new Error(PROVIDERS[provider].local ? 'NEXIA_OFFLINE_LOCAL' : err.message); }
+    if (!res.ok) { let m = `HTTP ${res.status}`; try { const t = await res.text(); m = t.slice(0, 300) || m; } catch {} throw httpError(res.status, m); }
+    const j = await res.json();
+    return j.choices?.[0]?.message?.content || '';
+  } catch (err) {
+    if (err.name === 'AbortError') throw new Error('NEXIA_TIMEOUT');
+    throw err;
+  } finally { clearTimeout(timer); streams.delete(id); }
+}
 async function complete(req = {}, provider = 'anthropic', modelWanted = '') {
   if (!PROVIDERS[provider]) provider = 'anthropic';
   const prefix = String(req.prefix || '').slice(-6000), suffix = String(req.suffix || '').slice(0, 1500);
@@ -341,4 +373,4 @@ function runCommand(root, command) {
   });
 }
 
-module.exports = { init, status, setKey, clearKey, refreshModels, stream, complete, cleanCompletion, abort, runCommand, consumeSSE, toOpenAI, openAIStreamTranslator, pickModels, PROVIDERS, MODELS, API_VERSION };
+module.exports = { init, status, setKey, clearKey, refreshModels, stream, once, complete, cleanCompletion, abort, runCommand, consumeSSE, toOpenAI, openAIStreamTranslator, pickModels, PROVIDERS, MODELS, API_VERSION };

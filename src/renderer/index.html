@@ -53,6 +53,10 @@
         </span>
       </div>
       <div class="sbody tree" id="tree" tabindex="0" role="tree"></div>
+      <div class="ftl tk" id="tk" hidden>
+        <button class="ftl-h" id="tkHead" type="button" aria-expanded="false"><svg class="chev" width="14" height="14" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" fill="none"/></svg><span data-i18n="tk.title"></span><small id="tkCount"></small></button>
+        <div class="ftl-body tk-body" id="tkBody" hidden></div>
+      </div>
       <div class="ftl ol" id="ol">
         <button class="ftl-h" id="olHead" type="button" aria-expanded="false"><svg class="chev" width="14" height="14" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" fill="none"/></svg><span data-i18n="ol.title"></span><small id="olFile"></small></button>
         <div class="ftl-body" id="olBody" hidden><input class="t ol-q" id="olQ" data-i18n-ph="ol.filter" spellcheck="false"><div id="olList" role="tree"></div></div>
@@ -133,7 +137,7 @@
 </div>
 
 <footer class="status">
-  <button id="stBranch" title="Projeto"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="4" cy="3.5" r="1.8"/><circle cx="4" cy="12.5" r="1.8"/><circle cx="12" cy="5.5" r="1.8"/><path d="M4 5.3v5.4M12 7.3c0 3-8 2-8 3.4"/></svg><span id="stProj"></span></button>
+  <button id="stBranch" title="Projeto"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1.75 4.25a1 1 0 0 1 1-1h3.4l1.5 1.5h5.6a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1z"/></svg><span id="stProj"></span></button><button id="stGitBr" class="st-br" hidden></button>
   <span id="stFix" title="Correções automáticas nesta sessão"></span>
   <div class="r">
     <button id="stPos">Ln 1, Col 1</button><span id="stIndent"></span><span id="stEnc"></span><span id="stLang"></span><span id="stPy"></span>

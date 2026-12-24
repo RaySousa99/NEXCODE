@@ -67,8 +67,8 @@ async function reportProblem() {
     toast(t('rep.done', { f: file }), 'ok', 9000);
   } catch (err) { toast(errMsg(err), 'err'); }
 }
-async function askText(title, placeholder = '') {
-  const inp = document.createElement('input'); inp.className = 't ask-in'; inp.placeholder = placeholder; inp.spellcheck = false;
+async function askText(title, placeholder = '', value = '') {
+  const inp = document.createElement('input'); inp.className = 't ask-in'; inp.placeholder = placeholder; inp.spellcheck = false; inp.value = value;
   $('#askD').after(inp);
   const pending = ask(title, '', t('ok'));
   setTimeout(() => inp.focus(), 30);
@@ -1804,6 +1804,7 @@ async function openProject(root, { openMain = false } = {}) {
   const projectRoot = root;
   restoring = false; saveProjectState();
   setTimeout(() => checkRecovery({ root }), 400);
+  renderTasks(); refreshBranch();
   // o terminal "▶ Executar" não volta (o servidor que rodava nele já parou); os outros voltam com o mesmo tipo (PowerShell, CMD…)
   if (termCount) (async () => { for (let i = 0; i < termCount && P?.root === projectRoot; i++) await newTerminal(ps.termShells?.[i] || undefined); if (ps?.panelView && ps.panelView !== 'terminal') selectPanel(ps.panelView); })().catch((err) => console.error(err));
   return true;
@@ -1845,7 +1846,7 @@ function saveProjectState(now) {
   pstate[P.root] = {
     groups: [...groups.values()].map((group) => ({ id: group.id, tabs: group.tabs.filter((tab) => tab.p && !isLoose(tab.p)).map((tab) => ({ p: tab.p, pv: tab.id === group.previewId, pin: !!tab.pinned })), active: isLoose(activeTab(group)?.p) ? null : activeTab(group)?.p || null })),
     layout: editorLayout.serialize(editorLayoutTree), focusedGroup: focusedGroupId,
-    panel: panelOpen(), panelView: selectedPanel, terms: [...terms.values()].filter((x) => !x.runner).length, termShells: [...terms.values()].filter((x) => !x.runner).map((x) => x.name).slice(0, 4), expanded: [...expanded], side: sideView,
+    panel: panelOpen(), panelView: selectedPanel, terms: [...terms.values()].filter((x) => !x.runner && !x.task).length, termShells: [...terms.values()].filter((x) => !x.runner && !x.task).map((x) => x.name).slice(0, 4), expanded: [...expanded], side: sideView,
     breakpoints: serializeBps(), bpsOff: bpsAllOff, watch: dbgWatch,
     at: Date.now(), langs: (P.config?.linguagens || []).slice(0, 4)
   };
@@ -2325,6 +2326,65 @@ function fileRunCmd(rel, shell) {
   const cmd = fn(f, shell === 'powershell' ? ';' : '&&', shell);
   return e === 'py' && P?.venv ? cmd.replace(/^python\b/, venvPy()) : cmd;
 }
+/* ---------- tarefas: comandos favoritos do projeto (salvos em .nexcode/projeto.json) ---------- */
+let tkOpen = !!SET.tasksOpen;
+const projTasks = () => (Array.isArray(P?.config?.tarefas) ? P.config.tarefas.filter((x) => x && x.nome && x.cmd) : []);
+async function saveTasks(list) {
+  if (!P) return;
+  const config = { ...(P.config || {}) };
+  if (list.length) config.tarefas = list; else delete config.tarefas;
+  P.config = config;
+  await nex.write(P.root, '.nexcode/projeto.json', JSON.stringify(config, null, 2) + '\n').catch((err) => toast(errMsg(err), 'err'));
+  renderTasks();
+}
+let tkSugg = [];
+async function renderTasks() {
+  const box = $('#tk'); if (!box) return;
+  box.hidden = !P; box.classList.toggle('open', tkOpen);
+  $('#tkHead').setAttribute('aria-expanded', tkOpen); $('#tkBody').hidden = !tkOpen;
+  const saved = projTasks();
+  $('#tkCount').textContent = saved.length ? String(saved.length) : '';
+  if (!tkOpen || !P) return;
+  const plan = await runPlan().catch(() => null);
+  tkSugg = (plan?.targets || []).map((x) => ({ nome: x.label, cmd: x.cmd || x.detail })).filter((x) => x.cmd && !/^python\s+\S+\.py$|\.(html?)$/.test(x.cmd) && !saved.some((s) => s.cmd === x.cmd)).slice(0, 8);
+  const row = (x, i, sugg) => `<div class="tk-row"><button class="tk-run" data-tk-run="${sugg ? 's' : 't'}${i}" title="${esc(t('tk.run'))}" aria-label="${esc(t('tk.run'))}: ${esc(x.nome)}"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1l7 4-7 4z" fill="currentColor"/></svg></button><span class="tk-n"><b>${esc(x.nome)}</b><small>${esc(x.cmd)}</small></span>${sugg ? `<button class="ib" data-tk-keep="${i}" title="${esc(t('tk.keep'))}" aria-label="${esc(t('tk.keep'))}">☆</button>` : `<button class="ib" data-tk-edit="${i}" title="${esc(t('tk.edit'))}" aria-label="${esc(t('tk.edit'))}">✎</button><button class="ib" data-tk-del="${i}" title="${esc(t('tk.del'))}" aria-label="${esc(t('tk.del'))}">×</button>`}</div>`;
+  $('#tkBody').innerHTML = (saved.length ? saved.map((x, i) => row(x, i, false)).join('') : `<p class="tk-empty">${esc(t('tk.empty'))}</p>`)
+    + `<button class="tk-add" data-tk-add>+ ${esc(t('tk.add'))}</button>`
+    + (tkSugg.length ? `<div class="tk-sub">${esc(t('tk.sugg'))}</div>` + tkSugg.map((x, i) => row(x, i, true)).join('') : '');
+}
+async function runTask(task) {
+  if (!P) return;
+  let tm = [...terms.values()].find((x) => x.task === task.nome);
+  if (!tm) { tm = await newTerminal(); tm.task = task.nome; tm.label = '⚙ ' + task.nome; renderTermList(); }
+  else { nex.term.write(tm.id, '\x03'); await new Promise((r) => setTimeout(r, 300)); }
+  showPanel(); selectPanel('terminal'); selectTerm(tm.id);
+  if (tm.mode === 'pipe') tm.xt.write(task.cmd + '\r\n');
+  nex.term.write(tm.id, task.cmd + '\r'); tm.xt.focus();
+}
+async function editTask(i) {
+  const list = projTasks(), cur = i == null ? { nome: '', cmd: '' } : list[i];
+  const cmd = await askText(t('tk.cmdT'), 'npm run build', cur.cmd); if (!cmd) return;
+  const nome = await askText(t('tk.nameT'), t('tk.namePh'), cur.nome || cmd.split(/\s+/).slice(-1)[0]); if (!nome) return;
+  if (i == null) list.push({ nome, cmd }); else list[i] = { nome, cmd };
+  await saveTasks(list);
+}
+function openTaskMenu() {
+  if (!P) { toast(t('t.noProject'), 'info'); return; }
+  const list = projTasks();
+  const items = list.length ? list.map((x) => ({ t: x.nome + '  —  ' + x.cmd, run: () => runTask(x) })) : [{ t: t('tk.empty'), dis: true }];
+  items.push('-', { t: t('tk.add') + '…', run: () => editTask(null) });
+  showMenu(items, { x: Math.round(innerWidth / 2 - 160), y: 70 });
+}
+$('#tkHead')?.addEventListener('click', () => { tkOpen = !tkOpen; SET.tasksOpen = tkOpen; saveSettings(); renderTasks(); });
+$('#tkBody')?.addEventListener('click', async (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const list = projTasks();
+  if (b.dataset.tkRun) { const k = b.dataset.tkRun, i = +k.slice(1); const task = k[0] === 's' ? tkSugg[i] : list[i]; if (task) runTask(task); return; }
+  if (b.dataset.tkKeep != null) { const x = tkSugg[+b.dataset.tkKeep]; if (x) await saveTasks([...list, x]); return; }
+  if (b.dataset.tkEdit != null) { await editTask(+b.dataset.tkEdit); return; }
+  if (b.dataset.tkDel != null) { list.splice(+b.dataset.tkDel, 1); await saveTasks(list); return; }
+  if (b.hasAttribute('data-tk-add')) await editTask(null);
+});
 /* atualiza a dica do ▶ e o item da barra de status ("▶ npm run dev") */
 const refreshRunHint = debounce(async () => {
   const plan = await runPlan().catch(() => null), tg = planTarget(plan);
@@ -2399,6 +2459,7 @@ async function saveRunChoice(value) {
   refreshRunHint();
 }
 $('#stRun').addEventListener('click', (e) => openRunMenu(e.currentTarget));
+$('#stGitBr').addEventListener('click', (e) => openBranchMenu(e.currentTarget));
 async function openRunMenu(anchor) {
   const plan = await runPlan(); if (!plan) return;
   const cur = plan.pick, saved = P.config?.executar;
@@ -3022,7 +3083,76 @@ function renderScm() {
     <section class="scm-group"><h3>${esc(t('scm.unstaged'))} · ${unstaged.length}${unstaged.length ? ` <button class="btn sm" data-scm-stage-all>${esc(t('scm.stageAll'))}</button>` : ''}</h3>${unstaged.length ? unstaged.map((file) => row(file, 'stage')).join('') : `<div class="scm-empty">${esc(t('scm.noChanges'))}</div>`}</section>` : '';
   $('#scmView').innerHTML = `<div class="scm"><header class="scm-head"><h2>${esc(t('scm.title'))}</h2>${data?.repo ? `<button class="btn sm" data-scm-history>${esc(t('git.history'))}</button>` : ''}<button class="ib" data-scm-refresh title="${esc(t('scm.refresh'))}" aria-label="${esc(t('scm.refresh'))}"${scmBusy ? ' disabled' : ''}>↻</button></header>
     <div class="scm-state"><strong>${esc(scmNotice())}</strong>${esc(stateDetail)}${scmBusy ? ` · ${esc(t('scm.loading'))}` : ''}</div>${connectionAction}${syncRow}${publishAction}
-    ${changedFiles}<div class="scm-commit"><textarea id="scmMessage" placeholder="${esc(t('scm.commitPlaceholder'))}">${esc(commitMessage)}</textarea><button class="btn pri" data-scm-commit${canCommit ? '' : ' disabled'}>${esc(t('scm.commit'))}</button></div></div>`;
+    ${changedFiles}<div class="scm-commit"><textarea id="scmMessage" placeholder="${esc(t('scm.commitPlaceholder'))}">${esc(commitMessage)}</textarea><div class="scm-commit-row"><button class="btn sm scm-ai" data-scm-ai${data?.repo && !scmBusy && !aiCommitBusy ? '' : ' disabled'} title="${esc(t('scm.aiMsgT'))}">${esc(aiCommitBusy ? t('scm.aiWriting') : '✦ ' + t('scm.aiMsg'))}</button><button class="btn pri" data-scm-commit${canCommit ? '' : ' disabled'}>${esc(t('scm.commit'))}</button></div></div></div>`;
+}
+/* mensagem de commit escrita pela IA a partir do que está preparado */
+let aiCommitBusy = false;
+const aiErrText = (e) => (/NEXIA_NO_KEY/.test(e) ? t('scm.aiNoKey') : /NEXIA_TIMEOUT/.test(e) ? t('scm.aiTimeout') : String(e).replace(/^NEXIA_[A-Z_]+:?/, '').slice(0, 200));
+async function aiCommitMessage() {
+  if (!P || aiCommitBusy) return;
+  const root = P.root;
+  let ctx;
+  try { ctx = await nex.scm.commitContext(root); } catch (err) { toast(errMsg(err), 'err'); return; }
+  if (!ctx.diff.trim()) { toast(t('scm.aiNoStaged'), 'info', 5000); return; }
+  aiCommitBusy = true; renderScm();
+  const lang = { pt: 'Brazilian Portuguese', en: 'English', es: 'Spanish' }[SET.lang] || 'English';
+  const system = `You write git commit messages. Reply with ONLY the message, no quotes or markdown fences. First line: a short summary in the imperative, at most 72 characters. If the change has several parts, add a blank line and up to 5 short lines starting with "- ". Follow the language and style (prefixes like feat:/fix:, capitalization) of the recent commits; if there are none, write in ${lang}.`;
+  const user = `Branch: ${ctx.branch || '?'}\nRecent commits:\n${ctx.recent.map((x) => '- ' + x).join('\n') || '(none)'}\n\nFiles:\n${ctx.stat}\n\nDiff:\n${ctx.diff}`;
+  const pid = SET.aiProvider || 'anthropic';
+  const r = await nex.ai.once({ system, user, max: 300, provider: pid, model: pid === 'anthropic' ? SET.aiModel : (SET.aiModels || {})[pid] });
+  aiCommitBusy = false;
+  if (P?.root !== root) return;
+  if (r.error) { renderScm(); toast(aiErrText(r.error), 'err', 6000); if (/NEXIA_NO_KEY/.test(r.error)) showSide('ai'); return; }
+  commitMessage = r.text.replace(/^\s*```[\w-]*\n?|```\s*$/g, '').replace(/^["'“]|["'”]$/g, '').trim();
+  renderScm();
+  const ta = $('#scmMessage'); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+}
+/* branch atual na barra de status: clique troca, cria branch ou abre Pull Request */
+let gitBr = null;
+const refreshBranch = debounce(async () => {
+  if (!P) { gitBr = null; renderBranch(); return; }
+  const root = P.root;
+  try { const b = await nex.scm.branches(root); if (P?.root === root) gitBr = b; } catch { if (P?.root === root) gitBr = null; }
+  renderBranch();
+}, 150);
+function renderBranch() {
+  const b = $('#stGitBr'); if (!b) return;
+  b.hidden = !gitBr;
+  b.innerHTML = `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="4" cy="3.5" r="1.8"/><circle cx="4" cy="12.5" r="1.8"/><circle cx="12" cy="5.5" r="1.8"/><path d="M4 5.3v5.4M12 7.3c0 3-8 2-8 3.4"/></svg><span>${esc(gitBr?.current || t('br.detached'))}</span>`;
+  b.title = t('br.title');
+}
+window.addEventListener('focus', () => { if (P) refreshBranch(); });
+function openBranchMenu(anchor) {
+  if (!gitBr) return;
+  const items = [{ head: t('br.local') }, ...gitBr.local.slice(0, 15).map((b) => ({ t: b.name + (b.track ? '  ' + b.track.replace(/[[\]]/g, '') : ''), check: b.name === gitBr.current, run: () => switchBranch(b.name) }))];
+  items.push({ t: t('br.new'), run: () => createBranch() });
+  if (gitBr.remote.length) items.push('-', { head: t('br.remote') }, ...gitBr.remote.slice(0, 10).map((r) => ({ t: r, run: () => switchBranch(r, { remote: true }) })));
+  items.push('-', { t: t('pr.cmd'), run: () => openPrDialog() });
+  showMenu(items, anchor);
+}
+function branchErr(err) {
+  const m = String(err?.message || err);
+  return /NEX_DIRTY/.test(m) ? t('br.dirty') : /NEX_BAD_BRANCH/.test(m) ? t('br.bad') : /NEX_BRANCH_EXISTS/.test(m) ? t('br.exists') : errMsg(err);
+}
+async function switchBranch(name, opts = {}) {
+  if (!P || name === gitBr?.current) return;
+  await saveAll();
+  try { const b = await nex.scm.checkout(P.root, name, opts); toast(t(opts.create ? 'br.created' : 'br.switched', { n: b }), 'ok'); }
+  catch (err) { toast(branchErr(err), 'err', 7000); }
+  runPlanCache = null; refreshBranch(); await refreshFiles().catch(() => {}); if (sideView === 'scm') refreshScm();
+}
+async function createBranch() {
+  const raw = await askText(t('br.newT'), 'feature/nova-tela'); if (!raw) return;
+  await switchBranch(raw.replace(/\s+/g, '-'), { create: true });
+}
+async function openPrDialog() {
+  if (!P) { toast(t('t.noProject'), 'info'); return; }
+  let br = gitBr, ctx = null;
+  try { br = await nex.scm.branches(P.root); ctx = await nex.scm.commitContext(P.root); } catch (err) { toast(errMsg(err), 'err'); return; }
+  gitBr = br; renderBranch();
+  if (br.defaultBranch && br.current === br.defaultBranch) { toast(t('pr.onDefault', { b: br.defaultBranch }), 'info', 7000); return; }
+  gitDlg.pr = { title: ctx?.recent?.[0] || br.current, bases: [...new Set([br.defaultBranch, ...br.local.map((b) => b.name)].filter((x) => x && x !== br.current))], branch: br.current };
+  openGitDialog('pr');
 }
 async function refreshScm() {
   if (!P) { scmData = null; scmError = ''; scmBusy = false; renderScm(); return; }
@@ -3036,7 +3166,7 @@ async function refreshScm() {
     if (P?.root !== root) return;
     scmData = null; scmError = errMsg(err);
   } finally {
-    if (P?.root === root) { scmBusy = false; renderScm(); }
+    if (P?.root === root) { scmBusy = false; renderScm(); refreshBranch(); }
   }
 }
 async function connectGithub() {
@@ -3100,6 +3230,7 @@ $('#scmView').addEventListener('click', async (e) => {
     scmBusy = false; await refreshScm();
     return;
   }
+  if (button.hasAttribute('data-scm-ai')) { await aiCommitMessage(); return; }
   if (button.hasAttribute('data-scm-commit')) {
     if (!commitMessage.trim()) { toast(t('scm.commitEmpty'), 'info'); return; }
     if ([...docs.values()].some((doc) => doc.dirty)) { toast(t('scm.saveFirst'), 'info'); return; }
@@ -3184,6 +3315,11 @@ const CMDS = [
   { id: 'file.closeAll', t: 'cmd.closeAll', run: async () => { for (const group of groups.values()) for (const tab of [...group.tabs]) await closeTab(tab.id, false, group.id); } },
   { id: 'file.reopenClosed', t: 'tab.reopen', k: 'Ctrl+Shift+T', run: () => reopenClosedTab() },
   { id: 'file.pinTab', t: 'tab.pinCmd', run: () => { const g = activeGroup(), tb = activeTab(g); if (tb) togglePin(g, tb); } },
+  { id: 'git.branch', t: 'br.cmd', run: () => { if (gitBr) openBranchMenu($('#stGitBr')); else toast(t('br.noRepo'), 'info'); } },
+  { id: 'git.newBranch', t: 'br.new', run: () => (gitBr ? createBranch() : toast(t('br.noRepo'), 'info')) },
+  { id: 'git.pr', t: 'pr.cmd', run: () => openPrDialog() },
+  { id: 'git.aiCommit', t: 'scm.aiMsgT', run: () => { showSide('scm'); aiCommitMessage(); } },
+  { id: 'task.run', t: 'tk.cmd', run: () => openTaskMenu() },
   { id: 'file.closeFolder', t: 'cmd.closeFolder', run: () => closeFolder() },
   { id: 'app.quit', t: 'cmd.quit', run: () => nex.win.quit() },
   { id: 'edit.undo', t: 'cmd.undo', nk: 'Ctrl+Z', run: role('undo', 'undo') },
@@ -4248,17 +4384,24 @@ NexPkgs.init({ nex, t, toast, esc, errMsg, ask, lang: () => SET.lang || 'pt', pr
 const gitDlg = { mode: '', busy: false, parent: '', priv: true, error: '' };
 function gitErr(err) {
   const m = String(err?.message || err);
-  const map = { NEX_BAD_REPO_URL: 'gd.err.url', NEX_NO_GIT: 'gd.err.noGit', NEX_REPO_PRIVATE: 'gd.err.private', NEX_NO_GH: 'gd.err.noGh', NEX_GH_LOGIN: 'gd.err.login', NEX_GIT_IDENTITY: 'gd.err.identity', NEX_HAS_ORIGIN: 'gd.err.hasOrigin', NEX_REPO_EXISTS: 'gd.err.exists' };
+  const map = { NEX_BAD_REPO_URL: 'gd.err.url', NEX_NO_GIT: 'gd.err.noGit', NEX_REPO_PRIVATE: 'gd.err.private', NEX_NO_GH: 'gd.err.noGh', NEX_GH_LOGIN: 'gd.err.login', NEX_GIT_IDENTITY: 'gd.err.identity', NEX_HAS_ORIGIN: 'gd.err.hasOrigin', NEX_REPO_EXISTS: 'gd.err.exists', NEX_PR_SAME: 'pr.err.same', NEX_BAD_BRANCH: 'br.bad' };
   const k = Object.keys(map).find((x) => m.includes(x));
   return k ? t(map[k]) : errMsg(err);
 }
 function openGitDialog(mode) {
   if (mode === 'publish' && !P) { toast(t('t.noProject'), 'info'); return; }
   Object.assign(gitDlg, { mode, busy: false, error: '', parent: gitDlg.parent || SET.base || info.defaultBase });
-  $('#gitT').textContent = t(mode === 'clone' ? 'gd.cloneT' : 'gd.pubT');
-  $('#gitNo').textContent = t('cancel'); $('#gitGo').textContent = t(mode === 'clone' ? 'gd.clone' : 'gd.publish');
+  $('#gitT').textContent = t(mode === 'clone' ? 'gd.cloneT' : mode === 'pr' ? 'pr.title' : 'gd.pubT');
+  $('#gitNo').textContent = t('cancel'); $('#gitGo').textContent = t(mode === 'clone' ? 'gd.clone' : mode === 'pr' ? 'pr.create' : 'gd.publish');
   const defName = P ? P.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() : '';
-  $('#gitB').innerHTML = mode === 'clone' ? `
+  const pr = gitDlg.pr || {};
+  $('#gitB').innerHTML = mode === 'pr' ? `
+    <p class="mute gd-hint">${esc(t('pr.from', { b: pr.branch || '' }))}</p>
+    <label class="gd-f">${esc(t('pr.titleF'))}<input class="t" id="gdPrT" value="${esc(pr.title || '')}" spellcheck="true"></label>
+    <label class="gd-f">${esc(t('pr.body'))}<textarea class="t" id="gdPrB" rows="5" placeholder="${esc(t('pr.bodyPh'))}"></textarea></label>
+    <label class="gd-f">${esc(t('pr.base'))}<select class="t" id="gdPrBase">${(pr.bases || []).map((b) => `<option>${esc(b)}</option>`).join('')}</select></label>
+    <label class="gd-chk"><input type="checkbox" id="gdPrDraft"> ${esc(t('pr.draft'))}</label>
+    <p class="mute gd-hint">${esc(t('pr.hint'))}</p>` : mode === 'clone' ? `
     <label class="gd-f">${esc(t('gd.url'))}<input class="t" id="gdUrl" placeholder="https://github.com/usuario/projeto" spellcheck="false"></label>
     <div class="gd-f">${esc(t('gd.where'))}<div class="gd-row"><code id="gdParent">${esc(gitDlg.parent)}</code><button class="btn sm" id="gdPick">${esc(t('gd.change'))}</button></div></div>
     <p class="mute gd-hint">${esc(t('gd.cloneHint'))}</p>` : `
@@ -4268,7 +4411,7 @@ function openGitDialog(mode) {
     <p class="mute gd-hint">${esc(t('gd.pubHint'))}</p>`;
   $('#gitB').insertAdjacentHTML('beforeend', '<div class="gd-prog" id="gdProg" hidden><div class="upd-bar"><i></i></div><span></span></div><div class="dj-error" id="gdErr" hidden></div>');
   $('#gitDlg').hidden = false;
-  setTimeout(() => $(mode === 'clone' ? '#gdUrl' : '#gdName')?.focus(), 30);
+  setTimeout(() => $(mode === 'clone' ? '#gdUrl' : mode === 'pr' ? '#gdPrT' : '#gdName')?.focus(), 30);
 }
 function gitBusy(on, text) {
   gitDlg.busy = on; $('#gitGo').disabled = on; $('#gdProg').hidden = !on;
@@ -4288,6 +4431,20 @@ async function gitGo() {
       toast(t('gd.cloned', { n: baseName(dest) }), 'ok');
       await openProject(dest);
     } catch (err) { gitBusy(false); gitShowErr(gitErr(err)); }
+  } else if (gitDlg.mode === 'pr') {
+    const title = $('#gdPrT').value.trim(); if (!title) { gitShowErr(t('pr.err.title')); return; }
+    gitBusy(true, t('pr.sending')); $('#gdProg i').style.width = '100%';
+    try {
+      await saveAll();
+      const r = await nex.git.pr(P.root, { title, body: $('#gdPrB').value, base: $('#gdPrBase').value, draft: $('#gdPrDraft').checked });
+      $('#gitDlg').hidden = true; gitBusy(false);
+      toast(t(r.existed ? 'pr.existed' : 'pr.done'), 'ok', 6000);
+      if (r.url) nex.openUrl(r.url, SET.browser).catch(() => {});
+      refreshBranch(); if (sideView === 'scm') refreshScm();
+    } catch (err) {
+      gitBusy(false); gitShowErr(/NEX_GH_LOGIN/.test(String(err?.message)) ? t('pr.err.login') : gitErr(err));
+      if (/NEX_GH_LOGIN/.test(String(err?.message))) { const tm = await ensureTerm(); if (tm.mode === 'pipe') tm.xt.write('gh auth login\r\n'); nex.term.write(tm.id, 'gh auth login\r'); }
+    }
   } else {
     const name = $('#gdName').value.trim(); if (!name) { gitShowErr(t('gd.err.name')); return; }
     gitBusy(true, t('gd.publishing')); $('#gdProg i').style.width = '100%';
@@ -4714,5 +4871,5 @@ if (newVersion) { openSpecial('welcome', undefined, allTabs().some((tb) => tb.ki
 else if (SET.showWelcome && !opened) openSpecial('welcome');
 else if (!allTabs().length) activate(null);
 document.getElementById('boot')?.remove();
-window.__nex = { newTerminal: () => newTerminal(), updTest: (s) => { updState = s; $("#updDlg").hidden = false; renderUpdate(); }, openPath, openProject, run, useExtTheme, useIconTheme, tabs: () => allTabs(), groups: () => [...groups.values()], layout: () => editorLayout.serialize(editorLayoutTree), activeId: () => activeGroup().activeId, previewId: () => activeGroup().previewId, ed: currentEditor(), terms, openPal, openSpecial, newTerminal, sel: () => sel, setSetting, P: () => P, showSide, openSitePreview };
+window.__nex = { runCmd, newTerminal: () => newTerminal(), updTest: (s) => { updState = s; $("#updDlg").hidden = false; renderUpdate(); }, openPath, openProject, run, useExtTheme, useIconTheme, tabs: () => allTabs(), groups: () => [...groups.values()], layout: () => editorLayout.serialize(editorLayoutTree), activeId: () => activeGroup().activeId, previewId: () => activeGroup().previewId, ed: currentEditor(), terms, openPal, openSpecial, newTerminal, sel: () => sel, setSetting, P: () => P, showSide, openSitePreview };
 })().catch((err) => { document.body.innerHTML = `<pre style="color:#EF4444;padding:20px;white-space:pre-wrap">NEXCODE:\n${String((err && err.stack) || err)}</pre>`; });

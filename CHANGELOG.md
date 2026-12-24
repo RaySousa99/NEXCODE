@@ -8,6 +8,10 @@
 - Mapa do código (minimapa): erros e avisos aparecem como faixas vermelhas e amarelas, alterações do Git na lateral do mapa, comentários // MARK: e //#region viram títulos e a área visível fica sempre marcada. Novo tamanho em Configurações: normal, grande ou altura da tela.
 - Abas fixadas: botão direito na aba > Fixar aba. Ficam no começo, com um alfinete no lugar do ×, não fecham com "Fechar as outras" e "Fechar as da direita" (novo) e voltam fixadas ao reabrir o projeto.
 - Reabrir aba fechada (Ctrl+Shift+T): volta as últimas abas fechadas, na mesma linha e no mesmo lado da tela dividida.
+- Mensagem de commit com IA: botão "✦ Escrever com a IA" no painel Controle de código. A IA lê o que está preparado para o commit e escreve a mensagem seguindo o idioma e o estilo dos últimos commits (feat:, fix:…). Usa a IA conectada no painel NEX IA.
+- Branch na barra de status: mostra a branch atual; o clique lista as branches (com ↑↓ de commits para enviar e receber), troca de branch salvando os arquivos antes, cria branch nova levando as alterações e baixa branches do GitHub. Avisa em português quando a troca sobrescreveria arquivos alterados.
+- Abrir Pull Request no GitHub sem sair do editor (menu da branch ou paleta): título já preenchido com o último commit, descrição, branch de destino e opção de rascunho. Envia a branch e cria o PR com o GitHub CLI; se já existe PR da branch, abre no navegador.
+- Tarefas (no Explorador): comandos favoritos do projeto (build, deploy, migrações) para rodar com um clique, cada um no seu terminal ("⚙ nome"), que reinicia ao rodar de novo. Sugere os scripts do package.json, Django, Python, Go, Rust e .NET encontrados no projeto (☆ guarda). Ficam salvas em .nexcode/projeto.json, então vão junto com o projeto. Também na paleta: "Tarefas: executar…".
 - Salvar automaticamente ganhou a opção "Quando salvar sozinho" (Configurações > Arquivos): logo depois de parar de digitar (como antes) ou só ao trocar de aba ou de janela.
 
 ## 0.5.2 — dezembro de 2026
