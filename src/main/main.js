@@ -161,7 +161,8 @@ function setupUpdates() {
   autoUpdater.disableWebInstaller = true;
   autoUpdater.logger = { info: (m) => updLog('info', m), warn: (m) => updLog('warn', m), error: (m) => updLog('error', m), debug: () => {} };
   autoUpdater.on('checking-for-update', () => { if (!/^(downloading|ready)$/.test(updState.state)) setUpd({ state: 'checking' }); });
-  autoUpdater.on('update-not-available', () => setUpd({ state: 'none' }));
+  // mostra qual é a última versão publicada no GitHub e quando foi a busca (antes dizia só "já está na mais nova")
+  autoUpdater.on('update-not-available', (info) => setUpd({ state: 'none', latest: info?.version || '', latestDate: info?.releaseDate || '', checkedAt: Date.now() }));
   autoUpdater.on('update-available', (info) => setUpd({ state: 'downloading', version: info.version, notes: plainNotes(info.releaseNotes), percent: 0 }));
   autoUpdater.on('download-progress', (p) => setUpd({ state: 'downloading', percent: Math.round(p.percent || 0), speed: Math.round((p.bytesPerSecond || 0) / 1024), total: p.total }));
   autoUpdater.on('update-downloaded', (info) => setUpd({ state: 'ready', version: info.version, notes: plainNotes(info.releaseNotes) || updState.notes, percent: 100 }));

@@ -4069,6 +4069,12 @@ function renderUpdate() {
   const msg = { checking: t('upd.checking'), none: t('upd.none', { v: s.current }), downloading: t('upd.downloading', { v: s.version }), ready: t('upd.ready', { v: s.version }), error: t('upd.error', { e: s.message || '' }), dev: t('upd.dev'), idle: t('upd.checking') }[s.state] || '';
   $('#updCur').textContent = t('upd.current', { v: s.current || VERSION });
   $('#updMsg').textContent = msg; $('#updMsg').className = 'upd-msg ' + s.state;
+  if (s.state === 'none') {
+    const loc = { pt: 'pt-BR', en: 'en-US', es: 'es-ES' }[SET.lang] || 'pt-BR';
+    const date = s.latestDate ? new Date(s.latestDate).toLocaleDateString(loc, { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+    const when = s.checkedAt ? new Date(s.checkedAt).toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' }) : '';
+    $('#updMsg').textContent = msg + '\n' + (s.latest ? t('upd.latestInfo', { v: s.latest, d: date }) + ' ' : '') + (when ? t('upd.checkedAt', { h: when }) : '') + '\n' + t('upd.noneHint');
+  }
   $('#updBar').hidden = s.state !== 'downloading';
   $('#updBar i').style.width = (s.percent || 0) + '%';
   $('#updPct').textContent = s.state === 'ready' ? t('upd.readyDesc') : s.state === 'downloading' ? `${s.percent || 0}%${s.speed ? ` · ${s.speed >= 1024 ? (s.speed / 1024).toFixed(1).replace('.', ',') + ' MB/s' : s.speed + ' KB/s'}` : ''}` : '';
@@ -4151,5 +4157,5 @@ const newVersion = store.seenVersion !== VERSION;
 if (newVersion) { openSpecial('welcome', undefined, allTabs().some((tb) => tb.kind === 'file')); nex.store.set({ seenVersion: VERSION }); }
 else if (SET.showWelcome && !opened) openSpecial('welcome');
 else if (!allTabs().length) activate(null);
-window.__nex = { openPath, openProject, run, useExtTheme, useIconTheme, tabs: () => allTabs(), groups: () => [...groups.values()], layout: () => editorLayout.serialize(editorLayoutTree), activeId: () => activeGroup().activeId, previewId: () => activeGroup().previewId, ed: currentEditor(), terms, openPal, openSpecial, newTerminal, sel: () => sel, setSetting, P: () => P, showSide, openSitePreview };
+window.__nex = { updTest: (s) => { updState = s; $("#updDlg").hidden = false; renderUpdate(); }, openPath, openProject, run, useExtTheme, useIconTheme, tabs: () => allTabs(), groups: () => [...groups.values()], layout: () => editorLayout.serialize(editorLayoutTree), activeId: () => activeGroup().activeId, previewId: () => activeGroup().previewId, ed: currentEditor(), terms, openPal, openSpecial, newTerminal, sel: () => sel, setSetting, P: () => P, showSide, openSitePreview };
 })().catch((err) => { document.body.innerHTML = `<pre style="color:#EF4444;padding:20px;white-space:pre-wrap">NEXCODE:\n${String((err && err.stack) || err)}</pre>`; });

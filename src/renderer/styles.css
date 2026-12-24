@@ -885,7 +885,7 @@ body.debugging footer.status{background:#c2410c}
 .upddlg{width:min(520px,100%)}
 .upd-b{padding:4px 22px 14px}
 .upd-b .mute{margin:0 0 8px;font-size:12.5px}
-.upd-msg{margin:0 0 10px;font-size:14px;font-weight:600}.upd-msg.error{color:var(--err)}.upd-msg.ready,.upd-msg.none{color:var(--ok)}
+.upd-msg{margin:0 0 10px;font-size:14px;font-weight:600}.upd-msg.error{color:var(--err)}.upd-msg.ready{color:var(--ok)}.upd-msg.none{color:var(--ink);font-weight:400}
 .upd-bar{height:8px;border-radius:4px;background:var(--p3);overflow:hidden}.upd-bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
 .upd-pct{margin-top:6px}
 .upd-notes{max-height:220px;overflow:auto;margin:10px 0 0;padding:10px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);font:12.5px/1.5 var(--ui);white-space:pre-wrap}
@@ -1014,3 +1014,4 @@ footer.status .st-run{max-width:260px;overflow:hidden;text-overflow:ellipsis;whi
 .bin-ic{width:56px;height:56px;border-radius:12px;background:var(--p2);display:grid;place-items:center}
 .bin-ic svg,.bin-ic img{width:30px;height:30px}
 .bin-path{font-family:var(--code);font-size:11.5px!important;word-break:break-all}
+.upd-msg.none{white-space:pre-line;line-height:1.55}.upd-msg.none::first-line{font-weight:600;color:var(--ok)}

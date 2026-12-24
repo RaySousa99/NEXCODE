@@ -5,6 +5,7 @@
 - O ▶ mostra antes o que vai rodar (na dica do botão e na barra de status, ex.: "▶ npm run dev"). O ▾ ao lado do ▶ lista tudo que dá para executar (inclusive build, test e outros scripts), deixa escolher e salvar a escolha no projeto, ou usar um comando personalizado.
 - Comandos de projeto rodam num terminal próprio "▶ Executar", que reinicia a cada ▶. Quando o servidor mostra o endereço (Vite, Next, Flask, uvicorn, Streamlit…), o navegador abre sozinho.
 - Arquivos em outras codificações abrem certo: UTF-16 (PowerShell, Bloco de Notas) e ANSI/Windows-1252 (acentos de programas antigos) apareciam com números e símbolos estranhos, principalmente ao arrastar arquivos de fora do projeto. Agora são detectados, salvos na mesma codificação, e a codificação aparece na barra de status.
+- Procurar atualizações explica melhor quando não há nada novo: mostra a última versão publicada no GitHub, a data dela e a hora da busca.
 - Arquivos binários (Word, PDF, planilhas, programas, zip) não abrem mais como texto embaralhado: aparece uma aba explicando, com "Abrir no programa padrão" e "Mostrar na pasta".
 
 ## 0.5.0 — dezembro de 2026
