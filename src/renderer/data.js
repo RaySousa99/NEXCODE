@@ -1,7 +1,7 @@
 // NEXCODE — dados: linguagens, combinações, extensões, temas e novidades
 (() => {
 const SC = '<' + '/script>';
-const VERSION = '0.5.0';
+const VERSION = '0.5.1';
 
 /* rt: o que precisa estar instalado · check: comando para verificar · install: como instalar */
 const LANGS = [
@@ -136,6 +136,14 @@ const RUN = {
 };
 
 const CHANGELOG = [
+  { v: '0.5.1', date: 'dezembro de 2026', title: '▶ Executar inteligente e arquivos em qualquer codificação', items: [
+    "▶ Executar inteligente: analisa o projeto para saber o que rodar (Django, npm run dev do Vite/React/Next, Flask, FastAPI, Streamlit, o main.py do Python, Go, Rust, .NET, Flutter, PHP e sites). Editar um módulo roda o programa principal; scripts soltos rodam sozinhos.",
+    "O ▶ mostra antes o que vai rodar (na barra de status, ex.: ▶ npm run dev), e o ▾ ao lado dele lista tudo o que dá para executar, deixa escolher e salvar no projeto ou usar um comando personalizado.",
+    "Comandos do projeto rodam no terminal ▶ Executar, que reinicia a cada ▶, e o navegador abre sozinho quando o servidor mostra o endereço.",
+    "Arquivos em UTF-16 e ANSI (Windows-1252) abrem certo, sem números e símbolos estranhos, inclusive ao arrastar de fora do projeto, e são salvos na mesma codificação.",
+    "Arquivos binários (Word, PDF, planilhas, zip, programas) mostram uma aba com Abrir no programa padrão em vez de texto embaralhado.",
+    "Procurar atualizações mostra a última versão publicada e a hora da busca."
+  ] },
   { v: '0.5.0', date: 'dezembro de 2026', title: 'Depurar, editar fotos, outras IAs e extensões de verdade', items: [
     "Abrir qualquer arquivo sem abrir pasta (Ctrl+O; Abrir pasta agora é Ctrl+Alt+O): o arquivo abre numa aba própria, salva, roda com F5 e volta ao reabrir o NEXCODE.",
     "Editor de fotos: brilho, contraste, luz, sombras, saturação, temperatura e nitidez; girar, espelhar e cortar; remover fundo automático (cor ou IA que roda no computador) ou manual com borracha, restaurar e varinha.",

@@ -3,7 +3,7 @@
 Editor de código multi-linguagem para Windows, feito com Electron e o mesmo editor do VS Code (Monaco).
 Cria projetos prontos, instala o que cada linguagem precisa, roda o código num terminal de verdade e ajuda a digitar com sugestões e correções automáticas.
 
-**Versão atual:** 0.5.0 · gratuito
+**Versão atual:** 0.5.1 · gratuito
 
 ![NEXCODE rodando um projeto Django com editor dividido, terminal e sugestão de linha inteira](docs/capa.webp)
 
@@ -49,6 +49,11 @@ O NEXCODE instalado confere os Releases ao abrir e a cada 4 horas, baixa a vers�
 - **Painel do Django:** servidor, migrações, apps, superusuário, banco de dados, pacotes do pip e ferramentas, sem digitar comandos.
 - **Git visual:** histórico em gráfico, comparação lado a lado e resolução de conflitos com botões.
 - **Configurações** em seções, com pesquisa, e exportar/importar para outro computador. **Boas-vindas** com as novidades de cada versão (abre sozinha depois de atualizar).
+
+## Novidades da 0.5.1
+
+- **▶ Executar inteligente:** o NEXCODE analisa o projeto e roda o que precisa (npm run dev, Django, Flask, FastAPI, main.py, Go, Rust, .NET, Flutter, PHP ou o site), mostra antes na barra de status e deixa escolher pelo ▾.
+- **Arquivos em UTF-16 e ANSI** abrem sem caracteres estranhos e são salvos na mesma codificação; **arquivos binários** abrem uma aba para abrir no programa padrão.
 
 ## Novidades da 0.5.0
 

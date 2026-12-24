@@ -1,6 +1,6 @@
 # Histórico de versões
 
-## Próxima versão (ainda não publicada)
+## 0.5.1 — dezembro de 2026
 - ▶ Executar inteligente: o NEXCODE analisa o projeto para saber o que rodar, em vez de rodar sempre o arquivo aberto. Reconhece Django, scripts do package.json (Vite, React, Next, Express, Electron; usa npm, pnpm, yarn ou bun e instala as dependências se faltar a node_modules), Flask, FastAPI, Streamlit, o arquivo principal do Python (editar um módulo roda o main.py), Go, Rust, .NET, Flutter, PHP, Makefile e sites simples. Um script Python com if __name__ == "__main__" e arquivos de outra linguagem continuam rodando sozinhos.
 - O ▶ mostra antes o que vai rodar (na dica do botão e na barra de status, ex.: "▶ npm run dev"). O ▾ ao lado do ▶ lista tudo que dá para executar (inclusive build, test e outros scripts), deixa escolher e salvar a escolha no projeto, ou usar um comando personalizado.
 - Comandos de projeto rodam num terminal próprio "▶ Executar", que reinicia a cada ▶. Quando o servidor mostra o endereço (Vite, Next, Flask, uvicorn, Streamlit…), o navegador abre sozinho.
