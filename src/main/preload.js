@@ -109,6 +109,7 @@ contextBridge.exposeInMainWorld('nex', {
     pr: (root, opts) => ipcRenderer.invoke('git:pr', root, opts),
     onProgress: (fn) => ipcRenderer.on('git:progress', (_e, p) => fn(p))
   },
+  keys: { readVscode: () => ipcRenderer.invoke('keys:readVscode') },
   recovery: {
     put: (entry) => ipcRenderer.invoke('recovery:put', entry),
     drop: (key) => ipcRenderer.invoke('recovery:drop', key),
@@ -144,7 +145,7 @@ contextBridge.exposeInMainWorld('nex', {
   unwatchProject: () => ipcRenderer.invoke('project:unwatch'),
   onProjectChanged: (fn) => ipcRenderer.on('project:changed', (_e, info) => fn(info)),
   onProjectGone: (fn) => ipcRenderer.on('project:gone', (_e, root) => fn(root)),
-  settingsFile: { export: (json) => ipcRenderer.invoke('settings:export', json), import: () => ipcRenderer.invoke('settings:import') },
+  settingsFile: { export: (json, name) => ipcRenderer.invoke('settings:export', json, name), import: () => ipcRenderer.invoke('settings:import') },
   django: {
     status: (root) => ipcRenderer.invoke('django:status', root),
     tables: (root) => ipcRenderer.invoke('django:tables', root),

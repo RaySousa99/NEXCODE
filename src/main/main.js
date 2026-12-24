@@ -234,8 +234,9 @@ ipcMain.handle('debug:stop', (_e, id) => { dbgOf(id).stop(id); return true; });
 
 /* ---------- Pastas e arquivos ---------- */
 /* ---------- Exportar / importar configurações (levar para outro computador) ---------- */
-ipcMain.handle('settings:export', async (_e, json) => {
-  const r = await dialog.showSaveDialog(win, { title: 'NEXCODE', defaultPath: path.join(app.getPath('documents'), 'nexcode-configuracoes.json'), filters: [{ name: 'JSON', extensions: ['json'] }] });
+ipcMain.handle('settings:export', async (_e, json, name) => {
+  const file = typeof name === 'string' && /^[\w .()-]{1,80}\.json$/.test(name) ? name : 'nexcode-configuracoes.json';
+  const r = await dialog.showSaveDialog(win, { title: 'NEXCODE', defaultPath: path.join(app.getPath('documents'), file), filters: [{ name: 'JSON', extensions: ['json'] }] });
   if (r.canceled || !r.filePath) return null;
   fs.writeFileSync(r.filePath, String(json), 'utf8');
   return r.filePath;
@@ -851,6 +852,16 @@ ipcMain.on('device:event', (e, ev) => {
 /* ---------- Extensões do NEXCODE: ferramentas, HTTP e chaves ---------- */
 /* cópias de segurança do que não foi salvo (para quando o NEXCODE ou o PC desliga de repente) */
 const diskTextOf = (full) => { try { const r = textcodec.decode(fs.readFileSync(full)); return r.binary ? null : r.text; } catch { return null; } };
+/* importar atalhos do VS Code: abre o keybindings.json (já aponta para a pasta do VS Code) e devolve o texto */
+ipcMain.handle('keys:readVscode', async () => {
+  const dirs = ['Code', 'Code - Insiders', 'VSCodium'].map((n) => path.join(app.getPath('appData'), n, 'User'));
+  const found = dirs.find((d) => fs.existsSync(path.join(d, 'keybindings.json')));
+  const r = await dialog.showOpenDialog(win, { title: 'keybindings.json', defaultPath: found ? path.join(found, 'keybindings.json') : dirs[0], properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json', 'jsonc'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const st = await fsp.stat(r.filePaths[0]);
+  if (st.size > 2 * 1024 * 1024) throw new Error('Arquivo grande demais.');
+  return { file: r.filePaths[0], text: await fsp.readFile(r.filePaths[0], 'utf8') };
+});
 ipcMain.handle('recovery:put', (_e, entry) => { try { return recovery.put(entry); } catch (err) { report.logError('cópia de segurança', err); return false; } });
 ipcMain.handle('recovery:drop', (_e, key) => recovery.drop(key));
 ipcMain.handle('recovery:pending', (_e, where) => {

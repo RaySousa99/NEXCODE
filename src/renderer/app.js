@@ -25,7 +25,7 @@ const WIN = info.platform === 'win32';
 if (WIN) document.body.classList.add('win');
 const store = await nex.store.get();
 const FONTS = { cascadia: '"Cascadia Code", "Cascadia Mono", Consolas, monospace', consolas: 'Consolas, "Courier New", monospace', jetbrains: '"JetBrains Mono", Consolas, monospace', fira: '"Fira Code", Consolas, monospace' };
-const DEF = { termSuggest: true, runOpenBrowser: true, iconTheme: '',
+const DEF = { termSuggest: true, runOpenBrowser: true, iconTheme: '', customThemes: [],
   lang: 'pt', fontSize: 14, fontFamily: 'cascadia', tabSize: 2, wrap: false, minimap: true, minimapSize: 'normal', lineNumbers: true, cursorStyle: 'line', smoothCaret: true,
   inlineSuggest: true, suggestions: true, autoCloseBrackets: true, autoHtmlClose: true, autoHtmlTags: true, autoFixTypos: true, autoSemicolon: true, autoCloseLine: true, pythonColon: true,
   formatOnPaste: true, formatOnType: true, formatOnSave: false,
@@ -35,6 +35,12 @@ const DEF = { termSuggest: true, runOpenBrowser: true, iconTheme: '',
   aiModel: 'claude-sonnet-5-5', aiProvider: 'anthropic', aiModels: {}, aiAutoApply: false, aiContext: true, aiInline: false
 };
 const SET = { ...DEF, ...(store.settings || {}) };
+/* temas criados no editor de temas */
+for (const raw of Array.isArray(SET.customThemes) ? SET.customThemes : []) {
+  const th = NexThemeMaker.validate(raw); if (!th) continue;
+  if (/^meu-[a-z0-9-]+$/.test(raw.id || '')) th.id = raw.id;
+  if (!T[th.id]) { THEMES.push(th); T[th.id] = th; }
+}
 if (!Object.prototype.hasOwnProperty.call(I18N.LANGS, SET.lang)) SET.lang = 'pt';
 I18N.setLang(SET.lang);
 I18N.applyStatic();
@@ -91,7 +97,8 @@ function ask(title, desc, yes) {
 performance.mark('nex:settings');
 await new Promise((res, rej) => { require.config({ paths: { vs: new URL('../../node_modules/monaco-editor/min/vs', location.href).href.replace(/\/$/, '') } }); require(['vs/editor/editor.main'], res, rej); });
 performance.mark('nex:monaco');
-for (const th of THEMES) {
+for (const th of THEMES) defineNxTheme(th);
+function defineNxTheme(th) {
   const s = th.syn, u = th.ui, c = (x) => x.slice(1);
   monaco.editor.defineTheme('nx-' + th.id, { base: th.type === 'light' ? 'vs' : th.id === 'alto-contraste' ? 'hc-black' : 'vs-dark', inherit: true, rules: [
     { token: '', foreground: c(s.fg) }, { token: 'keyword', foreground: c(s.kw) }, { token: 'keyword.flow', foreground: c(s.ctl) }, { token: 'string', foreground: c(s.str) }, { token: 'string.escape', foreground: c(s.num) },
@@ -1212,6 +1219,7 @@ function renderGroup(group) {
     else if (tb.kind === 'binary') renderBinary(tb, group.view);
     else if (tb.kind === 'pkgs') NexPkgs.render(group.view);
     else if (tb.kind === 'env') renderEnv(tb, group);
+    else if (tb.kind === 'themeEdit') renderThemeEditor(tb, group);
     else if (tb.kind === 'image') renderImage(tb.p, group);
     else if (tb.kind === 'site') renderSitePreview(tb, group);
     else if (tb.kind === 'db') renderDbTable(tb, group);
@@ -1244,7 +1252,7 @@ function renderGroupTabs(group) {
   group.actions.querySelector('[data-group-action="closeGroup"]').hidden = groups.size < 2;
   group.actions.querySelector('[data-group-action="split"]').setAttribute('aria-pressed', String(groups.size > 1));
   group.tabsEl.innerHTML = group.tabs.map((tb) => {
-    const name = tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'vsx' ? (tb.title || tb.vsxId) : tb.kind === 'nexext' ? (tb.title || tb.view) : tb.kind === 'binary' ? baseName(tb.p) : tb.kind === 'pkgs' ? t('pk.title') : tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? (tb.cmp ? `${baseName(tb.leftPath)} ↔ ${baseName(tb.rightPath)}` : `${baseName(tb.path)} (${tb.label})`) : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
+    const name = tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'vsx' ? (tb.title || tb.vsxId) : tb.kind === 'nexext' ? (tb.title || tb.view) : tb.kind === 'binary' ? baseName(tb.p) : tb.kind === 'pkgs' ? t('pk.title') : tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.kind === 'themeEdit' ? t('te.tab') : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? (tb.cmp ? `${baseName(tb.leftPath)} ↔ ${baseName(tb.rightPath)}` : `${baseName(tb.path)} (${tb.label})`) : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
     const dirty = tb.kind === 'file' && docs.get(tb.p)?.dirty;
     const ic = tb.p ? fileIcon(tb.p) : SPECIAL_ICON[tb.kind] || '';
     const title = tb.p ? tb.p + (tb.id === group.previewId ? ` (${t('tab.preview')})` : '') : name;
@@ -1266,6 +1274,7 @@ async function closeTab(id, noSave = false, groupId = focusedGroupId) {
   const tb = group.tabs[i], wasActive = group.activeId === id;
   if (tb.kind === 'image' && tb.ieInst?.isDirty() && !noSave && !(await ask(t('ie.discardT'), t('ie.discardD'), t('ie.discardYes')))) return;
   if (tb.kind === 'image') { tb.ieInst?.destroy(); tb.ieInst = null; tb.ieEl = null; }
+  if (tb.kind === 'themeEdit' && !tb.saved && tb.prevTheme) applyTheme(tb.prevTheme);
   if (tb.kind === 'file') {
     const doc = docs.get(tb.p);
     if (doc?.dirty && !noSave && !(await save(tb.p))) return;
@@ -1466,6 +1475,14 @@ groupLayoutEl.addEventListener('click', (event) => {
   if (section) { group.view.querySelector('#sec-' + section.dataset.sec)?.scrollIntoView({ block: 'start' }); return; }
   const keyButton = event.target.closest('[data-kb]');
   if (keyButton) { recordKey(keyButton, group); return; }
+  if (event.target.closest('[data-theme-new]')) { openThemeEditor(SET.theme, false); return; }
+  if (event.target.closest('[data-theme-edit]')) { openThemeEditor(SET.theme, true); return; }
+  if (event.target.closest('[data-theme-import]')) { importTheme(); return; }
+  const kbv = event.target.closest('[data-kbview]');
+  if (kbv) { kbView = kbv.dataset.kbview; drawSettings(group); return; }
+  if (event.target.closest('[data-kbimport]')) { importVscodeKeys(group); return; }
+  const sreset = event.target.closest('[data-sreset]');
+  if (sreset) { const k = sreset.dataset.sreset; setSetting(k, structuredClone(DEF[k])); if (k === 'theme') applyTheme(SET.theme); drawSettings(group); return; }
   const keyReset = event.target.closest('[data-kbreset]');
   if (keyReset) {
     if (keyReset.dataset.kbreset === '*') SET.keys = {}; else delete SET.keys[keyReset.dataset.kbreset];
@@ -3320,6 +3337,8 @@ const CMDS = [
   { id: 'git.pr', t: 'pr.cmd', run: () => openPrDialog() },
   { id: 'git.aiCommit', t: 'scm.aiMsgT', run: () => { showSide('scm'); aiCommitMessage(); } },
   { id: 'task.run', t: 'tk.cmd', run: () => openTaskMenu() },
+  { id: 'pref.themeNew', t: 'te.cmd', run: () => openThemeEditor(SET.theme, !!T[SET.theme]?.custom) },
+  { id: 'help.tour', t: 'tour.cmd', run: () => startTour() },
   { id: 'file.closeFolder', t: 'cmd.closeFolder', run: () => closeFolder() },
   { id: 'app.quit', t: 'cmd.quit', run: () => nex.win.quit() },
   { id: 'edit.undo', t: 'cmd.undo', nk: 'Ctrl+Z', run: role('undo', 'undo') },
@@ -3466,7 +3485,7 @@ const MENUS = [
   ['menu.go', () => ['go.file', 'go.line', 'go.symbol', '-', 'go.def', 'go.peekDef', 'go.refs', 'go.rename', '-', 'file.timeline', '-', 'go.nextTab', 'go.prevTab'].map((x) => (x === '-' ? x : cmdItem(x)))],
   ['menu.run', () => ['run.run', 'run.stop', '-', 'run.debug', 'run.debugStop', 'run.toggleBp', '-', 'view.debug', '-', 'run.browser'].map((x) => (x === '-' ? x : cmdItem(x)))],
   ['menu.terminal', () => [cmdItem('term.new'), ...shellItems().map((s) => ({ ...s, t: t('cmd.newTermOf', { n: s.t }) })), '-', cmdItem('term.runFile'), cmdItem('term.clear'), cmdItem('term.kill'), '-', { head: t('cmd.customCmds') }, ...customCmds().map((c) => ({ t: c.custom.name, k: c.k, run: c.run })), cmdItem('pref.custom')]],
-  ['menu.help', () => ['help.welcome', 'help.update', 'help.report', 'pref.keys', '-', 'help.repo', 'help.reveal', '-', 'help.devtools', 'help.reload', '-', 'help.about'].map((x) => (x === '-' ? x : cmdItem(x)))]
+  ['menu.help', () => ['help.welcome', 'help.tour', 'help.update', 'help.report', 'pref.keys', '-', 'help.repo', 'help.reveal', '-', 'help.devtools', 'help.reload', '-', 'help.about'].map((x) => (x === '-' ? x : cmdItem(x)))]
 ];
 function buildMenus() {
   $('#mbar').innerHTML = MENUS.map(([k], i) => `<button data-m="${i}" role="menuitem" aria-haspopup="true">${esc(t(k))}</button>`).join('') +
@@ -3620,7 +3639,7 @@ function renderWelcome(group = activeGroup()) {
         ${action('file.openFile', I('<path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5"/>'), t('cmd.openFile'), t('w.fileHint'))}
         ${action('git.clone', I('<circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="8" r="2.2"/><path d="M6 8.2v7.6M18 10.2c0 3.4-3.4 4-9.8 5.8"/>'), t('gd.cloneT'), t('w.cloneHint'))}
       </div>
-      <div class="w2-tips"><button data-w="go.file">${esc(t('w.search'))}<kbd>${esc(keyFor('go.file'))}</kbd></button><button data-w="view.palette">${esc(t('w.palette'))}<kbd>${esc(keyFor('view.palette'))}</kbd></button><button data-w="pref.settings">${esc(t('cmd.settings'))}<kbd>${esc(keyFor('pref.settings'))}</kbd></button></div>
+      <div class="w2-tips"><button data-w="help.tour">${esc(t('tour.cmd'))}<kbd></kbd></button><button data-w="go.file">${esc(t('w.search'))}<kbd>${esc(keyFor('go.file'))}</kbd></button><button data-w="view.palette">${esc(t('w.palette'))}<kbd>${esc(keyFor('view.palette'))}</kbd></button><button data-w="pref.settings">${esc(t('cmd.settings'))}<kbd>${esc(keyFor('pref.settings'))}</kbd></button></div>
       <div class="w2-news"><div class="w2-news-h"><b>${esc(t('w.news', { v: cur.v }))}</b><span>${esc(cur.title)}</span></div><ul>${cur.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>
         ${t('w.newsLang') ? `<p class="w2-none">${esc(t('w.newsLang'))}</p>` : ''}
         <details class="w2-old"><summary>${esc(t('w.older'))}</summary>${old.map((c) => `<details><summary>${c.v}<span>${esc(c.title)}</span></summary><ul>${c.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></details>`).join('')}</details></div>
@@ -3649,7 +3668,9 @@ const SECTIONS = () => [
 ];
 const itTitle = (it) => (it.k.startsWith('_') ? '' : t('set.' + it.k));
 const itDesc = (it) => { const d = t('set.' + it.k + '.d'); return d === 'set.' + it.k + '.d' ? '' : d; };
-let setQuery = '', kbFilter = '';
+let setQuery = '', kbFilter = '', kbView = 'all', setChangedOnly = false;
+const isChanged = (k) => k in DEF && JSON.stringify(SET[k]) !== JSON.stringify(DEF[k]);
+const defLabel = (it) => { const v = DEF[it.k]; if (it.type === 'toggle') return t(v ? 'set.on' : 'set.off'); if (it.opts) return it.opts[v] ?? String(v); return String(v) + (it.unit || ''); };
 function themeCard(th) {
   const s = th.syn;
   return `<button type="button" class="thc" data-k="theme" data-v="${th.id}" aria-pressed="${th.id === SET.theme}"><div class="pv2" style="background:${s.bg}"><i style="background:${th.ui.p1};border-right:2px solid ${th.ui.acc2}"></i><pre style="color:${s.fg}"><span style="color:${s.kw}">function</span> <span style="color:${s.fn}">ola</span>() {
@@ -3659,10 +3680,14 @@ function themeCard(th) {
 }
 function keysTable() {
   const q = norm(kbFilter || setQuery);
-  const rows = [...CMDS.map((c) => ({ id: c.id, label: t(c.t), key: keyFor(c.id), custom: SET.keys[c.id] !== undefined })), ...customCmds().map((c) => ({ id: c.id, label: c.label, key: c.k, isCustom: true }))]
-    .filter((r) => !q || norm(r.label + ' ' + r.key + ' ' + r.id).includes(q));
-  return `<div class="kbtools"><input class="t" id="kbF" placeholder="${esc(t('kb.filter'))}" value="${esc(kbFilter)}"><button class="btn sm" data-kbreset="*">${esc(t('kb.resetAll'))}</button></div>
-  <div class="kbwrap"><table class="kbt"><thead><tr><th>${esc(t('kb.cmd'))}</th><th>${esc(t('kb.key'))}</th><th></th></tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(r.label)}<div class="grp">${esc(r.id)}</div></td><td><button class="kbtn${r.key ? '' : ' empty'}${r.custom ? ' custom' : ''}" data-kb="${esc(r.id)}">${esc(r.key || t('kb.none'))}</button></td><td>${r.custom ? `<button class="btn sm" data-kbreset="${esc(r.id)}">${esc(t('kb.reset'))}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+  const all = [...CMDS.map((c) => ({ id: c.id, label: t(c.t), key: keyFor(c.id), custom: SET.keys[c.id] !== undefined })), ...customCmds().map((c) => ({ id: c.id, label: c.label, key: c.k, isCustom: true }))];
+  const conf = NexVsKeys.conflicts(all);
+  const labelOf = (id) => all.find((x) => x.id === id)?.label || id;
+  const rows = all.filter((r) => (!q || norm(r.label + ' ' + r.key + ' ' + r.id).includes(q)) && (kbView === 'all' || (kbView === 'set' && r.key) || (kbView === 'mine' && r.custom) || (kbView === 'conf' && conf.has(r.id))));
+  const chip = (v, n) => `<button type="button" data-kbview="${v}" aria-pressed="${kbView === v}">${esc(t('kb.v.' + v))}${n != null ? ` <small>${n}</small>` : ''}</button>`;
+  return `<div class="kbtools"><input class="t" id="kbF" placeholder="${esc(t('kb.filter'))}" value="${esc(kbFilter)}"><button class="btn sm" data-kbimport>${esc(t('kb.import'))}</button><button class="btn sm" data-kbreset="*">${esc(t('kb.resetAll'))}</button></div>
+  <div class="seg kbviews">${chip('all')}${chip('set')}${chip('mine', all.filter((r) => r.custom).length)}${chip('conf', conf.size)}</div>
+  <div class="kbwrap"><table class="kbt"><thead><tr><th>${esc(t('kb.cmd'))}</th><th>${esc(t('kb.key'))}</th><th></th></tr></thead><tbody>${rows.length ? rows.map((r) => `<tr${conf.has(r.id) ? ' class="kbconf"' : ''}><td><span class="kbl">${esc(r.label)}</span><div class="grp">${esc(r.id)}</div>${conf.has(r.id) ? `<div class="kbcw">${esc(t('kb.conflictW', { c: conf.get(r.id).map(labelOf).join(', ') }))}</div>` : ''}</td><td><button class="kbtn${r.key ? '' : ' empty'}${r.custom ? ' custom' : ''}" data-kb="${esc(r.id)}">${esc(r.key || t('kb.none'))}</button></td><td>${r.custom ? `<button class="btn sm" data-kbreset="${esc(r.id)}">${esc(t('kb.reset'))}</button>` : ''}</td></tr>`).join('') : `<tr><td colspan="3" class="kbnone">${esc(t('kb.noneFound'))}</td></tr>`}</tbody></table></div>`;
 }
 function customEditor() {
   const list = SET.custom || [];
@@ -3675,7 +3700,7 @@ function settingControl(it) {
   if (it.type === 'number') return `<input class="t mono" type="number" data-k="${it.k}" min="${it.min}" max="${it.max}" value="${v}" style="width:110px">`;
   if (it.type === 'select') return `<div class="seg">${Object.entries(it.opts).map(([o, n]) => `<button type="button" data-k="${it.k}" data-v="${o}" aria-pressed="${String(v) === o}">${esc(n)}</button>`).join('')}</div>`;
   if (it.type === 'folder') return `<div class="pathrow" style="min-width:min(420px,50vw)"><input class="t mono" data-k="${it.k}" value="${esc(v)}"><button class="btn" data-pick="${it.k}">${esc(t('s.browse'))}</button></div>`;
-  if (it.type === 'theme') return `<div class="thgrid">${THEMES.map(themeCard).join('')}</div>`;
+  if (it.type === 'theme') return `<div class="thgrid">${THEMES.map(themeCard).join('')}</div><div class="thacts"><button class="btn sm" data-theme-new>${esc(t('te.new'))}</button>${T[SET.theme]?.custom ? `<button class="btn sm" data-theme-edit>${esc(t('te.editCur', { n: T[SET.theme].n }))}</button>` : ''}<button class="btn sm" data-theme-import>${esc(t('te.import'))}</button></div>`;
   if (it.type === 'keys') return keysTable();
   if (it.type === 'custom') return customEditor();
   if (it.type === 'about') return `<p>${esc(t('ab.version', { v: VERSION }))} · Electron + Monaco + xterm.js</p><p>${esc(t('ab.made'))}</p><p style="color:var(--mute)">${esc(t('ab.term', { m: t(info.ptyMode === 'pty' ? 'ab.full' : 'ab.simple') }))}</p><p><button class="btn sm" data-w="help.repo">${esc(t('cmd.repo'))}</button></p>`;
@@ -3685,9 +3710,10 @@ const hl = (s) => { if (!setQuery) return esc(s); const i = norm(s).indexOf(norm
 function renderSettings(section, group = activeGroup()) {
   const view = group.view;
   if (!view.querySelector('.set')) {
-    view.innerHTML = `<div class="set"><nav class="snav" id="snav"></nav><div class="smain"><div class="shead"><h1>${esc(t('s.title'))}</h1><div class="ssearch"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5L14 14"/></svg><input id="setQ" placeholder="${esc(t('s.search'))}" autocomplete="off" value="${esc(setQuery)}"></div></div><div class="sscroll" id="sscroll"></div></div></div>`;
+    view.innerHTML = `<div class="set"><nav class="snav" id="snav"></nav><div class="smain"><div class="shead"><h1>${esc(t('s.title'))}</h1><div class="ssearch"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5L14 14"/></svg><input id="setQ" placeholder="${esc(t('s.search'))}" autocomplete="off" value="${esc(setQuery)}"></div><button type="button" class="btn sm schanged" id="setChanged" aria-pressed="false"></button></div><div class="sscroll" id="sscroll"></div></div></div>`;
     view.querySelector('#setQ').addEventListener('input', (e) => { setQuery = e.target.value.trim(); drawSettings(group); });
     view.querySelector('#sscroll').addEventListener('scroll', () => spy(group));
+    view.querySelector('#setChanged').addEventListener('click', () => { setChangedOnly = !setChangedOnly; drawSettings(group); });
   }
   drawSettings(group);
   if (section) setTimeout(() => { view.querySelector('#sec-' + section)?.scrollIntoView({ block: 'start' }); }, 30);
@@ -3695,10 +3721,12 @@ function renderSettings(section, group = activeGroup()) {
 function drawSettings(group = activeGroup()) {
   const view = group.view;
   const q = norm(setQuery);
-  const secs = SECTIONS().map((s) => ({ ...s, title: t('sec.' + s.id), desc: (() => { const d = t('sec.' + s.id + '.d'); return d.startsWith('sec.') ? '' : d; })(), list: s.items.filter((it) => !q || it.type === 'keys' || norm(t('sec.' + s.id) + ' ' + itTitle(it) + ' ' + itDesc(it) + ' ' + Object.values(it.opts || {}).join(' ')).includes(q)) }))
+  const secs = SECTIONS().map((s) => ({ ...s, title: t('sec.' + s.id), desc: (() => { const d = t('sec.' + s.id + '.d'); return d.startsWith('sec.') ? '' : d; })(), list: s.items.filter((it) => !setChangedOnly || isChanged(it.k)).filter((it) => !q || it.type === 'keys' || norm(t('sec.' + s.id) + ' ' + itTitle(it) + ' ' + itDesc(it) + ' ' + Object.values(it.opts || {}).join(' ')).includes(q)) }))
     .filter((s) => s.list.length && (!q || s.list.some((it) => it.type !== 'keys') || norm(keysTable()).includes(q)));
   view.querySelector('#snav').innerHTML = SECTIONS().map((s) => { const c = secs.find((x) => x.id === s.id)?.list.length || 0; return `<button data-sec="${s.id}"${q && !c ? ' style="opacity:.4"' : ''}>${esc(t('sec.' + s.id))}${q ? `<small>${c}</small>` : ''}</button>`; }).join('');
-  view.querySelector('#sscroll').innerHTML = secs.length ? secs.map((s) => `<section class="ssec" id="sec-${s.id}"><h2>${esc(s.title)}</h2>${s.desc ? `<p>${esc(s.desc)}</p>` : ''}${s.list.map((it) => `<div class="sitem${['keys', 'about', 'theme', 'custom'].includes(it.type) ? ' full' : ''}"><div>${itTitle(it) ? `<b>${hl(itTitle(it))}</b>` : ''}${itDesc(it) ? `<p>${hl(itDesc(it))}</p>` : ''}</div>${settingControl(it)}</div>`).join('')}</section>`).join('') : `<div class="snone">${esc(t('s.none', { q: setQuery }))}</div>`;
+  view.querySelector('#sscroll').innerHTML = secs.length ? secs.map((s) => `<section class="ssec" id="sec-${s.id}"><h2>${esc(s.title)}</h2>${s.desc ? `<p>${esc(s.desc)}</p>` : ''}${s.list.map((it) => `<div class="sitem${['keys', 'about', 'theme', 'custom'].includes(it.type) ? ' full' : ''}${isChanged(it.k) && it.type !== 'keys' ? ' changed' : ''}"><div>${itTitle(it) ? `<b>${hl(itTitle(it))}${isChanged(it.k) && !['keys', 'custom', 'about'].includes(it.type) ? `<button class="sreset" data-sreset="${it.k}" title="${esc(t('s.resetOne', { v: defLabel(it) }))}">${esc(t('s.changed'))} · ↺</button>` : ''}</b>` : ''}${itDesc(it) ? `<p>${hl(itDesc(it))}</p>` : ''}</div>${settingControl(it)}</div>`).join('')}</section>`).join('') : `<div class="snone">${esc(setChangedOnly && !q ? t('s.noneChanged') : t('s.none', { q: setQuery }))}</div>`;
+  const nChanged = Object.keys(DEF).filter((k) => isChanged(k) && SECTIONS().some((sx) => sx.items.some((it) => it.k === k))).length;
+  const chb = view.querySelector('#setChanged'); if (chb) { chb.textContent = t('s.onlyChanged', { n: nChanged }); chb.setAttribute('aria-pressed', String(setChangedOnly)); chb.disabled = !nChanged && !setChangedOnly; }
   const kf = view.querySelector('#kbF'); if (kf) kf.addEventListener('input', (e) => { kbFilter = e.target.value; const pos = e.target.selectionStart; drawSettings(group); const k2 = view.querySelector('#kbF'); k2.focus(); k2.setSelectionRange(pos, pos); });
   spy(group);
 }
@@ -3718,6 +3746,206 @@ function setSetting(k, v) {
   if (k === 'theme') { applyTheme(v); if (P?.config) { P.config.tema = v; nex.write(P.root, '.nexcode/projeto.json', JSON.stringify(P.config, null, 2) + '\n'); } for (const group of groups.values()) if (activeTab(group)?.kind === 'settings') group.view.querySelectorAll('.thc').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === v)); }
   for (const tm of terms.values()) { tm.xt.options.fontSize = SET.termFontSize; tm.xt.options.cursorBlink = SET.termCursorBlink; tm.xt.options.fontFamily = FONTS[SET.fontFamily]; }
   fitTerm(); renderStatus();
+}
+/* ---------- editor de temas ---------- */
+const TE_UI = [['bg', 'te.bg'], ['ink', 'te.ink'], ['mute', 'te.mute'], ['acc', 'te.acc'], ['acc2', 'te.acc2'], ['status', 'te.status']];
+const TE_CODE = [['bg', 'te.cbg'], ['fg', 'te.cfg'], ['kw', 'te.kw'], ['ctl', 'te.ctl'], ['str', 'te.str'], ['num', 'te.num'], ['com', 'te.com'], ['fn', 'te.fn'], ['type', 'te.type'], ['tag', 'te.tag'], ['attr', 'te.attr']];
+const TE_SAMPLE = `// Carrinho da loja
+import { formatar } from "./util";
+
+class Carrinho {
+  constructor() { this.itens = []; }
+  adicionar(produto, qtd = 1) {
+    if (qtd <= 0) return false;
+    this.itens.push({ produto, qtd });
+    return true;
+  }
+  total() {
+    return this.itens.reduce((s, i) => s + i.produto.preco * i.qtd, 0);
+  }
+}
+const LIMITE = 42;
+export default new Carrinho();`;
+function openThemeEditor(baseId, editing) {
+  const base = T[baseId] || T.nexcode;
+  const group = activeGroup();
+  let tb = allTabs().find((x) => x.kind === 'themeEdit');
+  if (!tb) {
+    const name = editing ? base.n : t('te.defaultName', { n: base.n });
+    tb = { id: 'themeEdit', kind: 'themeEdit', prevTheme: SET.theme, saved: false, baseId: base.id, draft: NexThemeMaker.draftOf(base, editing ? base.id : 'meu-' + NexThemeMaker.slug(name) + '-' + Date.now().toString(36).slice(-4), name) };
+    group.tabs.push(tb);
+  }
+  const owner = [...groups.values()].find((g) => g.tabs.includes(tb)) || group;
+  activate(tb.id, false, owner.id);
+}
+let tePreviewRaf = 0;
+function themePreview(tb) {
+  cancelAnimationFrame(tePreviewRaf);
+  tePreviewRaf = requestAnimationFrame(() => {
+    const th = NexThemeMaker.build(tb.draft);
+    T[th.id] = th; defineNxTheme(th); applyTheme(th.id);
+    for (const group of groups.values()) if (activeTab(group) === tb) drawThemeChecks(tb, group, th);
+  });
+}
+const teGet = (d, k) => (k.startsWith('code.') ? d.code[k.slice(5)] : d[k]);
+const teSet = (d, k, v) => { if (k.startsWith('code.')) d.code[k.slice(5)] = v; else d[k] = v; };
+function drawThemeChecks(tb, group, th) {
+  const box = group.view.querySelector('#teChecks'); if (!box) return;
+  const bad = NexThemeMaker.checks(th);
+  const names = Object.fromEntries([...TE_UI.map(([k, l]) => [k, t(l)]), ...TE_CODE.map(([k, l]) => ['code.' + k, t(l)]), ['status', t('te.status')]]);
+  box.innerHTML = bad.length ? `<b>${esc(t('te.hard'))}</b> ${bad.map((b) => `${esc(names[b.key] || b.key)} (${String(b.ratio).replace('.', ',')}:1, ${esc(t('te.need', { n: String(b.min).replace('.', ',') }))})`).join(' · ')}` : `<span class="te-ok">${esc(t('te.allGood'))}</span>`;
+  box.classList.toggle('bad', !!bad.length);
+  for (const el of group.view.querySelectorAll('[data-te-row]')) el.classList.toggle('warn', bad.some((b) => b.key === el.dataset.teRow));
+  const pv = group.view.querySelector('#tePrev'); if (pv) { pv.style.background = th.syn.bg; pv.style.color = th.syn.fg; pv.innerHTML = hlCode(TE_SAMPLE, th); }
+}
+function renderThemeEditor(tb, group) {
+  const d = tb.draft, view = group.view;
+  const row = (k, label) => { const v = teGet(d, k); return `<label class="te-row" data-te-row="${k}"><input type="color" data-tc="${k}" value="${v}" aria-label="${esc(t(label))}"><span>${esc(t(label))}</span><input class="t te-hex" data-th="${k}" value="${v}" maxlength="7" spellcheck="false" aria-label="${esc(t(label))} (hex)"></label>`; };
+  const isCustom = !!T[d.id]?.custom && (SET.customThemes || []).some((x) => x.id === d.id);
+  view.innerHTML = `<div class="te"><div class="te-form">
+    <h1>${esc(t('te.title'))}</h1><p class="te-sub">${esc(t('te.sub'))}</p>
+    <div class="te-top"><label class="gd-f">${esc(t('te.name'))}<input class="t" id="teName" value="${esc(d.n)}" maxlength="40"></label>
+    <label class="gd-f">${esc(t('te.base'))}<select class="t" id="teBase">${THEMES.filter((x) => x.id !== d.id).map((x) => `<option value="${x.id}"${x.id === tb.baseId ? ' selected' : ''}>${esc(x.n)}</option>`).join('')}</select></label>
+    <div class="gd-f">${esc(t('te.kind'))}<div class="seg" id="teType"><button type="button" data-v="dark" aria-pressed="${d.type !== 'light'}">${esc(t('te.dark'))}</button><button type="button" data-v="light" aria-pressed="${d.type === 'light'}">${esc(t('te.light'))}</button></div></div></div>
+    <h2>${esc(t('te.uiH'))}</h2><div class="te-grid">${TE_UI.map(([k, l]) => row(k, l)).join('')}</div>
+    <h2>${esc(t('te.codeH'))}</h2><div class="te-grid">${TE_CODE.map(([k, l]) => row('code.' + k, l)).join('')}</div>
+    <div class="te-checks" id="teChecks" role="status"></div>
+    <div class="te-acts"><button class="btn pri" id="teSave">${esc(t('te.save'))}</button><button class="btn" id="teExport">${esc(t('te.export'))}</button><button class="btn" id="teDiscard">${esc(t('te.discard'))}</button>${isCustom ? `<button class="btn danger" id="teDelete">${esc(t('te.delete'))}</button>` : ''}</div>
+  </div><div class="te-side"><pre class="te-prev" id="tePrev"></pre><p class="te-tip">${esc(t('te.tip'))}</p></div></div>`;
+  const sync = (k, v, from) => {
+    if (!NexThemeMaker.HEX.test(v)) return;
+    teSet(d, k, v.toLowerCase()); tb.saved = false;
+    if (from !== 'color') view.querySelector(`[data-tc="${k}"]`).value = v;
+    if (from !== 'hex') view.querySelector(`[data-th="${k}"]`).value = v;
+    themePreview(tb);
+  };
+  view.oninput = (e) => {
+    const c = e.target.dataset.tc, h = e.target.dataset.th;
+    if (c) sync(c, e.target.value, 'color');
+    else if (h) { const v = e.target.value.trim(); sync(h, v.startsWith('#') ? v : '#' + v, 'hex'); }
+    else if (e.target.id === 'teName') { d.n = e.target.value.trim() || d.n; tb.saved = false; }
+  };
+  view.onchange = (e) => {
+    if (e.target.id !== 'teBase') return;
+    const base = T[e.target.value]; if (!base) return;
+    tb.baseId = base.id; tb.draft = NexThemeMaker.draftOf(base, d.id, d.n); tb.saved = false;
+    renderThemeEditor(tb, group); themePreview(tb);
+  };
+  view.onclick = async (e) => {
+    const ty = e.target.closest('#teType [data-v]');
+    if (ty) { const next = ty.dataset.v; if (next !== d.type) { d.type = next; tb.saved = false; renderThemeEditor(tb, group); themePreview(tb); } return; }
+    if (e.target.closest('#teSave')) { saveCustomTheme(tb); return; }
+    if (e.target.closest('#teExport')) { exportTheme(NexThemeMaker.build(d)); return; }
+    if (e.target.closest('#teDiscard')) { tb.saved = false; closeTab(tb.id, false, group.id); return; }
+    if (e.target.closest('#teDelete')) {
+      if (!(await ask(t('te.deleteQ', { n: d.n }), '', t('te.delete')))) return;
+      setSetting('customThemes', (SET.customThemes || []).filter((x) => x.id !== d.id));
+      const i = THEMES.findIndex((x) => x.id === d.id); if (i >= 0) THEMES.splice(i, 1); delete T[d.id];
+      tb.saved = true; setSetting('theme', THEMES.some((x) => x.id === tb.prevTheme) ? tb.prevTheme : 'nexcode'); closeTab(tb.id, true, group.id);
+    }
+  };
+  drawThemeChecks(tb, group, NexThemeMaker.build(d));
+  if (SET.theme !== d.id) themePreview(tb);
+}
+function registerCustomTheme(th) {
+  T[th.id] = th; defineNxTheme(th);
+  const i = THEMES.findIndex((x) => x.id === th.id); if (i >= 0) THEMES[i] = th; else THEMES.push(th);
+  setSetting('customThemes', [...(SET.customThemes || []).filter((x) => x.id !== th.id), th]);
+}
+function saveCustomTheme(tb) {
+  const th = NexThemeMaker.build(tb.draft);
+  registerCustomTheme(th);
+  tb.saved = true; tb.prevTheme = th.id;
+  setSetting('theme', th.id);
+  toast(t('te.saved', { n: th.n }), 'ok');
+  for (const group of groups.values()) if (activeTab(group) === tb) renderThemeEditor(tb, group);
+}
+async function exportTheme(th) {
+  const json = JSON.stringify({ nexcode: 'theme', version: VERSION, theme: { n: th.n, type: th.type, ui: th.ui, syn: th.syn } }, null, 2);
+  try { const f = await nex.settingsFile.export(json, 'tema-' + NexThemeMaker.slug(th.n) + '.json'); if (f) toast(t('te.exported', { f }), 'ok', 5000); } catch (err) { toast(errMsg(err), 'err'); }
+}
+async function importTheme() {
+  let th;
+  try { const text = await nex.settingsFile.import(); if (text == null) return; th = NexThemeMaker.validate(JSON.parse(text)); } catch { th = null; }
+  if (!th) { toast(t('te.importBad'), 'err', 6000); return; }
+  if (T[th.id] && !T[th.id].custom) th.id += '-2';
+  registerCustomTheme(th); setSetting('theme', th.id);
+  toast(t('te.imported', { n: th.n }), 'ok');
+  for (const group of groups.values()) if (activeTab(group)?.kind === 'settings') drawSettings(group);
+}
+/* ---------- tour para iniciantes: mostra onde fica cada coisa ---------- */
+const TOUR = [
+  { el: () => $('nav.act [data-v="files"]'), k: 'files' },
+  { el: () => $('#cc'), k: 'search' },
+  { el: () => document.querySelector('.editor-group.focused [data-group-action="run"]:not([hidden])') || $('#stRun:not([hidden])') || $('#mbar'), k: 'run' },
+  { el: () => $('nav.act [data-v="scm"]'), k: 'git' },
+  { el: () => $('nav.act [data-v="ai"]'), k: 'ai' },
+  { el: () => $('nav.act [data-v="ext"]'), k: 'ext' },
+  { el: () => $('#aGear'), k: 'gear' }
+];
+let tourStep = -1;
+function startTour() {
+  closeMenu?.();
+  tourStep = 0; document.body.classList.remove('zen');
+  let box = $('#tour');
+  if (!box) {
+    box = document.createElement('div'); box.id = 'tour'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
+    box.innerHTML = '<div class="tour-hole"></div><div class="tour-card" aria-live="polite"><small class="tour-n"></small><h3></h3><p></p><div class="tour-acts"><button class="btn sm tour-skip"></button><span class="tour-sp"></span><button class="btn sm tour-back"></button><button class="btn pri sm tour-next"></button></div></div>';
+    document.body.appendChild(box);
+    box.querySelector('.tour-skip').onclick = () => endTour();
+    box.querySelector('.tour-back').onclick = () => { if (tourStep > 0) { tourStep--; drawTour(); } };
+    box.querySelector('.tour-next').onclick = () => { if (tourStep < TOUR.length - 1) { tourStep++; drawTour(); } else endTour(); };
+    box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endTour(); } else if (e.key === 'ArrowRight') box.querySelector('.tour-next').click(); else if (e.key === 'ArrowLeft') box.querySelector('.tour-back').click(); });
+    window.addEventListener('resize', () => { if (tourStep >= 0) drawTour(); });
+  }
+  box.hidden = false; drawTour();
+}
+function drawTour() {
+  const box = $('#tour'), step = TOUR[tourStep]; if (!box || !step) return;
+  const el = step.el(), r = el?.getBoundingClientRect();
+  const hole = box.querySelector('.tour-hole'), card = box.querySelector('.tour-card');
+  const pad = 6, R = r && r.width ? { x: r.left - pad, y: r.top - pad, w: r.width + pad * 2, h: r.height + pad * 2 } : { x: innerWidth / 2, y: innerHeight / 3, w: 0, h: 0 };
+  Object.assign(hole.style, { left: R.x + 'px', top: R.y + 'px', width: R.w + 'px', height: R.h + 'px' });
+  card.querySelector('.tour-n').textContent = t('tour.of', { a: tourStep + 1, b: TOUR.length });
+  card.querySelector('h3').textContent = t('tour.' + step.k + '.t');
+  card.querySelector('p').textContent = t('tour.' + step.k + '.d', { k: keyFor('go.file'), p: keyFor('view.palette'), r: keyFor('run.run') });
+  card.querySelector('.tour-skip').textContent = t('tour.skip');
+  card.querySelector('.tour-back').textContent = t('tour.back'); card.querySelector('.tour-back').hidden = tourStep === 0;
+  card.querySelector('.tour-next').textContent = t(tourStep === TOUR.length - 1 ? 'tour.done' : 'tour.next');
+  // o cartão fica do lado com mais espaço (direita da barra lateral, ou embaixo da barra de cima)
+  const cw = 320;
+  card.style.width = cw + 'px';
+  const ch = card.offsetHeight || 170;
+  let x = R.x + R.w + 14, y = R.y;
+  if (x + cw > innerWidth - 12) { x = Math.max(12, Math.min(R.x, innerWidth - cw - 12)); y = R.y + R.h + 12; }
+  if (y + ch > innerHeight - 12) y = Math.max(12, R.y - ch - 12);
+  Object.assign(card.style, { left: x + 'px', top: Math.max(12, y) + 'px' });
+  card.querySelector('.tour-next').focus();
+}
+function endTour() {
+  tourStep = -1; const box = $('#tour'); if (box) box.hidden = true;
+  if (!store.tourDone) { store.tourDone = true; nex.store.set({ tourDone: true }); }
+  activeGroup()?.editor.focus();
+}
+/* Importar atalhos do VS Code (keybindings.json) */
+async function importVscodeKeys(group = activeGroup()) {
+  let f;
+  try { f = await nex.keys.readVscode(); } catch (err) { toast(errMsg(err), 'err'); return; }
+  if (!f) return;
+  let r;
+  const defaults = Object.fromEntries(CMDS.map((c) => [c.id, c.k || c.nk || '']));
+  try { r = NexVsKeys.importKeybindings(f.text, { defaults, known: new Set(CMDS.map((c) => c.id)) }); } catch { toast(t('kb.importBad'), 'err', 6000); return; }
+  if (!r.applied.length) { toast(t('kb.importNone', { s: r.skipped.length }), 'info', 6000); return; }
+  if (!(await ask(t('kb.importT'), t('kb.importD', { n: r.applied.length, s: r.skipped.length }), t('kb.importYes')))) return;
+  // como ao gravar um atalho na mão: quem vem do VS Code fica com a tecla, e ela sai do outro comando
+  const taken = [];
+  for (const [id, key] of Object.entries(r.keys)) {
+    if (!key) continue;
+    for (const c of CMDS) if (c.id !== id && !(c.id in r.keys) && keyFor(c.id).toLowerCase() === key.toLowerCase()) { SET.keys[c.id] = ''; taken.push(t(c.t)); }
+  }
+  SET.keys = { ...SET.keys, ...r.keys }; saveSettings(); buildKeymap();
+  kbView = 'mine'; drawSettings(group);
+  toast(t(taken.length ? 'kb.importedTaken' : 'kb.imported', { n: r.applied.length, c: [...new Set(taken)].join(', ') }), 'ok', 8000);
 }
 /* Gravar um atalho novo */
 function recordKey(btn, group = activeGroup()) {
@@ -4869,6 +5097,8 @@ performance.mark('nex:project');
 const newVersion = store.seenVersion !== VERSION;
 if (newVersion) { openSpecial('welcome', undefined, allTabs().some((tb) => tb.kind === 'file')); nex.store.set({ seenVersion: VERSION }); }
 else if (SET.showWelcome && !opened) openSpecial('welcome');
+// primeira vez no NEXCODE: um tour rápido mostrando onde fica cada coisa
+if (!store.tourDone && !opened && !recent.length && (!store.seenVersion || !newVersion)) setTimeout(() => { if (!P && tourStep < 0) startTour(); }, 1400);
 else if (!allTabs().length) activate(null);
 document.getElementById('boot')?.remove();
 window.__nex = { runCmd, newTerminal: () => newTerminal(), updTest: (s) => { updState = s; $("#updDlg").hidden = false; renderUpdate(); }, openPath, openProject, run, useExtTheme, useIconTheme, tabs: () => allTabs(), groups: () => [...groups.values()], layout: () => editorLayout.serialize(editorLayoutTree), activeId: () => activeGroup().activeId, previewId: () => activeGroup().previewId, ed: currentEditor(), terms, openPal, openSpecial, newTerminal, sel: () => sel, setSetting, P: () => P, showSide, openSitePreview };
