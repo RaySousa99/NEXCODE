@@ -30,7 +30,7 @@ const DEF = { termSuggest: true, runOpenBrowser: true, iconTheme: '',
   inlineSuggest: true, suggestions: true, autoCloseBrackets: true, autoHtmlClose: true, autoHtmlTags: true, autoFixTypos: true, autoSemicolon: true, autoCloseLine: true, pythonColon: true,
   formatOnPaste: true, formatOnType: true, formatOnSave: false,
   theme: 'nexcode', shell: WIN ? 'powershell' : 'bash', venv: true, termFontSize: 13, termCursorBlink: true,
-  autosave: true, autosaveDelay: 800, base: info.defaultBase, spaceMode: 'hifen', reopenLast: true, showWelcome: true,
+  autosave: true, autosaveDelay: 800, autosaveWhen: 'delay', base: info.defaultBase, spaceMode: 'hifen', reopenLast: true, showWelcome: true,
   browser: 'padrao', port: 5500, saveBeforeRun: true, clearOnRun: false, sw: 260, ph: 260, keys: {}, custom: [],
   aiModel: 'claude-sonnet-5-5', aiProvider: 'anthropic', aiModels: {}, aiAutoApply: false, aiContext: true
 };
@@ -1028,21 +1028,78 @@ function onEdit(doc) {
   for (const group of groups.values()) if (group.previewId === 'f:' + doc.rel) { group.previewId = null; redraw = true; }
   if (redraw) saveProjectState();
   if (redraw) renderTabs();
-  if (SET.autosave && doc.dirty && !P?.gone) { clearTimeout(doc.timer); doc.timer = setTimeout(() => save(doc.rel), SET.autosaveDelay); }
+  if (SET.autosave && SET.autosaveWhen !== 'focus' && doc.dirty && !P?.gone) { clearTimeout(doc.timer); doc.timer = setTimeout(() => save(doc.rel), SET.autosaveDelay); }
+  backupSoon(doc);
+}
+/* cópia de segurança do que ainda não foi salvo: se o NEXCODE ou o PC desligar de repente, o texto volta na próxima abertura */
+const recKey = (rel) => (isLoose(rel) ? rel : P ? P.root + '|' + rel : null);
+function backupSoon(doc) {
+  clearTimeout(doc.recTimer);
+  if (!doc.dirty) { if (doc.recSaved) { doc.recSaved = false; const key = recKey(doc.rel); if (key) nex.recovery.drop(key).catch(() => {}); } return; }
+  doc.recTimer = setTimeout(() => {
+    const key = recKey(doc.rel); if (!key || !doc.dirty || doc.model.isDisposed()) return;
+    const loose = isLoose(doc.rel);
+    doc.recSaved = true;
+    nex.recovery.put({ key, loose, root: loose ? null : P.root, rel: loose ? null : doc.rel, text: doc.model.getValue() }).catch(() => {});
+  }, 1500);
+}
+function backupDone(doc) {
+  clearTimeout(doc.recTimer);
+  if (doc.recSaved && !doc.dirty) { doc.recSaved = false; const key = recKey(doc.rel); if (key) nex.recovery.drop(key).catch(() => {}); }
+}
+// salvar ao trocar de aba ou de janela (quando "Salvar automaticamente" está em "Ao trocar de aba ou janela")
+function saveOnLeave(rel) { if (SET.autosave && SET.autosaveWhen === 'focus' && rel && docs.get(rel)?.dirty && !P?.gone) save(rel); }
+window.addEventListener('blur', () => { if (SET.autosave && SET.autosaveWhen === 'focus') for (const [rel, d] of docs) if (d.dirty) saveOnLeave(rel); });
+async function checkRecovery(where) {
+  let list = [];
+  try { list = await nex.recovery.pending(where); } catch { return; }
+  list = list.filter((e) => !(e.loose && e.missing));
+  if (!list.length || (where.root && P?.root !== where.root)) return;
+  const box = $('#recDlg'), body = $('#recB');
+  $('#recT').textContent = t('rec.title', { n: list.length });
+  body.innerHTML = `<p class="rec-d">${esc(t(list.length === 1 ? 'rec.desc1' : 'rec.desc'))}</p><div class="rec-list">${list.map((e, i) => {
+    const name = e.loose ? e.key : e.rel;
+    return `<label class="rec-row"><input type="checkbox" data-rec="${i}" checked><span class="rec-ic">${fileIcon(name)}</span><span class="rec-n"><b>${esc(baseName(name))}</b><small>${esc(e.loose ? name : (e.rel.includes('/') ? e.rel.replace(/\/[^/]*$/, '/') : t('rec.root')))}</small></span><span class="rec-m">${esc(e.missing ? t('rec.missing') : agoText(e.at))}</span></label>`;
+  }).join('')}</div><p class="rec-tip">${esc(t('rec.tip'))}</p>`;
+  $('#recGo').textContent = t('rec.restore'); $('#recNo').textContent = t('rec.discard');
+  box.hidden = false; $('#recGo').focus();
+  const choice = await new Promise((res) => {
+    const done = (v) => { box.hidden = true; $('#recGo').onclick = $('#recNo').onclick = $('#recX').onclick = null; box.onkeydown = null; res(v); };
+    $('#recGo').onclick = () => done('go'); $('#recNo').onclick = () => done('no'); $('#recX').onclick = () => done('later');
+    box.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); done('later'); } };
+  });
+  if (choice === 'later') return;
+  const picked = new Set([...body.querySelectorAll('[data-rec]:checked')].map((c) => +c.dataset.rec));
+  let restored = 0;
+  for (const [i, e] of list.entries()) {
+    if (choice !== 'go' || !picked.has(i)) { await nex.recovery.drop(e.key).catch(() => {}); continue; }
+    try {
+      if (!e.loose && P?.root !== where.root) break;
+      const rel = e.loose ? e.key : e.rel;
+      if (!e.loose && e.missing) { await nex.write(P.root, rel, ''); await refreshFiles(); }
+      await openPath(rel, true, null, false);
+      const doc = docs.get(rel); if (!doc) continue;
+      if (!e.loose) nex.history.add(P.root, rel, doc.model.getValue(), 'restore').catch(() => {});
+      doc.model.pushEditOperations([], [{ range: doc.model.getFullModelRange(), text: e.text }], () => null);
+      doc.recSaved = true;
+      restored++;
+    } catch (err) { toast(errMsg(err), 'err'); }
+  }
+  if (restored) toast(t('rec.done', { n: restored }), 'ok');
 }
 async function save(rel, manual = false) {
   const d = docs.get(rel); if (!d || (!P && !isLoose(rel))) return false;
   if (isLoose(rel)) {
     clearTimeout(d.timer);
     const v = d.model.getAlternativeVersionId();
-    try { await nex.loose.write(rel, d.model.getValue()); d.saved = v; d.dirty = d.model.getAlternativeVersionId() !== v; renderTabs(); return !d.dirty; }
+    try { await nex.loose.write(rel, d.model.getValue()); d.saved = v; d.dirty = d.model.getAlternativeVersionId() !== v; backupDone(d); renderTabs(); return !d.dirty; }
     catch (err) { toast(t('t.saveFail', { e: errMsg(err) }), 'err'); return false; }
   }
   clearTimeout(d.timer);
   const editor = [...groups.values()].map((group) => group.editor).find((candidate) => candidate.getModel() === d.model);
   if (manual && (SET.formatOnSave || NexExts.formatsOnSave(d.model)) && editor) { try { await editor.getAction('editor.action.formatDocument')?.run(); } catch {} }
   const v = d.model.getAlternativeVersionId();
-  try { const text = d.model.getValue(); await nex.write(P.root, d.rel, text); nex.history.add(P.root, d.rel, text, 'save').then(() => refreshTimelineSoon(d.rel)).catch(() => {}); NexExts.onSave(d.rel, d.model); if (/(^|\/)(package\.json|manage\.py|pubspec\.yaml|Cargo\.toml|go\.mod|Makefile)$|\.(py|csproj)$/.test(d.rel)) { runPlanCache = null; refreshRunHint(); } d.saved = v; d.dirty = d.model.getAlternativeVersionId() !== v; renderTabs(); if (sideView === 'scm') refreshScm(); return !d.dirty; }
+  try { const text = d.model.getValue(); await nex.write(P.root, d.rel, text); nex.history.add(P.root, d.rel, text, 'save').then(() => refreshTimelineSoon(d.rel)).catch(() => {}); NexExts.onSave(d.rel, d.model); if (/(^|\/)(package\.json|manage\.py|pubspec\.yaml|Cargo\.toml|go\.mod|Makefile)$|\.(py|csproj)$/.test(d.rel)) { runPlanCache = null; refreshRunHint(); } d.saved = v; d.dirty = d.model.getAlternativeVersionId() !== v; backupDone(d); renderTabs(); if (sideView === 'scm') refreshScm(); return !d.dirty; }
   catch (err) { toast(errMsg(err) === 'NEXCODE_PROJECT_GONE' ? t('proj.goneSave') : t('t.saveFail', { e: errMsg(err) }), 'err'); return false; }
 }
 const saveActive = () => { const tb = focusedTab(); if (tb?.kind === 'file') save(tb.p, true); };
@@ -1081,6 +1138,8 @@ function activate(id, focus = false, groupId = focusedGroupId) {
   const group = groups.get(groupId);
   if (!group) return;
   refreshTimelineSoon();
+  const leaving = activeTab(group);
+  if (leaving?.kind === 'file' && leaving.id !== id) saveOnLeave(leaving.p);
   focusedGroupId = groupId;
   group.activeId = group.tabs.some((tab) => tab.id === id) ? id : null;
   renderGroup(group); renderTabs(); markSel(); renderStatus(); renderCrumbs(); layoutEditors(); saveProjectState();
@@ -1622,6 +1681,7 @@ async function openProject(root, { openMain = false } = {}) {
   const termCount = ps?.panel ? Math.max(0, Math.min(ps.terms || 0, 4)) : 0;
   const projectRoot = root;
   restoring = false; saveProjectState();
+  setTimeout(() => checkRecovery({ root }), 400);
   // o terminal "▶ Executar" não volta (o servidor que rodava nele já parou); os outros voltam com o mesmo tipo (PowerShell, CMD…)
   if (termCount) (async () => { for (let i = 0; i < termCount && P?.root === projectRoot; i++) await newTerminal(ps.termShells?.[i] || undefined); if (ps?.panelView && ps.panelView !== 'terminal') selectPanel(ps.panelView); })().catch((err) => console.error(err));
   return true;
@@ -3319,7 +3379,7 @@ const SECTIONS = () => [
   { id: 'format', items: ['formatOnPaste', 'formatOnType', 'formatOnSave'].map((k) => ({ k, type: 'toggle' })) },
   { id: 'look', items: [{ k: 'theme', type: 'theme' }] },
   { id: 'terminal', items: [{ k: 'shell', type: 'select', opts: { powershell: 'PowerShell', cmd: 'Prompt de Comando', bash: 'Git Bash' } }, { k: 'venv', type: 'toggle' }, { k: 'termFontSize', type: 'range', min: 10, max: 22, unit: 'px' }, { k: 'termCursorBlink', type: 'toggle' }] },
-  { id: 'files', items: [{ k: 'autosave', type: 'toggle' }, { k: 'autosaveDelay', type: 'range', min: 300, max: 3000, step: 100, unit: 'ms' }, { k: 'base', type: 'folder' }, { k: 'spaceMode', type: 'select', opts: { hifen: t('sp.hifen'), under: t('sp.under'), pascal: t('sp.pascal'), manter: t('sp.manter') } }, { k: 'reopenLast', type: 'toggle' }, { k: 'showWelcome', type: 'toggle' }] },
+  { id: 'files', items: [{ k: 'autosave', type: 'toggle' }, { k: 'autosaveWhen', type: 'select', opts: { delay: t('as.delay'), focus: t('as.focus') } }, { k: 'autosaveDelay', type: 'range', min: 300, max: 3000, step: 100, unit: 'ms' }, { k: 'base', type: 'folder' }, { k: 'spaceMode', type: 'select', opts: { hifen: t('sp.hifen'), under: t('sp.under'), pascal: t('sp.pascal'), manter: t('sp.manter') } }, { k: 'reopenLast', type: 'toggle' }, { k: 'showWelcome', type: 'toggle' }] },
   { id: 'run', items: [{ k: 'browser', type: 'select', opts: { padrao: t('opt.defaultBrowser'), chrome: 'Google Chrome', edge: 'Microsoft Edge', firefox: 'Firefox' } }, { k: 'port', type: 'number', min: 1024, max: 65000 }, { k: 'saveBeforeRun', type: 'toggle' }, { k: 'clearOnRun', type: 'toggle' }] },
   { id: 'keys', items: [{ k: '_keys', type: 'keys' }] },
   { id: 'custom', items: [{ k: '_custom', type: 'custom' }] },
@@ -4519,6 +4579,7 @@ if (store.lastProject && !(await nex.exists(store.lastProject))) {
 if (!opened && !firstInstalledRun && SET.reopenLast && store.lastProject) opened = await openProject(store.lastProject);
 // arquivos avulsos que estavam abertos
 if (!firstInstalledRun && SET.reopenLast) for (const p of store.looseFiles || []) if (await nex.exists(p)) await openPath(p, true).catch(() => {});
+setTimeout(() => checkRecovery({ loose: true }), 900);
 // versão nova (atualização instalada): abre a aba de boas-vindas com as novidades, mesmo com um projeto aberto
 // e mesmo se "mostrar ao abrir" estiver desligado. Depois disso só volta a abrir na próxima versão.
 performance.mark('nex:project');

@@ -1147,3 +1147,15 @@ body.zen #work{grid-column:1/-1}
 .w2-old details{margin:6px 0 0 6px}.w2-old details summary{cursor:pointer}.w2-old details summary span{color:var(--mute);margin-left:8px}
 .w2-old details ul{margin:6px 0}
 .w2 .wshow{margin-top:28px}
+/* recuperar não salvos */
+.recdlg{width:min(560px,92vw)}
+.recdlg-b{padding:4px 20px 8px}
+.rec-d{margin:0 0 12px;color:var(--ink);font-size:13.5px;line-height:1.55}
+.rec-list{display:flex;flex-direction:column;border:1px solid var(--ln);border-radius:8px;overflow:hidden;max-height:280px;overflow-y:auto}
+.rec-row{display:flex;align-items:center;gap:10px;padding:9px 12px;cursor:pointer;border-top:1px solid var(--ln)}
+.rec-row:first-child{border-top:0}.rec-row:hover{background:var(--p2)}
+.rec-ic svg,.rec-ic img{width:16px;height:16px;display:block}
+.rec-n{flex:1;min-width:0;display:flex;flex-direction:column}
+.rec-n b{font-size:13px;font-weight:600}.rec-n small{color:var(--mute);font:11.5px var(--code);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rec-m{color:var(--mute);font-size:12px;white-space:nowrap}
+.rec-tip{margin:10px 0 0;color:var(--mute);font-size:12px;line-height:1.5}

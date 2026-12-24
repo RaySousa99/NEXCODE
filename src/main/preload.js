@@ -105,6 +105,12 @@ contextBridge.exposeInMainWorld('nex', {
     publish: (root, opts) => ipcRenderer.invoke('git:publish', root, opts),
     onProgress: (fn) => ipcRenderer.on('git:progress', (_e, p) => fn(p))
   },
+  recovery: {
+    put: (entry) => ipcRenderer.invoke('recovery:put', entry),
+    drop: (key) => ipcRenderer.invoke('recovery:drop', key),
+    pending: (where) => ipcRenderer.invoke('recovery:pending', where),
+    projects: () => ipcRenderer.invoke('recovery:projects')
+  },
   report: {
     error: (msg) => ipcRenderer.invoke('report:error', msg),
     build: (extra) => ipcRenderer.invoke('report:build', extra)

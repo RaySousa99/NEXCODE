@@ -1,5 +1,9 @@
 # Histórico de versões
 
+## Próxima versão (ainda não publicada)
+- Recuperar depois de travar: enquanto um arquivo tem alterações não salvas, o NEXCODE guarda uma cópia de segurança. Se o programa ou o computador desligar de repente, na próxima abertura do projeto aparece "Recuperar alterações não salvas" com a lista dos arquivos para escolher quais restaurar (ou descartar as cópias). Os restaurados abrem como alterados, e Ctrl+Z ou a Linha do tempo voltam à versão do disco. Vale também para arquivos avulsos.
+- Salvar automaticamente ganhou a opção "Quando salvar sozinho" (Configurações > Arquivos): logo depois de parar de digitar (como antes) ou só ao trocar de aba ou de janela.
+
 ## 0.5.2 — dezembro de 2026
 - Estrutura do arquivo (no Explorador, abaixo da lista de arquivos): mostra funções, classes, métodos, seções do Markdown, tags do HTML, seletores do CSS e chaves de JSON/YAML do arquivo aberto, com filtro. Clique para ir até o item; o item onde está o cursor fica marcado. Funciona em JavaScript/TypeScript, Python, HTML, CSS, Markdown, JSON, YAML, Go, Rust, PHP, Java, Kotlin, C#, Dart, C/C++ e Swift.
 - Buscar no terminal (Ctrl+F com o terminal em foco): destaca todas as ocorrências, mostra "1 de 4", ↑/↓ para navegar e opção de maiúsculas/minúsculas.

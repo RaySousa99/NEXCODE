@@ -13,6 +13,7 @@ const ai = require('./ai');
 const exttools = require('./exttools');
 const textcodec = require('./textcodec');
 const report = require('./report');
+const recovery = require('./recovery');
 // erros guardados para o "Relatar problema" (o monitor não muda o comportamento normal do Electron)
 process.on('uncaughtExceptionMonitor', (err) => report.logError('principal', err));
 process.on('unhandledRejection', (err) => report.logError('principal (promessa)', err));
@@ -141,6 +142,7 @@ app.whenReady().then(() => {
     return net.fetch(pathToFileURL(file).toString());
   });
   ai.init(app.getPath('userData'));
+  recovery.init(app.getPath('userData'));
   exttools.init(app.getPath('userData'));
   pyintel.init(app.getPath('userData'), (st) => send('py:status', st));
   history.init(app.getPath('userData'));
@@ -783,6 +785,21 @@ ipcMain.on('device:event', (e, ev) => {
 });
 
 /* ---------- Extensões do NEXCODE: ferramentas, HTTP e chaves ---------- */
+/* cópias de segurança do que não foi salvo (para quando o NEXCODE ou o PC desliga de repente) */
+const diskTextOf = (full) => { try { const r = textcodec.decode(fs.readFileSync(full)); return r.binary ? null : r.text; } catch { return null; } };
+ipcMain.handle('recovery:put', (_e, entry) => { try { return recovery.put(entry); } catch (err) { report.logError('cópia de segurança', err); return false; } });
+ipcMain.handle('recovery:drop', (_e, key) => recovery.drop(key));
+ipcMain.handle('recovery:pending', (_e, where) => {
+  const loose = !!where?.loose, root = typeof where?.root === 'string' ? where.root : null;
+  if (!loose && !root) return [];
+  const list = recovery.pending({ root, loose }, (e) => {
+    if (e.loose) return diskTextOf(path.resolve(e.key));
+    try { return diskTextOf(projectPath(root, e.rel)); } catch { return null; }
+  });
+  if (loose) for (const e of list) allowLoose(e.key);
+  return list;
+});
+ipcMain.handle('recovery:projects', () => recovery.projects());
 ipcMain.handle('report:error', (_e, msg) => { report.logError('janela', String(msg).slice(0, 4000)); return true; });
 ipcMain.handle('report:build', async (_e, extra) => { const r = await report.build({ store: readStore(), extra: extra || {} }); shell.showItemInFolder(r.file); return r.file; });
 ipcMain.handle('ext:run', (_e, tool, args, opts) => exttools.run(String(tool), args, opts || {}));
