@@ -14,6 +14,7 @@ const exttools = require('./exttools');
 const textcodec = require('./textcodec');
 const report = require('./report');
 const recovery = require('./recovery');
+const sync = require('./sync');
 // erros guardados para o "Relatar problema" (o monitor não muda o comportamento normal do Electron)
 process.on('uncaughtExceptionMonitor', (err) => report.logError('principal', err));
 process.on('unhandledRejection', (err) => report.logError('principal (promessa)', err));
@@ -96,21 +97,51 @@ function projectPath(root, rel) {
   return inside(root, rel);
 }
 
+/* lista os arquivos do projeto lendo várias pastas ao mesmo tempo (projetos com dezenas de milhares de arquivos) */
+const LIST_MAX = 150000;
+const listInfo = new Map();
 async function listFiles(root) {
-  const out = [];
-  async function walk(dir, rel, depth) {
-    if (out.length > 5000 || depth > 12) return;
-    let entries = [];
-    try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch { return; }
-    for (const e of entries) {
-      if (IGNORE.has(e.name)) { if (e.isDirectory()) out.push({ p: rel + e.name, dir: true, skip: true }); continue; }
-      const r = rel + e.name;
-      if (e.isDirectory()) { out.push({ p: r, dir: true }); await walk(path.join(dir, e.name), r + '/', depth + 1); }
-      else out.push({ p: r, dir: false });
-    }
-  }
-  await walk(root, '', 0);
+  const out = [], queue = [['', root, 0]];
+  let truncated = false, active = 0;
+  await new Promise((resolve) => {
+    const pump = () => {
+      if (!queue.length && !active) { resolve(); return; }
+      while (queue.length && active < 16) {
+        const [rel, dir, depth] = queue.shift(); active++;
+        fsp.readdir(dir, { withFileTypes: true }).then((entries) => {
+          for (const e of entries) {
+            if (out.length >= LIST_MAX) { truncated = true; queue.length = 0; break; }
+            if (IGNORE.has(e.name)) { if (e.isDirectory()) out.push({ p: rel + e.name, dir: true, skip: true }); continue; }
+            const r = rel + e.name;
+            if (e.isDirectory()) { out.push({ p: r, dir: true }); if (depth < 12) queue.push([r + '/', path.join(dir, e.name), depth + 1]); }
+            else out.push({ p: r, dir: false });
+          }
+        }).catch(() => {}).finally(() => { active--; pump(); });
+      }
+    };
+    pump();
+  });
+  listInfo.set(path.resolve(root), { count: out.length, truncated });
   return out;
+}
+/* busca em vários arquivos ao mesmo tempo, na ordem da lista; pula o que claramente não é texto */
+const BIN_EXT = /\.(png|jpe?g|gif|webp|avif|ico|bmp|tiff?|psd|mp[34]|m4a|wav|ogg|webm|mov|avi|mkv|zip|rar|7z|gz|tgz|bz2|xz|pdf|docx?|xlsx?|pptx?|exe|dll|so|dylib|bin|class|jar|pyc|woff2?|ttf|otf|eot|sqlite3?|db|lock)$/i;
+async function eachText(root, files, fn, { maxSize = 1024 * 1024, stop = () => false } = {}) {
+  const list = files.filter((f) => !f.dir && !BIN_EXT.test(f.p));
+  for (let i = 0; i < list.length && !stop(); i += 96) {
+    const chunk = await Promise.all(list.slice(i, i + 96).map(async (f) => {
+      let fh = null;
+      try {
+        fh = await fsp.open(inside(root, f.p), 'r');
+        const { size } = await fh.stat(); if (size > maxSize) return null;
+        const buf = Buffer.allocUnsafe(size); let off = 0;
+        while (off < size) { const { bytesRead } = await fh.read(buf, off, size - off, off); if (!bytesRead) break; off += bytesRead; }
+        if (buf.subarray(0, off).includes(0)) return null;
+        return { f, text: buf.toString('utf8', 0, off) };
+      } catch { return null; } finally { await fh?.close().catch(() => {}); }
+    }));
+    for (const r of chunk) { if (stop()) break; if (r) fn(r.f, r.text); }
+  }
 }
 
 function createWindow() {
@@ -271,7 +302,7 @@ ipcMain.handle('loose:pick', async () => {
 ipcMain.handle('loose:allow', (_e, p) => { allowLoose(p); return looseAllowed.has(looseKey(p)); });
 ipcMain.handle('loose:read', async (_e, p) => {
   const full = loosePath(p);
-  if ((await fsp.stat(full)).size > 10 * 1024 * 1024) throw new Error('Arquivo grande demais para abrir no editor (mais de 10 MB).');
+  if ((await fsp.stat(full)).size > 50 * 1024 * 1024) throw new Error('Arquivo grande demais para abrir no editor (mais de 50 MB).');
   return readText(full, await fsp.readFile(full));
 });
 ipcMain.handle('loose:write', async (_e, p, text) => { const full = loosePath(p); await fsp.writeFile(full, textBytes(full, text)); return true; });
@@ -320,7 +351,8 @@ ipcMain.handle('project:read', async (_e, root) => {
   if (!fs.existsSync(root)) throw new Error('Pasta não encontrada: ' + root);
   let config = null;
   try { config = JSON.parse(await fsp.readFile(path.join(root, '.nexcode', 'projeto.json'), 'utf8')); } catch {}
-  return { root, name: path.basename(root), files: await listFiles(root), config, venv: fs.existsSync(path.join(root, '.venv')) };
+  const files = await listFiles(root);
+  return { root, name: path.basename(root), files, truncated: !!listInfo.get(path.resolve(root))?.truncated, config, venv: fs.existsSync(path.join(root, '.venv')) };
 });
 
 /* ---------- Vigia do projeto aberto ----------
@@ -364,7 +396,7 @@ ipcMain.handle('project:unwatch', () => { stopProjectWatch(); return true; });
 ipcMain.handle('fs:read', async (_e, root, rel) => {
   const full = projectPath(root, rel);
   const st = await fsp.stat(full);
-  if (st.size > 5 * 1024 * 1024) throw new Error('Arquivo grande demais para abrir no editor (mais de 5 MB).');
+  if (st.size > 50 * 1024 * 1024) throw new Error('Arquivo grande demais para abrir no editor (mais de 50 MB).');
   return readText(full, await fsp.readFile(full));
 });
 ipcMain.handle('fs:write', async (_e, root, rel, content) => {
@@ -462,15 +494,10 @@ ipcMain.handle('search:text', async (_e, root, query) => {
   const q = String(query || '').toLowerCase();
   if (q.length < 2) return [];
   const res = [];
-  for (const f of await listFiles(root)) {
-    if (f.dir || res.length >= 200) continue;
-    try {
-      const full = inside(root, f.p);
-      if ((await fsp.stat(full)).size > 1024 * 1024) continue;
-      const lines = (await fsp.readFile(full, 'utf8')).split(/\r?\n/);
-      lines.forEach((ln, i) => { if (res.length < 200 && ln.toLowerCase().includes(q)) res.push({ p: f.p, line: i + 1, text: ln.trim().slice(0, 160) }); });
-    } catch {}
-  }
+  await eachText(root, await listFiles(root), (f, text) => {
+    if (!text.toLowerCase().includes(q)) return;
+    text.split(/\r?\n/).forEach((ln, i) => { if (res.length < 200 && ln.toLowerCase().includes(q)) res.push({ p: f.p, line: i + 1, text: ln.trim().slice(0, 160) }); });
+  }, { stop: () => res.length >= 200 });
   return res;
 });
 
@@ -482,18 +509,12 @@ ipcMain.handle('search:find', async (_e, root, opts) => {
   const include = NexFind.includeFilter(opts.include);
   const files = [];
   let total = 0, truncated = false;
-  for (const f of await listFiles(projectPath(root, ''))) {
-    if (f.dir || !include(f.p)) continue;
-    if (total >= 3000) { truncated = true; break; }
-    try {
-      const full = inside(root, f.p);
-      if ((await fsp.stat(full)).size > 1024 * 1024) continue;
-      const text = await fsp.readFile(full, 'utf8');
-      if (text.includes('\u0000')) continue; // binário
-      const matches = NexFind.findInText(text, re, 3000 - total);
-      if (matches.length) { files.push({ p: f.p, matches }); total += matches.length; }
-    } catch {}
-  }
+  const all = (await listFiles(projectPath(root, ''))).filter((f) => !f.dir && include(f.p));
+  await eachText(root, all, (f, text) => {
+    if (total >= 3000) { truncated = true; return; }
+    const matches = NexFind.findInText(text, re, 3000 - total);
+    if (matches.length) { files.push({ p: f.p, matches }); total += matches.length; }
+  }, { stop: () => total >= 3000 && (truncated = true) });
   return { files, total, truncated };
 });
 
@@ -862,6 +883,10 @@ ipcMain.handle('keys:readVscode', async () => {
   if (st.size > 2 * 1024 * 1024) throw new Error('Arquivo grande demais.');
   return { file: r.filePaths[0], text: await fsp.readFile(r.filePaths[0], 'utf8') };
 });
+/* configurações na nuvem (Gist secreto do GitHub) */
+ipcMain.handle('sync:enable', (_e, content) => sync.enable(String(content || '')));
+ipcMain.handle('sync:push', async (_e, id, content) => { await sync.ready(); return sync.push(id, String(content || '')); });
+ipcMain.handle('sync:pull', async (_e, id) => { await sync.ready(); return sync.pull(id); });
 ipcMain.handle('recovery:put', (_e, entry) => { try { return recovery.put(entry); } catch (err) { report.logError('cópia de segurança', err); return false; } });
 ipcMain.handle('recovery:drop', (_e, key) => recovery.drop(key));
 ipcMain.handle('recovery:pending', (_e, where) => {

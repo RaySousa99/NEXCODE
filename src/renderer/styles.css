@@ -1243,3 +1243,12 @@ body.zen #work{grid-column:1/-1}
 .tour-sp{flex:1}
 .tour-skip{border-color:transparent;color:var(--mute)}
 @media (prefers-reduced-motion:reduce){.tour-hole,.tour-card{transition:none}}
+.row.tmore{color:var(--acc2);font-size:12.5px}
+.row.tmore:hover{background:var(--p2)}
+/* sincronizar */
+.syncbox{max-width:680px}
+.syncbox p{margin:0 0 10px;font-size:13px;line-height:1.55}
+.sync-st b{color:#3fb950;margin-right:4px}
+.syncbox.err .sync-st{color:#f0883e}
+.sync-acts{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.sync-priv{font-size:12px!important;margin-top:10px!important}

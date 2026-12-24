@@ -109,6 +109,7 @@ contextBridge.exposeInMainWorld('nex', {
     pr: (root, opts) => ipcRenderer.invoke('git:pr', root, opts),
     onProgress: (fn) => ipcRenderer.on('git:progress', (_e, p) => fn(p))
   },
+  sync: { enable: (content) => ipcRenderer.invoke('sync:enable', content), push: (id, content) => ipcRenderer.invoke('sync:push', id, content), pull: (id) => ipcRenderer.invoke('sync:pull', id) },
   keys: { readVscode: () => ipcRenderer.invoke('keys:readVscode') },
   recovery: {
     put: (entry) => ipcRenderer.invoke('recovery:put', entry),

@@ -25,7 +25,7 @@ const WIN = info.platform === 'win32';
 if (WIN) document.body.classList.add('win');
 const store = await nex.store.get();
 const FONTS = { cascadia: '"Cascadia Code", "Cascadia Mono", Consolas, monospace', consolas: 'Consolas, "Courier New", monospace', jetbrains: '"JetBrains Mono", Consolas, monospace', fira: '"Fira Code", Consolas, monospace' };
-const DEF = { termSuggest: true, runOpenBrowser: true, iconTheme: '', customThemes: [],
+const DEF = { termSuggest: true, runOpenBrowser: true, iconTheme: '', customThemes: [], syncAuto: true,
   lang: 'pt', fontSize: 14, fontFamily: 'cascadia', tabSize: 2, wrap: false, minimap: true, minimapSize: 'normal', lineNumbers: true, cursorStyle: 'line', smoothCaret: true,
   inlineSuggest: true, suggestions: true, autoCloseBrackets: true, autoHtmlClose: true, autoHtmlTags: true, autoFixTypos: true, autoSemicolon: true, autoCloseLine: true, pythonColon: true,
   formatOnPaste: true, formatOnType: true, formatOnSave: false,
@@ -46,7 +46,7 @@ I18N.setLang(SET.lang);
 I18N.applyStatic();
 let recent = store.recent || [];
 let pstate = store.projects || {};
-const saveSettings = debounce(() => nex.store.set({ settings: SET }), 300);
+const saveSettings = debounce(() => { nex.store.set({ settings: SET }); syncSoon(); }, 300);
 
 /* ---------- Avisos e confirmação ---------- */
 function toast(msg, kind = 'ai', ms = 3200) {
@@ -819,6 +819,8 @@ const tree = $('#tree');
 const absOf = (rel) => P.root + (WIN ? '\\' : '/') + (rel || '').split('/').join(WIN ? '\\' : '/');
 const isDir = (p) => P?.files.some((f) => f.p === p && f.dir);
 
+let treeKids = { files: null, n: 0, map: new Map() };
+const TREE_PAGE = 2000, treeMore = new Map();
 function renderTree() {
   if (!P) {
     $('#pname').hidden = true;
@@ -826,14 +828,20 @@ function renderTree() {
     return;
   }
   $('#pname').hidden = false; $('#pnText').textContent = P.name; $('#pname').title = P.root;
-  const kids = new Map();
-  for (const f of P.files) { const par = parentOf(f.p); if (!kids.has(par)) kids.set(par, []); kids.get(par).push(f); }
-  for (const list of kids.values()) list.sort((a, b) => (a.dir === b.dir ? a.p.localeCompare(b.p, 'pt', { sensitivity: 'base', numeric: true }) : a.dir ? -1 : 1));
+  // o agrupamento por pasta só é refeito quando a lista de arquivos muda (projetos grandes ficam leves ao clicar)
+  if (treeKids.files !== P.files || treeKids.n !== P.files.length) {
+    const map = new Map(), coll = new Intl.Collator('pt', { sensitivity: 'base', numeric: true });
+    for (const f of P.files) { const par = parentOf(f.p); if (!map.has(par)) map.set(par, []); map.get(par).push(f); }
+    for (const list of map.values()) list.sort((a, b) => (a.dir === b.dir ? coll.compare(a.p, b.p) : a.dir ? -1 : 1));
+    treeKids = { files: P.files, n: P.files.length, map };
+  }
+  const kids = treeKids.map;
   let h = ''; visible = [];
   const inputRow = (d, isDirNew, value = '') => `<div class="row" style="--d:${d}">${isDirNew ? CHEV + folderIcon('', false) : SPACER + fileIcon(value || 'x')}<input id="exIn" value="${esc(value)}" placeholder="${esc(t(isDirNew ? 'ex.folderName' : 'ex.fileName'))}" spellcheck="false"></div>`;
   const walk = (par, d) => {
     if (editing?.mode === 'new' && editing.dir === par) h += inputRow(d, editing.isDir);
-    for (const f of kids.get(par) || []) {
+    const all = kids.get(par) || [], limit = treeMore.get(par) || TREE_PAGE;
+    for (const f of all.length > limit ? all.slice(0, limit) : all) {
       const name = baseName(f.p);
       if (editing?.mode === 'rename' && editing.p === f.p) { h += inputRow(d, f.dir, name); if (f.dir && expanded.has(f.p)) walk(f.p, d + 1); continue; }
       visible.push(f.p);
@@ -845,6 +853,7 @@ function renderTree() {
         if (open) walk(f.p, d + 1);
       } else h += `<div class="${cls}" data-p="${esc(f.p)}" draggable="true" role="treeitem" style="--d:${d}" title="${esc(f.p)}">${SPACER}${fileIcon(f.p)}<span>${esc(name)}</span></div>`;
     }
+    if (all.length > limit) h += `<button class="row tmore" data-tmore="${esc(par)}" style="--d:${d}">${SPACER}<span>${esc(t('big.more', { n: (all.length - limit).toLocaleString() }))}</span></button>`;
   };
   walk('', 0);
   tree.innerHTML = h;
@@ -959,6 +968,8 @@ function closeTabsUnder(p) {
 }
 
 tree.addEventListener('click', async (e) => {
+  const more = e.target.closest('[data-tmore]');
+  if (more) { const par = more.dataset.tmore; treeMore.set(par, (treeMore.get(par) || TREE_PAGE) + TREE_PAGE * 5); renderTree(); return; }
   const a = e.target.closest('[data-a]'); if (a) { a.dataset.a === 'open' ? openFolder() : openDlg(); return; }
   if (e.target.closest('#exIn')) return;
   const row = e.target.closest('.row[data-p]');
@@ -1068,14 +1079,17 @@ async function openPath(rel, pin = false, line = null, focus = false, groupId = 
       NexIntel.claim(rel);
       const reuse = monaco.editor.getModel(uri);
       if (reuse && reuse.getValue() !== text) reuse.setValue(text);
-      const model = reuse || monaco.editor.createModel(text, undefined, uri);
+      // arquivo grande (mais de 5 MB, como logs e dumps): abre como texto simples, sem análise de código, para não travar
+      const big = text.length > 5 * 1024 * 1024;
+      const model = reuse || monaco.editor.createModel(text, big ? 'plaintext' : undefined, uri);
       model.updateOptions({ tabSize: model.getLanguageId() === 'python' ? 4 : SET.tabSize, insertSpaces: true });
-      const doc = { rel, model, saved: model.getAlternativeVersionId(), dirty: false, enc: '' };
+      const doc = { rel, model, saved: model.getAlternativeVersionId(), dirty: false, enc: '', big };
+      if (big) toast(t('big.file', { mb: Math.round(text.length / 1024 / 1024) }), 'info', 7000);
       (loose ? nex.encoding(rel) : nex.encoding(P.root, rel)).then((e) => { doc.enc = e; renderStatus(); }).catch(() => {});
       doc.sub = model.onDidChangeContent(() => onEdit(doc));
       docs.set(rel, doc);
       if (!loose) nex.history.add(P.root, rel, model.getValue(), 'open').catch(() => {});
-      if (!loose) setTimeout(() => NexExts.onOpen(rel, model), 0);
+      if (!loose && !big) setTimeout(() => NexExts.onOpen(rel, model), 0);
     }
   }
   if (!group.tabs.some((x) => x.id === id)) {
@@ -1114,8 +1128,8 @@ function dropDoc(tab) {
 }
 function onEdit(doc) {
   bpSync(doc);
-  if (olOpen && doc.rel === olFor) refreshOutlineSoon(450);
-  NexExts.onChange(doc.rel, doc.model);
+  if (olOpen && doc.rel === olFor && !doc.big) refreshOutlineSoon(450);
+  if (!doc.big) NexExts.onChange(doc.rel, doc.model);
   const was = doc.dirty;
   doc.dirty = doc.model.getAlternativeVersionId() !== doc.saved;
   let redraw = was !== doc.dirty;
@@ -1475,6 +1489,8 @@ groupLayoutEl.addEventListener('click', (event) => {
   if (section) { group.view.querySelector('#sec-' + section.dataset.sec)?.scrollIntoView({ block: 'start' }); return; }
   const keyButton = event.target.closest('[data-kb]');
   if (keyButton) { recordKey(keyButton, group); return; }
+  const syncBtn = event.target.closest('[data-sync]');
+  if (syncBtn) { syncAction(syncBtn.dataset.sync); return; }
   if (event.target.closest('[data-theme-new]')) { openThemeEditor(SET.theme, false); return; }
   if (event.target.closest('[data-theme-edit]')) { openThemeEditor(SET.theme, true); return; }
   if (event.target.closest('[data-theme-import]')) { importTheme(); return; }
@@ -1821,6 +1837,7 @@ async function openProject(root, { openMain = false } = {}) {
   const projectRoot = root;
   restoring = false; saveProjectState();
   setTimeout(() => checkRecovery({ root }), 400);
+  if (P.truncated) toast(t('big.truncated', { n: P.files.length.toLocaleString() }), 'info', 9000);
   renderTasks(); refreshBranch();
   // o terminal "▶ Executar" não volta (o servidor que rodava nele já parou); os outros voltam com o mesmo tipo (PowerShell, CMD…)
   if (termCount) (async () => { for (let i = 0; i < termCount && P?.root === projectRoot; i++) await newTerminal(ps.termShells?.[i] || undefined); if (ps?.panelView && ps.panelView !== 'terminal') selectPanel(ps.panelView); })().catch((err) => console.error(err));
@@ -2633,6 +2650,7 @@ let olOpen = !!SET.outlineOpen, olItems = [], olFor = null, olTimer = 0, olToken
 const OL_ICON = { class: ['C', '#e5a50a'], interface: ['I', '#4fc1ff'], function: ['ƒ', '#c586c0'], method: ['m', '#c586c0'], const: ['k', '#4fc1ff'], var: ['v', '#9cdcfe'], module: ['M', '#e5a50a'], key: ['•', '#9cdcfe'], object: ['{}', '#e5a50a'], heading: ['H', '#3fb950'], element: ['<>', '#f69d50'], code: ['</>', '#f69d50'], selector: ['#', '#d7ba7d'], at: ['@', '#c586c0'] };
 function refreshOutlineSoon(delay = 350) { clearTimeout(olTimer); olTimer = setTimeout(renderOutline, delay); }
 async function outlineSymbols(model) {
+  if (model.getValueLength() > 2 * 1024 * 1024) return [];
   const lang = model.getLanguageId();
   if (lang === 'javascript' || lang === 'typescript') {
     // o TypeScript às vezes demora (ou não responde) logo ao abrir: depois de 2,5 s usa o leitor próprio e tenta de novo
@@ -3339,6 +3357,7 @@ const CMDS = [
   { id: 'task.run', t: 'tk.cmd', run: () => openTaskMenu() },
   { id: 'pref.themeNew', t: 'te.cmd', run: () => openThemeEditor(SET.theme, !!T[SET.theme]?.custom) },
   { id: 'help.tour', t: 'tour.cmd', run: () => startTour() },
+  { id: 'pref.sync', t: 'sync.cmd', run: () => openSpecial('settings', 'sync') },
   { id: 'file.closeFolder', t: 'cmd.closeFolder', run: () => closeFolder() },
   { id: 'app.quit', t: 'cmd.quit', run: () => nex.win.quit() },
   { id: 'edit.undo', t: 'cmd.undo', nk: 'Ctrl+Z', run: role('undo', 'undo') },
@@ -3662,6 +3681,7 @@ const SECTIONS = () => [
   { id: 'terminal', items: [{ k: 'shell', type: 'select', opts: { powershell: 'PowerShell', cmd: 'Prompt de Comando', bash: 'Git Bash' } }, { k: 'venv', type: 'toggle' }, { k: 'termFontSize', type: 'range', min: 10, max: 22, unit: 'px' }, { k: 'termCursorBlink', type: 'toggle' }] },
   { id: 'files', items: [{ k: 'autosave', type: 'toggle' }, { k: 'autosaveWhen', type: 'select', opts: { delay: t('as.delay'), focus: t('as.focus') } }, { k: 'autosaveDelay', type: 'range', min: 300, max: 3000, step: 100, unit: 'ms' }, { k: 'base', type: 'folder' }, { k: 'spaceMode', type: 'select', opts: { hifen: t('sp.hifen'), under: t('sp.under'), pascal: t('sp.pascal'), manter: t('sp.manter') } }, { k: 'reopenLast', type: 'toggle' }, { k: 'showWelcome', type: 'toggle' }] },
   { id: 'run', items: [{ k: 'browser', type: 'select', opts: { padrao: t('opt.defaultBrowser'), chrome: 'Google Chrome', edge: 'Microsoft Edge', firefox: 'Firefox' } }, { k: 'port', type: 'number', min: 1024, max: 65000 }, { k: 'saveBeforeRun', type: 'toggle' }, { k: 'clearOnRun', type: 'toggle' }] },
+  { id: 'sync', items: [{ k: '_sync', type: 'sync' }] },
   { id: 'keys', items: [{ k: '_keys', type: 'keys' }] },
   { id: 'custom', items: [{ k: '_custom', type: 'custom' }] },
   { id: 'about', items: [{ k: '_about', type: 'about' }] }
@@ -3702,6 +3722,7 @@ function settingControl(it) {
   if (it.type === 'folder') return `<div class="pathrow" style="min-width:min(420px,50vw)"><input class="t mono" data-k="${it.k}" value="${esc(v)}"><button class="btn" data-pick="${it.k}">${esc(t('s.browse'))}</button></div>`;
   if (it.type === 'theme') return `<div class="thgrid">${THEMES.map(themeCard).join('')}</div><div class="thacts"><button class="btn sm" data-theme-new>${esc(t('te.new'))}</button>${T[SET.theme]?.custom ? `<button class="btn sm" data-theme-edit>${esc(t('te.editCur', { n: T[SET.theme].n }))}</button>` : ''}<button class="btn sm" data-theme-import>${esc(t('te.import'))}</button></div>`;
   if (it.type === 'keys') return keysTable();
+  if (it.type === 'sync') return syncPanel();
   if (it.type === 'custom') return customEditor();
   if (it.type === 'about') return `<p>${esc(t('ab.version', { v: VERSION }))} · Electron + Monaco + xterm.js</p><p>${esc(t('ab.made'))}</p><p style="color:var(--mute)">${esc(t('ab.term', { m: t(info.ptyMode === 'pty' ? 'ab.full' : 'ab.simple') }))}</p><p><button class="btn sm" data-w="help.repo">${esc(t('cmd.repo'))}</button></p>`;
   return '';
@@ -3724,7 +3745,7 @@ function drawSettings(group = activeGroup()) {
   const secs = SECTIONS().map((s) => ({ ...s, title: t('sec.' + s.id), desc: (() => { const d = t('sec.' + s.id + '.d'); return d.startsWith('sec.') ? '' : d; })(), list: s.items.filter((it) => !setChangedOnly || isChanged(it.k)).filter((it) => !q || it.type === 'keys' || norm(t('sec.' + s.id) + ' ' + itTitle(it) + ' ' + itDesc(it) + ' ' + Object.values(it.opts || {}).join(' ')).includes(q)) }))
     .filter((s) => s.list.length && (!q || s.list.some((it) => it.type !== 'keys') || norm(keysTable()).includes(q)));
   view.querySelector('#snav').innerHTML = SECTIONS().map((s) => { const c = secs.find((x) => x.id === s.id)?.list.length || 0; return `<button data-sec="${s.id}"${q && !c ? ' style="opacity:.4"' : ''}>${esc(t('sec.' + s.id))}${q ? `<small>${c}</small>` : ''}</button>`; }).join('');
-  view.querySelector('#sscroll').innerHTML = secs.length ? secs.map((s) => `<section class="ssec" id="sec-${s.id}"><h2>${esc(s.title)}</h2>${s.desc ? `<p>${esc(s.desc)}</p>` : ''}${s.list.map((it) => `<div class="sitem${['keys', 'about', 'theme', 'custom'].includes(it.type) ? ' full' : ''}${isChanged(it.k) && it.type !== 'keys' ? ' changed' : ''}"><div>${itTitle(it) ? `<b>${hl(itTitle(it))}${isChanged(it.k) && !['keys', 'custom', 'about'].includes(it.type) ? `<button class="sreset" data-sreset="${it.k}" title="${esc(t('s.resetOne', { v: defLabel(it) }))}">${esc(t('s.changed'))} · ↺</button>` : ''}</b>` : ''}${itDesc(it) ? `<p>${hl(itDesc(it))}</p>` : ''}</div>${settingControl(it)}</div>`).join('')}</section>`).join('') : `<div class="snone">${esc(setChangedOnly && !q ? t('s.noneChanged') : t('s.none', { q: setQuery }))}</div>`;
+  view.querySelector('#sscroll').innerHTML = secs.length ? secs.map((s) => `<section class="ssec" id="sec-${s.id}"><h2>${esc(s.title)}</h2>${s.desc ? `<p>${esc(s.desc)}</p>` : ''}${s.list.map((it) => `<div class="sitem${['keys', 'about', 'theme', 'custom'].includes(it.type) || it.type === 'sync' ? ' full' : ''}${isChanged(it.k) && it.type !== 'keys' ? ' changed' : ''}"><div>${itTitle(it) ? `<b>${hl(itTitle(it))}${isChanged(it.k) && !['keys', 'custom', 'about'].includes(it.type) ? `<button class="sreset" data-sreset="${it.k}" title="${esc(t('s.resetOne', { v: defLabel(it) }))}">${esc(t('s.changed'))} · ↺</button>` : ''}</b>` : ''}${itDesc(it) ? `<p>${hl(itDesc(it))}</p>` : ''}</div>${settingControl(it)}</div>`).join('')}</section>`).join('') : `<div class="snone">${esc(setChangedOnly && !q ? t('s.noneChanged') : t('s.none', { q: setQuery }))}</div>`;
   const nChanged = Object.keys(DEF).filter((k) => isChanged(k) && SECTIONS().some((sx) => sx.items.some((it) => it.k === k))).length;
   const chb = view.querySelector('#setChanged'); if (chb) { chb.textContent = t('s.onlyChanged', { n: nChanged }); chb.setAttribute('aria-pressed', String(setChangedOnly)); chb.disabled = !nChanged && !setChangedOnly; }
   const kf = view.querySelector('#kbF'); if (kf) kf.addEventListener('input', (e) => { kbFilter = e.target.value; const pos = e.target.selectionStart; drawSettings(group); const k2 = view.querySelector('#kbF'); k2.focus(); k2.setSelectionRange(pos, pos); });
@@ -3926,6 +3947,108 @@ function endTour() {
   tourStep = -1; const box = $('#tour'); if (box) box.hidden = true;
   if (!store.tourDone) { store.tourDone = true; nex.store.set({ tourDone: true }); }
   activeGroup()?.editor.focus();
+}
+/* ---------- configurações na nuvem (Gist secreto no GitHub) ---------- */
+const sync = { busy: false, err: '', applying: false, timer: 0 };
+function syncPayload() {
+  const settings = Object.fromEntries(Object.entries(SET).filter(([k]) => k in DEF && !MACHINE_KEYS.includes(k)));
+  return { nexcode: 'sync', version: VERSION, at: Date.now(), settings, extensions: NexVsx.installed().map((m) => m.id) };
+}
+function mergeSettings(src) {
+  const next = { ...SET }, changed = [];
+  for (const [k, v] of Object.entries(src || {})) {
+    if (!(k in DEF) || MACHINE_KEYS.includes(k)) continue;
+    if (typeof v !== typeof DEF[k] || Array.isArray(v) !== Array.isArray(DEF[k])) continue;
+    if (JSON.stringify(v) !== JSON.stringify(SET[k])) changed.push(k);
+    next[k] = v;
+  }
+  return { next, changed };
+}
+const syncErr = (err) => { const m = String(err?.message || err); return /NEX_NO_GH/.test(m) ? t('gd.err.noGh') : /NEX_GH_LOGIN/.test(m) ? t('sync.err.login') : /NEX_GH_SCOPE/.test(m) ? t('sync.err.scope') : /NEX_SYNC_GONE/.test(m) ? t('sync.err.gone') : errMsg(err); };
+async function syncTerminal(cmd) { const tm = await ensureTerm(); if (tm.mode === 'pipe') tm.xt.write(cmd + '\r\n'); nex.term.write(tm.id, cmd + '\r'); showPanel(); selectPanel('terminal'); }
+function syncFailed(err, manual) {
+  sync.err = syncErr(err);
+  const m = String(err?.message || err);
+  if (/NEX_SYNC_GONE/.test(m)) { store.syncGist = null; nex.store.set({ syncGist: null }); }
+  if (manual) { toast(sync.err, 'err', 8000); if (/NEX_GH_LOGIN/.test(m)) syncTerminal('gh auth login -s gist'); else if (/NEX_GH_SCOPE/.test(m)) syncTerminal('gh auth refresh -s gist'); }
+}
+function refreshSyncPanel() { for (const group of groups.values()) if (activeTab(group)?.kind === 'settings') { const el = group.view.querySelector('#syncBox'); if (el) el.outerHTML = syncPanel(); } }
+function syncPanel() {
+  const on = !!store.syncGist;
+  const status = sync.busy ? t('sync.busy') : sync.err ? sync.err : on ? (store.syncAt ? t('sync.last', { a: agoText(store.syncAt) }) : t('sync.never')) : '';
+  return `<div id="syncBox" class="syncbox${sync.err ? ' err' : ''}">${on
+    ? `<p class="sync-st"><b>${esc(t('sync.on'))}</b> ${esc(status)}</p><div class="sync-acts"><button class="btn sm" data-sync="push"${sync.busy ? ' disabled' : ''}>${esc(t('sync.push'))}</button><button class="btn sm" data-sync="pull"${sync.busy ? ' disabled' : ''}>${esc(t('sync.pull'))}</button><button class="btn sm" data-sync="off"${sync.busy ? ' disabled' : ''}>${esc(t('sync.off'))}</button></div>
+       <label class="gd-chk"><input type="checkbox" data-k="syncAuto"${SET.syncAuto ? ' checked' : ''}> ${esc(t('sync.auto'))}</label>`
+    : `<p>${esc(t('sync.offD'))}</p>${status ? `<p class="sync-st">${esc(status)}</p>` : ''}<button class="btn pri sm" data-sync="on"${sync.busy ? ' disabled' : ''}>${esc(sync.busy ? t('sync.busy') : t('sync.enable'))}</button>`}
+    <p class="mute sync-priv">${esc(t('sync.privacy'))}</p></div>`;
+}
+async function applyRemote(data) {
+  const { next, changed } = mergeSettings(data.settings);
+  store.syncAt = data.at; store.syncDirty = false;
+  await nex.store.set({ syncAt: data.at, syncDirty: false, ...(changed.length ? { settings: next } : {}) });
+  const missing = (Array.isArray(data.extensions) ? data.extensions : []).filter((id) => typeof id === 'string' && /^[\w-]+\.[\w.-]+$/.test(id) && !NexVsx.installed().some((m) => m.id.toLowerCase() === id.toLowerCase()));
+  if (missing.length && await ask(t('sync.extT', { n: missing.length }), missing.join(', '), t('sync.extYes'))) {
+    for (const id of missing.slice(0, 30)) { const [ns, ...rest] = id.split('.'); await vsxAction('install', ns, rest.join('.')).catch(() => {}); }
+  }
+  if (changed.length) { sync.applying = true; toast(t('sync.applied', { n: changed.length }), 'ok'); setTimeout(() => location.reload(), 1100); }
+  return changed.length;
+}
+function syncSoon() {
+  if (!store.syncGist || !SET.syncAuto || sync.applying) return;
+  if (!store.syncDirty) { store.syncDirty = true; nex.store.set({ syncDirty: true }); }
+  clearTimeout(sync.timer); sync.timer = setTimeout(() => syncPush(false), 15000);
+}
+async function syncPush(manual) {
+  if (!store.syncGist || sync.busy) return;
+  clearTimeout(sync.timer);
+  sync.busy = true; refreshSyncPanel();
+  const payload = syncPayload();
+  try {
+    await nex.sync.push(store.syncGist, JSON.stringify(payload, null, 1));
+    store.syncAt = payload.at; store.syncDirty = false; sync.err = '';
+    nex.store.set({ syncAt: payload.at, syncDirty: false });
+    if (manual) toast(t('sync.pushed'), 'ok');
+  } catch (err) { syncFailed(err, manual); }
+  sync.busy = false; refreshSyncPanel();
+}
+async function syncPull(manual) {
+  if (!store.syncGist || sync.busy) return;
+  sync.busy = true; refreshSyncPanel();
+  let data = null;
+  try {
+    const r = await nex.sync.pull(store.syncGist);
+    data = r ? JSON.parse(r.content) : null;
+    if (data?.nexcode !== 'sync') throw new Error(t('sync.err.bad'));
+    sync.err = '';
+  } catch (err) { syncFailed(err, manual); sync.busy = false; refreshSyncPanel(); return; }
+  sync.busy = false; refreshSyncPanel();
+  const newer = data.at > (store.syncAt || 0);
+  if (!manual && !newer) { if (store.syncDirty && SET.syncAuto) syncPush(false); return; }
+  // os dois computadores mudaram desde a última vez: pergunta qual vale
+  if (newer && store.syncDirty) {
+    const useCloud = await ask(t('sync.bothT'), t('sync.bothD', { d: new Date(data.at).toLocaleString() }), t('sync.useCloud'));
+    if (!useCloud) { await syncPush(manual); return; }
+  }
+  const n = await applyRemote(data);
+  if (!n && manual) toast(t('sync.same'), 'ok');
+}
+async function syncAction(act) {
+  if (act === 'push') return syncPush(true);
+  if (act === 'pull') return syncPull(true);
+  if (act === 'off') { store.syncGist = null; sync.err = ''; nex.store.set({ syncGist: null }); toast(t('sync.offDone'), 'info', 6000); refreshSyncPanel(); return; }
+  if (act !== 'on' || sync.busy) return;
+  sync.busy = true; sync.err = ''; refreshSyncPanel();
+  const payload = syncPayload();
+  let r;
+  try { r = await nex.sync.enable(JSON.stringify(payload, null, 1)); }
+  catch (err) { sync.busy = false; syncFailed(err, true); refreshSyncPanel(); return; }
+  sync.busy = false;
+  store.syncGist = r.id; nex.store.set({ syncGist: r.id });
+  if (r.created || !r.remote) { store.syncAt = payload.at; store.syncDirty = false; nex.store.set({ syncAt: payload.at, syncDirty: false }); toast(t('sync.created'), 'ok', 6000); refreshSyncPanel(); return; }
+  let data = null; try { data = JSON.parse(r.remote.content); } catch {}
+  refreshSyncPanel();
+  if (data?.nexcode === 'sync' && await ask(t('sync.foundT'), t('sync.foundD', { d: new Date(data.at).toLocaleString() }), t('sync.useCloud'))) await applyRemote(data);
+  else await syncPush(true);
 }
 /* Importar atalhos do VS Code (keybindings.json) */
 async function importVscodeKeys(group = activeGroup()) {
@@ -4812,7 +4935,7 @@ function decorateConflicts(editor) {
 /* ================= Exportar / importar configurações =================
    Um arquivo .json com tema, fonte, idioma, atalhos, comandos personalizados e preferências.
    A pasta de projetos não vai junto (é diferente em cada computador). */
-const MACHINE_KEYS = ['base', 'sw', 'ph'];
+const MACHINE_KEYS = ['base', 'sw', 'ph', 'syncAuto'];
 async function exportSettings() {
   const settings = Object.fromEntries(Object.entries(SET).filter(([k]) => !MACHINE_KEYS.includes(k)));
   const json = JSON.stringify({ nexcode: 'settings', version: VERSION, exportedAt: new Date().toISOString(), settings }, null, 2);
@@ -5097,6 +5220,7 @@ performance.mark('nex:project');
 const newVersion = store.seenVersion !== VERSION;
 if (newVersion) { openSpecial('welcome', undefined, allTabs().some((tb) => tb.kind === 'file')); nex.store.set({ seenVersion: VERSION }); }
 else if (SET.showWelcome && !opened) openSpecial('welcome');
+if (store.syncGist && SET.syncAuto) setTimeout(() => syncPull(false), 4000);
 // primeira vez no NEXCODE: um tour rápido mostrando onde fica cada coisa
 if (!store.tourDone && !opened && !recent.length && (!store.seenVersion || !newVersion)) setTimeout(() => { if (!P && tourStep < 0) startTour(); }, 1400);
 else if (!allTabs().length) activate(null);

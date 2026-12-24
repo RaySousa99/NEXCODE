@@ -6,7 +6,8 @@
 (function (root) {
   'use strict';
   const JS_EXT = /\.(m?js|cjs|jsx|ts|tsx|mts|cts)$/i;
-  const MAX_FILES = 800, MAX_SIZE = 512 * 1024;
+  // o Monaco avisa de vazamento acima de 200 ouvintes no mesmo evento (um por arquivo): projetos enormes analisam os 150 arquivos mais perto da raiz
+  const MAX_FILES = 150, MAX_SIZE = 512 * 1024;
 
   let A = null;                 // api do app: { monaco, nex, project(), isOpen(rel), openAt(rel, line, col), refresh(), toast, t }
   const bg = new Map();         // rel -> { model, sub } (arquivos JS/TS do projeto que não estão abertos em abas)
@@ -55,7 +56,8 @@
     reset();
     const P = A.project(); if (!P) return;
     const token = ++loadToken;
-    const files = P.files.filter((f) => !f.dir && JS_EXT.test(f.p) && !(f.size > MAX_SIZE)).slice(0, MAX_FILES);
+    const depth = (p) => p.split('/').length;
+    const files = P.files.filter((f) => !f.dir && JS_EXT.test(f.p) && !(f.size > MAX_SIZE)).sort((a, b) => depth(a.p) - depth(b.p)).slice(0, MAX_FILES);
     for (let i = 0; i < files.length; i += 24) {
       const batch = files.slice(i, i + 24);
       const texts = await Promise.all(batch.map((f) => A.nex.read(P.root, f.p).catch(() => null)));
