@@ -1,5 +1,8 @@
 # Histórico de versões
 
+## Próxima versão (ainda não publicada)
+- Correção: o terminal aparecia sem a linha de comando (só um pedacinho no topo do painel) ao reabrir o projeto e depois de fechar outro terminal; só voltava criando um terminal novo no +. O problema veio da barra de busca do terminal da 0.5.2.
+
 ## 0.6.0 — dezembro de 2026
 - Recuperar depois de travar: enquanto um arquivo tem alterações não salvas, o NEXCODE guarda uma cópia de segurança. Se o programa ou o computador desligar de repente, na próxima abertura do projeto aparece "Recuperar alterações não salvas" com a lista dos arquivos para escolher quais restaurar (ou descartar as cópias). Os restaurados abrem como alterados, e Ctrl+Z ou a Linha do tempo voltam à versão do disco. Vale também para arquivos avulsos.
 - IA enquanto digita (Configurações > Inteligência, ou na paleta "NEX IA: ligar/desligar IA enquanto digita"): quando o NEXCODE não tem sugestão própria para a linha, a IA conectada no painel NEX IA sugere o resto do código em cinza, até 8 linhas. Tab aceita, como as outras sugestões, e o Enter continua igual. Com o Claude usa o modelo mais rápido (Haiku); com as outras IAs, o modelo escolhido no painel. Continuar digitando o que foi sugerido não faz outro pedido. Vem desligada, porque cada sugestão é um pedido à IA.

@@ -1033,7 +1033,6 @@ footer.status .st-run{max-width:260px;overflow:hidden;text-overflow:ellipsis;whi
 .ol-row small{color:var(--mute);font:11px var(--code);overflow:hidden;text-overflow:ellipsis;min-width:0}
 .ftl-empty{padding:6px 14px;color:var(--mute);font-size:12px;line-height:1.45}
 /* buscar no terminal */
-#panel-terminal{position:relative}
 .tfind{position:absolute;top:6px;right:18px;z-index:5;display:flex;align-items:center;gap:2px;padding:3px 4px 3px 8px;border-radius:7px;background:var(--p2);border:1px solid var(--ln);box-shadow:0 6px 18px rgba(0,0,0,.3)}
 .tfind input{width:200px;height:24px;border:1px solid var(--ln);border-radius:5px;background:var(--bg);color:var(--ink);padding:0 7px;font:12.5px var(--ui)}
 .tfind input:focus{outline:none;border-color:var(--acc)}
