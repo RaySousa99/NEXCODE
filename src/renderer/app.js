@@ -1238,6 +1238,7 @@ function renderGroup(group) {
   } else {
     group.editor.setModel(null); group.monHost.hidden = true; view.hidden = false;
     if (tb.kind === 'welcome') renderWelcome(group);
+    else if (tb.kind === 'news') renderNews(tb, group);
     else if (tb.kind === 'settings') renderSettings(tb.section, group);
     else if (tb.kind === 'extension') renderExtDetails(tb.extId, group);
     else if (tb.kind === 'vsx') renderVsxDetails(tb, group);
@@ -1285,7 +1286,7 @@ function renderGroupTabs(group) {
   group.actions.querySelector('[data-group-action="closeGroup"]').hidden = groups.size < 2;
   group.actions.querySelector('[data-group-action="split"]').setAttribute('aria-pressed', String(groups.size > 1));
   group.tabsEl.innerHTML = group.tabs.map((tb) => {
-    const name = tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'vsx' ? (tb.title || tb.vsxId) : tb.kind === 'nexext' ? (tb.title || tb.view) : tb.kind === 'binary' ? baseName(tb.p) : tb.kind === 'pkgs' ? t('pk.title') : tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.kind === 'themeEdit' ? t('te.tab') : tb.kind === 'live' ? baseName(tb.rel) : tb.kind === 'ghRepos' ? t('gh.repos') : tb.kind === 'dbt' ? tb.t.name : tb.kind === 'dbq' ? `SQL · ${tb.label}` : tb.kind === 'aiProject' ? t('aip.tab') : tb.kind === 'preview' ? `${baseName(tb.src)} · ${t(tb.mode === 'md' ? 'pv.tabMd' : 'pv.tabTable')}` : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? (tb.cmp ? `${baseName(tb.leftPath)} ↔ ${baseName(tb.rightPath)}` : `${baseName(tb.path)} (${tb.label})`) : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
+    const name = tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'vsx' ? (tb.title || tb.vsxId) : tb.kind === 'nexext' ? (tb.title || tb.view) : tb.kind === 'binary' ? baseName(tb.p) : tb.kind === 'pkgs' ? t('pk.title') : tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.kind === 'themeEdit' ? t('te.tab') : tb.kind === 'live' ? baseName(tb.rel) : tb.kind === 'ghRepos' ? t('gh.repos') : tb.kind === 'news' ? t('nw.tab') : tb.kind === 'dbt' ? tb.t.name : tb.kind === 'dbq' ? `SQL · ${tb.label}` : tb.kind === 'aiProject' ? t('aip.tab') : tb.kind === 'preview' ? `${baseName(tb.src)} · ${t(tb.mode === 'md' ? 'pv.tabMd' : 'pv.tabTable')}` : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? (tb.cmp ? `${baseName(tb.leftPath)} ↔ ${baseName(tb.rightPath)}` : `${baseName(tb.path)} (${tb.label})`) : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
     const dirty = tb.kind === 'file' && docs.get(tb.p)?.dirty;
     const ic = tb.p ? fileIcon(tb.p) : SPECIAL_ICON[tb.kind] || '';
     const title = tb.p ? tb.p + (tb.id === group.previewId ? ` (${t('tab.preview')})` : '') : name;
@@ -3489,6 +3490,7 @@ const CMDS = [
   { id: 'pref.export', t: 'cmd.exportSettings', run: () => exportSettings() },
   { id: 'pref.import', t: 'cmd.importSettings', run: () => importSettings() },
   { id: 'help.welcome', t: 'cmd.welcome', run: () => openSpecial('welcome') },
+  { id: 'help.news', t: 'nw.cmd', run: () => openSpecial('news') },
   { id: 'view.ai', t: 'ai.title', k: 'Ctrl+Alt+I', run: () => showSide('ai') },
   { id: 'view.sitePreview', t: 'cmd.sitePreview', k: 'Ctrl+Shift+V', run: () => openSitePreview() },
   { id: 'help.update', t: 'cmd.checkUpdate', run: () => checkUpdates(true) },
@@ -3554,7 +3556,7 @@ const MENUS = [
   ['menu.go', () => ['go.file', 'go.line', 'go.symbol', '-', 'go.def', 'go.peekDef', 'go.refs', 'go.rename', '-', 'file.timeline', '-', 'go.nextTab', 'go.prevTab'].map((x) => (x === '-' ? x : cmdItem(x)))],
   ['menu.run', () => ['run.run', 'run.stop', '-', 'run.debug', 'run.debugStop', 'run.toggleBp', '-', 'view.debug', '-', 'run.browser'].map((x) => (x === '-' ? x : cmdItem(x)))],
   ['menu.terminal', () => [cmdItem('term.new'), ...shellItems().map((s) => ({ ...s, t: t('cmd.newTermOf', { n: s.t }) })), '-', cmdItem('term.runFile'), cmdItem('term.clear'), cmdItem('term.kill'), '-', { head: t('cmd.customCmds') }, ...customCmds().map((c) => ({ t: c.custom.name, k: c.k, run: c.run })), cmdItem('pref.custom')]],
-  ['menu.help', () => ['help.welcome', 'help.tour', 'help.update', 'help.report', 'pref.keys', '-', 'help.repo', 'help.reveal', '-', 'help.devtools', 'help.reload', '-', 'help.about'].map((x) => (x === '-' ? x : cmdItem(x)))]
+  ['menu.help', () => ['help.welcome', 'help.news', 'help.tour', 'help.update', 'help.report', 'pref.keys', '-', 'help.repo', 'help.reveal', '-', 'help.devtools', 'help.reload', '-', 'help.about'].map((x) => (x === '-' ? x : cmdItem(x)))]
 ];
 function buildMenus() {
   $('#mbar').innerHTML = MENUS.map(([k], i) => `<button data-m="${i}" role="menuitem" aria-haspopup="true">${esc(t(k))}</button>`).join('') +
@@ -3710,13 +3712,69 @@ function renderWelcome(group = activeGroup()) {
         ${action('git.clone', I('<circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="8" r="2.2"/><path d="M6 8.2v7.6M18 10.2c0 3.4-3.4 4-9.8 5.8"/>'), t('gd.cloneT'), t('w.cloneHint'))}
       </div>
       <div class="w2-tips"><button data-w="help.tour">${esc(t('tour.cmd'))}<kbd></kbd></button><button data-w="go.file">${esc(t('w.search'))}<kbd>${esc(keyFor('go.file'))}</kbd></button><button data-w="view.palette">${esc(t('w.palette'))}<kbd>${esc(keyFor('view.palette'))}</kbd></button><button data-w="pref.settings">${esc(t('cmd.settings'))}<kbd>${esc(keyFor('pref.settings'))}</kbd></button></div>
-      <div class="w2-news"><div class="w2-news-h"><b>${esc(t('w.news', { v: cur.v }))}</b><span>${esc(cur.title)}</span></div><ul>${cur.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>
-        ${t('w.newsLang') ? `<p class="w2-none">${esc(t('w.newsLang'))}</p>` : ''}
-        <details class="w2-old"><summary>${esc(t('w.older'))}</summary>${old.map((c) => `<details><summary>${c.v}<span>${esc(c.title)}</span></summary><ul>${c.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></details>`).join('')}</details></div>
+      <div class="w2-news"><div class="w2-news-h"><b>${esc(t('w.news', { v: cur.v }))}</b><span>${esc(cur.title)}</span></div><ul>${cur.items.slice(0, 4).map((i) => `<li>${esc(newsSplit(i).title)}</li>`).join('')}</ul>
+        <button class="btn sm w2-news-all" data-w="help.news">${esc(t('nw.all', { n: cur.items.length }))}</button></div>
     </aside>
   </div>
   <label class="wshow"><input type="checkbox" id="wShow"${SET.showWelcome ? ' checked' : ''}> ${esc(t('w.show'))}</label></div>`;
   group.view.querySelector('#wShow').addEventListener('change', (e) => { SET.showWelcome = e.target.checked; saveSettings(); });
+}
+
+/* ================= Novidades da versão ================= */
+/* cada item do histórico vira um cartão: título curto + explicação + categoria pelo assunto */
+function newsSplit(text) {
+  const s = String(text);
+  const m = /^(.{6,110}?)(?::\s|\s—\s)([\s\S]+)$/.exec(s);
+  const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+  if (m && !/https?$/.test(m[1])) { const ex = (m[1].match(/\(([^)]*)\)\s*$/) || [])[1] || ''; return { title: m[1].replace(/\s*\([^)]*\)\s*$/, '').trim(), extra: ex ? cap(ex) : '', body: cap(m[2].trim()) }; }
+  const cut = s.search(/[.;](\s|$)/);
+  return cut > 10 && cut < 120 ? { title: s.slice(0, cut), extra: '', body: s.slice(cut + 1).trim() } : { title: s.length > 90 ? s.slice(0, 88).replace(/\s+\S*$/, '') + '…' : s, extra: '', body: s.length > 90 ? s : '' };
+}
+const NEWS_CATS = [
+  ['fix', /^corre[çc]|corrigid|consert|\bbug\b|n[ãa]o funcionava/i],
+  ['git', /github|\bgit\b|commit|reposit[óo]ri|pull request|branch/i],
+  ['ai', /\bIA\b|NEX IA|intelig[êe]ncia|\bAI\b/],
+  ['cloud', /ao vivo|trabalhar junto|t[úu]nel|nuvem|sincroniza|backup|\bcontas?\b/i],
+  ['term', /terminal|venv|powershell/i],
+  ['sites', /\bsites?\b|modelo|landing|card[áa]pio|portf[óo]lio|cat[áa]logo|painel/i],
+  ['theme', /\btemas?\b|cores|visual/i],
+  ['db', /banco de dados|sqlite|postgres|mysql|\bSQL\b/i],
+  ['tests', /\btestes?\b/i],
+  ['preview', /pr[ée]via|markdown|csv/i]
+];
+const NEWS_IC = { fix: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>', git: '<circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="8" r="2.2"/><path d="M6 8.2v7.6M18 10.2c0 3.4-3.4 4-9.8 5.8"/>', ai: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z"/>', cloud: '<path d="M7 18a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.4 1.6A3.8 3.8 0 0 1 17 18z"/>', term: '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="m7 9.5 3 2.5-3 2.5M12.5 15H17"/>', sites: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 20V9"/>', theme: '<circle cx="12" cy="12" r="9"/><circle cx="8.5" cy="9.5" r="1.3"/><circle cx="12" cy="7.5" r="1.3"/><circle cx="15.5" cy="9.5" r="1.3"/><path d="M12 21a2.5 2.5 0 0 1 0-5h1.5a3 3 0 0 0 3-3"/>', db: '<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/>', tests: '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3"/>', preview: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', editor: '<path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>' };
+const newsCat = (text) => { const title = newsSplit(text).title; return (NEWS_CATS.find(([, re]) => re.test(title)) || NEWS_CATS.find(([, re]) => re.test(text)) || ['editor'])[0]; };
+function renderNews(tb, group) {
+  const view = group.view;
+  const sel = CHANGELOG.find((c) => c.v === tb.v) || CHANGELOG[0];
+  const q = norm(tb.q || '');
+  const svg = (k) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NEWS_IC[k] || NEWS_IC.editor}</svg>`;
+  const card = (item, i, featured) => {
+    const p = newsSplit(item), c = newsCat(item);
+    return `<article class="nw-card nw-${c}${featured ? ' nw-feat' : ''}"><div class="nw-card-h"><span class="nw-ic">${svg(c)}</span><span class="nw-cat">${esc(t('nw.c.' + c))}</span></div><h3>${esc(p.title)}</h3>${p.extra ? `<p class="nw-extra">${esc(p.extra)}</p>` : ''}${p.body ? `<p>${esc(p.body)}</p>` : ''}</article>`;
+  };
+  let body;
+  if (q) {
+    const hits = CHANGELOG.flatMap((c) => c.items.filter((i) => norm(i).includes(q)).map((i) => ({ c, i })));
+    body = `<h2 class="nw-res">${esc(t('nw.results', { n: hits.length, q: tb.q }))}</h2><div class="nw-grid">${hits.map(({ c, i }) => card(i, 0, false).replace('<span class="nw-cat">', `<span class="nw-ver">${esc(c.v)}</span><span class="nw-cat">`)).join('') || `<p class="mute">${esc(t('nw.none'))}</p>`}</div>`;
+  } else {
+    const cats = [...new Set(sel.items.map(newsCat))];
+    body = `<header class="nw-head"><div><span class="nw-badge${sel === CHANGELOG[0] ? ' cur' : ''}">${esc(sel === CHANGELOG[0] ? (sel.v === VERSION ? t('nw.installed') : t('nw.latest')) : t('nw.older'))}</span><h1>NEXCODE ${esc(sel.v)}</h1><p class="nw-title">${esc(sel.title)}</p><p class="mute">${esc(sel.date)} · ${esc(t('nw.count', { n: sel.items.length }))}</p></div>
+      <div class="nw-cats">${cats.map((c) => `<span class="nw-chip nw-${c}">${svg(c)}${esc(t('nw.c.' + c))}</span>`).join('')}</div></header>
+      ${t('w.newsLang') ? `<p class="nw-lang">${esc(t('w.newsLang'))}</p>` : ''}
+      <div class="nw-grid">${sel.items.map((i, n) => card(i, n, n === 0 && sel.items.length > 2)).join('')}</div>`;
+  }
+  const focusQ = document.activeElement?.id === 'nwQ';
+  view.innerHTML = `<div class="nw"><aside class="nw-side"><input class="t" id="nwQ" placeholder="${esc(t('nw.search'))}" value="${esc(tb.q || '')}"><nav aria-label="${esc(t('nw.versions'))}">${CHANGELOG.map((c, i) => `<button class="nw-v${!q && c === sel ? ' on' : ''}" data-nwv="${esc(c.v)}"><b>${esc(c.v)}${i === 0 ? ` <i>${esc(t('nw.new'))}</i>` : ''}</b><span>${esc(c.title)}</span></button>`).join('')}</nav>
+      <div class="nw-side-f"><button class="btn sm" data-nwgh>${esc(t('nw.github'))}</button><label class="gd-chk"><input type="checkbox" id="nwShow"${SET.showNews !== false ? ' checked' : ''}> ${esc(t('nw.show'))}</label></div></aside>
+    <main class="nw-main">${body}</main></div>`;
+  if (focusQ) { const i = view.querySelector('#nwQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+  view.onclick = (e) => {
+    const v = e.target.closest('[data-nwv]'); if (v) { tb.v = v.dataset.nwv; tb.q = ''; renderNews(tb, group); view.querySelector('.nw-main').scrollTop = 0; return; }
+    if (e.target.closest('[data-nwgh]')) nex.openUrl(`https://github.com/RaySousa99/NEXCODE/releases/tag/v${sel.v}`, SET.browser).catch(() => {});
+  };
+  view.oninput = (e) => { if (e.target.id === 'nwQ') { tb.q = e.target.value; renderNews(tb, group); } };
+  view.onchange = (e) => { if (e.target.id === 'nwShow') { SET.showNews = e.target.checked; saveSettings(); } };
 }
 
 /* ================= Configurações ================= */
@@ -6441,7 +6499,7 @@ setTimeout(() => checkRecovery({ loose: true }), 900);
 // e mesmo se "mostrar ao abrir" estiver desligado. Depois disso só volta a abrir na próxima versão.
 performance.mark('nex:project');
 const newVersion = store.seenVersion !== VERSION;
-if (newVersion) { openSpecial('welcome', undefined, allTabs().some((tb) => tb.kind === 'file')); nex.store.set({ seenVersion: VERSION }); }
+if (newVersion) { const busy = allTabs().some((tb) => tb.kind === 'file'); if (store.seenVersion && SET.showNews !== false) openSpecial('news', undefined, busy); else openSpecial('welcome', undefined, busy); nex.store.set({ seenVersion: VERSION }); }
 else if (SET.showWelcome && !opened) openSpecial('welcome');
 if (store.syncGist && SET.syncAuto) setTimeout(() => syncPull(false), 4000);
 // primeira vez no NEXCODE: um tour rápido mostrando onde fica cada coisa
