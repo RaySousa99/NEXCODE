@@ -2045,7 +2045,7 @@ async function newTerminal(kind = SET.shell, cwd) {
     });
     terminalCreations++;
     let r;
-    try { r = await nex.term.create({ cwd: cwd || P?.root, shell: kind, cols: xt.cols, rows: xt.rows, venv: SET.venv && !!P?.venv }); }
+    try { r = await nex.term.create({ cwd: cwd || P?.root, shell: kind, cols: xt.cols, rows: xt.rows, venv: SET.venv !== false, root: P?.root }); }
     finally { terminalCreations--; }
     id = r.id;
     const n = [...terms.values()].filter((x) => x.name === r.name).length;
@@ -2317,7 +2317,7 @@ const ensureTerm = async () => { showPanel(); selectPanel('terminal'); return te
 
 /* ================= Executar ================= */
 const isDjango = () => P && (P.config?.linguagens?.includes('django') || P.files.some((f) => f.p === 'manage.py'));
-const venvPy = () => (P?.venv ? (WIN ? '.venv\\Scripts\\python.exe' : '.venv/bin/python') : 'python');
+const venvPy = () => { const v = typeof P?.venv === 'string' ? P.venv : P?.venv ? '.venv' : ''; return v ? (WIN ? v + '\\Scripts\\python.exe' : v + '/bin/python') : 'python'; };
 /* servidor do site estático; devolve o endereço da página (o terminal que mostra o aviso desliga o servidor ao fechar) */
 async function startStaticSite(page) {
   const port = await nex.startServer(P.root, SET.port);

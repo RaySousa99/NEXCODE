@@ -114,7 +114,7 @@ async function listFiles(root) {
         fsp.readdir(dir, { withFileTypes: true }).then((entries) => {
           for (const e of entries) {
             if (out.length >= LIST_MAX) { truncated = true; queue.length = 0; break; }
-            if (IGNORE.has(e.name)) { if (e.isDirectory()) out.push({ p: rel + e.name, dir: true, skip: true }); continue; }
+            if (IGNORE.has(e.name) || (e.isDirectory() && (e.name === 'env' || e.name === '.env' || e.name === 'virtualenv') && fs.existsSync(path.join(dir, e.name, 'pyvenv.cfg')))) { if (e.isDirectory()) out.push({ p: rel + e.name, dir: true, skip: true }); continue; }
             const r = rel + e.name;
             if (e.isDirectory()) { out.push({ p: r, dir: true }); if (depth < 12) queue.push([r + '/', path.join(dir, e.name), depth + 1]); }
             else out.push({ p: r, dir: false });
@@ -358,7 +358,7 @@ ipcMain.handle('project:read', async (_e, root) => {
   let config = null;
   try { config = JSON.parse(await fsp.readFile(path.join(root, '.nexcode', 'projeto.json'), 'utf8')); } catch {}
   const files = await listFiles(root);
-  return { root, name: path.basename(root), files, truncated: !!listInfo.get(path.resolve(root))?.truncated, config, venv: fs.existsSync(path.join(root, '.venv')) };
+  return { root, name: path.basename(root), files, truncated: !!listInfo.get(path.resolve(root))?.truncated, config, venv: (() => { const v = terminals.findVenv(root, root); return v ? path.basename(v) : false; })() };
 });
 
 /* ---------- Vigia do projeto aberto ----------
