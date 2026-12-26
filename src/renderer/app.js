@@ -3827,7 +3827,7 @@ const AIP_EXAMPLES = ['aip.ex1', 'aip.ex2', 'aip.ex3', 'aip.ex4'];
 function openAiProject() {
   const group = activeGroup();
   let tb = allTabs().find((x) => x.kind === 'aiProject');
-  if (!tb) { tb = { id: 'aiProject', kind: 'aiProject', stage: 'ask', desc: '', base: SET.base || info.defaultBase, sel: new Set(), view: '', token: 0 }; group.tabs.push(tb); }
+  if (!tb) { tb = { id: 'aiProject', kind: 'aiProject', stage: 'ask', desc: '', base: SET.base || info.defaultBase, sel: new Set(), view: '', token: 0, stack: 'auto', extras: new Set(['design']), keep: new Set(), notes: '' }; group.tabs.push(tb); }
   const owner = [...groups.values()].find((g) => g.tabs.includes(tb)) || group;
   activate(tb.id, false, owner.id);
 }
@@ -3839,23 +3839,79 @@ async function aiProviderNow() {
   const model = prov.id === 'anthropic' ? SET.aiModel : ((SET.aiModels || {})[prov.id] || prov.models[0]);
   return { id: prov.id, name: prov.name, model };
 }
-const AIP_LANG = { javascript: 'js', typescript: 'ts', python: 'py', node: 'js', nodejs: 'js', react: 'js', 'c#': 'cs', csharp: 'cs', golang: 'go' };
+const AIP_LANG = { javascript: 'js', typescript: 'ts', python: 'py', node: 'js', nodejs: 'js', react: 'js', 'c#': 'cs', csharp: 'cs', golang: 'go', dart: 'dart', flutter: 'dart', gdscript: 'godot', kotlin: 'kotlin', rust: 'rust' };
+/* etapa 1: a IA planeja (funcionalidades e arquivos com o papel de cada um) */
 async function generateAiProject(tb, group) {
   const desc = tb.desc.trim(); if (desc.length < 8) { tb.err = t('aip.errDesc'); renderAiProject(tb, group); return; }
   const prov = await aiProviderNow();
   if (!prov) { tb.err = t('aip.errNoAi'); renderAiProject(tb, group); showSide('ai'); return; }
   const token = ++tb.token;
-  Object.assign(tb, { stage: 'busy', err: '', started: Date.now(), prov });
+  Object.assign(tb, { stage: 'planning', err: '', started: Date.now(), prov });
   renderAiProject(tb, group);
-  const timer = setInterval(() => { const el = group.view.querySelector('#aipSecs'); if (el && tb.stage === 'busy') el.textContent = String(Math.round((Date.now() - tb.started) / 1000)); else clearInterval(timer); }, 1000);
-  const r = await nex.ai.once({ system: NexAiProject.systemPrompt(SET.lang), user: NexAiProject.userPrompt(desc, { extra: tb.retryNote || '' }), max: prov.id === 'anthropic' ? 16000 : 8000, fast: false, provider: prov.id, model: prov.model, timeout: 300000 });
+  const timer = aipTimer(tb, group);
+  const opts = { stack: tb.stack, extras: [...tb.extras] };
+  const r = await nex.ai.once({ system: NexAiProject.planSystemPrompt(SET.lang, opts), user: NexAiProject.planUserPrompt(desc, { notes: tb.notes, previous: tb.notes && tb.plan ? { ...tb.plan, files: tb.plan.files } : null }), max: 8000, fast: false, provider: prov.id, model: prov.model, timeout: 240000 });
   clearInterval(timer);
   if (token !== tb.token) return;
-  if (r.error) { Object.assign(tb, { stage: 'ask', err: aiErrText(r.error) }); renderAiProject(tb, group); return; }
-  const m = NexAiProject.parseManifest(r.text);
-  if (m.error) { Object.assign(tb, { stage: 'ask', err: t(m.error === 'NEX_AI_BAD_JSON' ? 'aip.errJson' : 'aip.errFiles') }); renderAiProject(tb, group); return; }
-  Object.assign(tb, { stage: 'review', manifest: m, folder: m.name, sel: new Set(m.files.map((f) => f.path)), view: (m.files.find((f) => /(^|\/)(index\.html|main\.py|app\.py|README\.md)$/i.test(f.path)) || m.files[0]).path });
+  if (r.error) { Object.assign(tb, { stage: tb.plan ? 'plan' : 'ask', err: aiErrText(r.error) }); renderAiProject(tb, group); return; }
+  const plan = NexAiProject.parsePlan(r.text);
+  if (plan.error) { Object.assign(tb, { stage: tb.plan ? 'plan' : 'ask', err: t(plan.error === 'NEX_AI_BAD_JSON' ? 'aip.errJson' : 'aip.errFiles') }); renderAiProject(tb, group); return; }
+  Object.assign(tb, { stage: 'plan', plan, notes: '', keep: new Set(plan.files.map((f) => f.path)) });
   renderAiProject(tb, group);
+}
+function aipTimer(tb, group) {
+  return setInterval(() => { const el = group.view.querySelector('#aipSecs'); if (el && ['planning', 'building'].includes(tb.stage)) el.textContent = String(Math.round((Date.now() - tb.started) / 1000)); }, 1000);
+}
+/* etapa 2: escreve os arquivos do plano em lotes; cada lote vê o plano inteiro e o que já foi escrito */
+async function buildAiProject(tb, group) {
+  const plan = { ...tb.plan, files: tb.plan.files.filter((f) => tb.keep.has(f.path)) };
+  if (!plan.files.length) { toast(t('aip.errNone'), 'info'); return; }
+  const prov = tb.prov || await aiProviderNow();
+  if (!prov) { tb.err = t('aip.errNoAi'); renderAiProject(tb, group); return; }
+  const token = ++tb.token;
+  const groupsOf = NexAiProject.batches(plan.files);
+  Object.assign(tb, { stage: 'building', err: '', started: Date.now(), prov, prog: { done: 0, total: groupsOf.length, files: 0, of: plan.files.length, now: '' } });
+  renderAiProject(tb, group);
+  const timer = aipTimer(tb, group);
+  const opts = { stack: tb.stack, extras: [...tb.extras] };
+  const done = {}, dropped = [];
+  const ask = async (batch) => {
+    const r = await nex.ai.once({ system: NexAiProject.filesSystemPrompt(SET.lang, opts), user: NexAiProject.filesUserPrompt(tb.desc, plan, batch, done), max: prov.id === 'anthropic' ? 16000 : 8000, fast: false, provider: prov.id, model: prov.model, timeout: 300000 });
+    if (r.error) return { error: r.error };
+    const m = NexAiProject.parseManifest(r.text);
+    if (m.error) return { files: [] };
+    const want = new Set(batch.map((f) => f.path.toLowerCase()));
+    m.dropped.forEach((d) => dropped.push(d));
+    return { files: m.files.filter((f) => want.has(f.path.toLowerCase())) };
+  };
+  for (const batch of groupsOf) {
+    if (token !== tb.token) { clearInterval(timer); return; }
+    tb.prog.now = batch.map((f) => f.path).join(', '); renderAiBuilding(tb, group);
+    let r = await ask(batch);
+    if (r.error) { clearInterval(timer); if (token === tb.token) { Object.assign(tb, { stage: 'plan', err: aiErrText(r.error) }); renderAiProject(tb, group); } return; }
+    for (const f of r.files) done[f.path] = f.content;
+    // o que faltou no lote é pedido de novo, um por vez
+    for (const f of batch.filter((x) => !(x.path in done))) {
+      if (token !== tb.token) break;
+      const again = await ask([f]);
+      if (again.files?.[0]) done[f.path] = again.files[0].content; else dropped.push({ path: f.path, why: 'missing' });
+    }
+    tb.prog.done++; tb.prog.files = Object.keys(done).length; renderAiBuilding(tb, group);
+  }
+  clearInterval(timer);
+  if (token !== tb.token) return;
+  const files = plan.files.filter((f) => f.path in done).map((f) => ({ path: f.path, content: done[f.path].replace(/\r\n/g, '\n'), bytes: new TextEncoder().encode(done[f.path]).length }));
+  if (!files.length) { Object.assign(tb, { stage: 'plan', err: t('aip.errFiles') }); renderAiProject(tb, group); return; }
+  const m = { name: plan.name, summary: plan.summary, run: plan.run, languages: plan.languages, files, dropped: dropped.filter((d) => !(d.path in done)) };
+  Object.assign(tb, { stage: 'review', manifest: m, folder: tb.folder || m.name, sel: new Set(files.map((f) => f.path)), view: (files.find((f) => /(^|\/)(index\.html|main\.\w+|app\.\w+|page\.\w+|server\.js|README\.md)$/i.test(f.path)) || files[0]).path });
+  renderAiProject(tb, group);
+}
+function renderAiBuilding(tb, group) {
+  const el = group.view.querySelector('.aip-prog'); if (!el) return renderAiProject(tb, group);
+  const p = tb.prog;
+  el.querySelector('i').style.width = Math.round((p.done / p.total) * 100) + '%';
+  el.querySelector('.aip-prog-t').textContent = t('aip.building', { d: p.files, n: p.of });
+  el.querySelector('.aip-prog-now').textContent = p.done < p.total ? t('aip.writing', { f: p.now }) : '';
 }
 async function createAiProject(tb, group) {
   const m = tb.manifest, folder = NexAiProject.slug(tb.folder) || m.name;
@@ -3874,8 +3930,25 @@ async function createAiProject(tb, group) {
 function renderAiProject(tb, group) {
   const view = group.view;
   const err = tb.err ? `<div class="dj-error aip-err">${esc(tb.err)}</div>` : '';
-  if (tb.stage === 'busy' || tb.stage === 'creating') {
-    view.innerHTML = `<div class="aip"><div class="aip-busy"><span class="aip-spin" aria-hidden="true"></span><h2>${esc(t(tb.stage === 'busy' ? 'aip.busy' : 'aip.creating'))}</h2>${tb.stage === 'busy' ? `<p>${esc(t('aip.busyD', { p: tb.prov?.name || '' }))} <b id="aipSecs">0</b> s</p><button class="btn" data-aip="cancel">${esc(t('cancel'))}</button>` : ''}</div></div>`;
+  if (tb.stage === 'planning' || tb.stage === 'building' || tb.stage === 'creating') {
+    const p = tb.prog || {};
+    view.innerHTML = `<div class="aip"><div class="aip-busy"><span class="aip-spin" aria-hidden="true"></span><h2>${esc(t(tb.stage === 'planning' ? 'aip.planning' : tb.stage === 'building' ? 'aip.buildingT' : 'aip.creating'))}</h2>${tb.stage !== 'creating' ? `<p>${esc(t(tb.stage === 'planning' ? 'aip.planningD' : 'aip.busyD', { p: tb.prov?.name || '' }))} <b id="aipSecs">0</b> s</p>` : ''}
+      ${tb.stage === 'building' ? `<div class="aip-prog"><div class="upd-bar"><i style="width:${Math.round(((p.done || 0) / (p.total || 1)) * 100)}%"></i></div><b class="aip-prog-t">${esc(t('aip.building', { d: p.files || 0, n: p.of || 0 }))}</b><span class="aip-prog-now mute"></span></div>` : ''}
+      ${tb.stage !== 'creating' ? `<button class="btn" data-aip="cancel">${esc(t('cancel'))}</button>` : ''}</div></div>`;
+    if (tb.stage === 'building') renderAiBuilding(tb, group);
+  } else if (tb.stage === 'plan') {
+    const pl = tb.plan;
+    const stackName = NexAiProject.STACKS[tb.stack]?.l === 'auto' ? (pl.stack || t('aip.stackAuto')) : (NexAiProject.STACKS[tb.stack]?.l || pl.stack);
+    view.innerHTML = `<div class="aip aip-plan"><header class="aip-rh"><div><h1>${esc(t('aip.planT'))}</h1><p>${esc(pl.summary)}</p></div>
+      <div class="aip-acts"><button class="btn" data-aip="back">${esc(t('aip.adjust'))}</button><button class="btn pri" data-aip="build">✦ ${esc(t('aip.buildGo', { n: tb.keep.size }))}</button></div></header>
+      ${err}
+      <div class="aip-plan-g">
+        <section><h2>${esc(t('aip.features'))}</h2><ul class="aip-feat">${pl.features.map((f) => `<li><span class="aip-ck" aria-hidden="true">✓</span>${esc(f)}</li>`).join('') || `<li>${esc(pl.summary)}</li>`}</ul>
+          <dl class="aip-facts"><div><dt>${esc(t('aip.stack'))}</dt><dd>${esc(stackName)}</dd></div>${pl.run ? `<div><dt>${esc(t('aip.run'))}</dt><dd><code>${esc(pl.run)}</code></dd></div>` : ''}<div><dt>${esc(t('aip.folder'))}</dt><dd><code>${esc(pl.name)}</code></dd></div></dl>
+          <label class="gd-f aip-notes">${esc(t('aip.notes'))}<textarea class="t" id="aipNotes" rows="3" placeholder="${esc(t('aip.notesPh'))}">${esc(tb.notes || '')}</textarea></label>
+          <button class="btn sm" data-aip="replan">${esc(t('aip.replan'))}</button></section>
+        <section><h2>${esc(t('aip.filesT', { n: pl.files.length }))}</h2><ul class="aip-pfiles">${pl.files.map((f) => `<li><label><input type="checkbox" data-aip-keep="${esc(f.path)}"${tb.keep.has(f.path) ? ' checked' : ''}><span class="aip-fic">${fileIcon(f.path)}</span><b>${esc(f.path)}</b></label><p>${esc(f.purpose)}</p></li>`).join('')}</ul></section>
+      </div></div>`;
   } else if (tb.stage === 'review') {
     const m = tb.manifest, cur = m.files.find((f) => f.path === tb.view) || m.files[0];
     const kb = (n) => (n < 1024 ? n + ' B' : (n / 1024).toFixed(1).replace('.', ',') + ' KB');
@@ -3893,21 +3966,31 @@ function renderAiProject(tb, group) {
   } else {
     view.innerHTML = `<div class="aip"><div class="aip-ask"><h1>${esc(t('aip.title'))}</h1><p class="aip-sub">${esc(t('aip.sub'))}</p>
       <textarea class="t" id="aipDesc" rows="6" placeholder="${esc(t('aip.ph'))}">${esc(tb.desc)}</textarea>
+      <div class="aip-opt"><span>${esc(t('aip.stack'))}</span><div class="aip-stacks">${Object.entries(NexAiProject.STACKS).map(([id, st]) => `<button type="button" class="chip${tb.stack === id ? ' on' : ''}" data-aip-stack="${id}" aria-pressed="${tb.stack === id}">${esc(id === 'auto' ? t('aip.stackAuto') : st.l)}</button>`).join('')}</div></div>
+      <div class="aip-opt"><span>${esc(t('aip.extras'))}</span><div class="aip-extras">${Object.keys(NexAiProject.EXTRAS).map((id) => `<label class="chip chk"><input type="checkbox" data-aip-extra="${id}"${tb.extras.has(id) ? ' checked' : ''}>${esc(t('aip.x.' + id))}</label>`).join('')}</div></div>
       <div class="aip-ex"><span>${esc(t('aip.exT'))}</span>${AIP_EXAMPLES.map((k) => `<button type="button" class="chip" data-aip-ex="${k}">${esc(t(k))}</button>`).join('')}</div>
       ${err}
-      <div class="aip-foot"><span class="mute">${esc(t('aip.note'))}</span><button class="btn pri" data-aip="go">✦ ${esc(t('aip.go'))}</button></div></div></div>`;
+      <div class="aip-foot"><span class="mute">${esc(t('aip.note'))}</span><button class="btn pri" data-aip="go">✦ ${esc(t('aip.planGo'))}</button></div></div></div>`;
     setTimeout(() => view.querySelector('#aipDesc')?.focus(), 20);
   }
-  view.oninput = (e) => { if (e.target.id === 'aipDesc') tb.desc = e.target.value; if (e.target.id === 'aipFolder') tb.folder = e.target.value; };
-  view.onchange = (e) => { const c = e.target.closest('[data-aip-sel]'); if (c) { if (c.checked) tb.sel.add(c.dataset.aipSel); else tb.sel.delete(c.dataset.aipSel); const b = view.querySelector('[data-aip="create"]'); if (b) b.textContent = t('aip.create', { n: tb.sel.size }); } };
+  view.oninput = (e) => { if (e.target.id === 'aipDesc') tb.desc = e.target.value; if (e.target.id === 'aipFolder') tb.folder = e.target.value; if (e.target.id === 'aipNotes') tb.notes = e.target.value; };
+  view.onchange = (e) => {
+    const x = e.target.closest('[data-aip-extra]'); if (x) { if (x.checked) tb.extras.add(x.dataset.aipExtra); else tb.extras.delete(x.dataset.aipExtra); return; }
+    const k = e.target.closest('[data-aip-keep]'); if (k) { if (k.checked) tb.keep.add(k.dataset.aipKeep); else tb.keep.delete(k.dataset.aipKeep); const b = view.querySelector('[data-aip="build"]'); if (b) b.textContent = '✦ ' + t('aip.buildGo', { n: tb.keep.size }); return; }
+    const c = e.target.closest('[data-aip-sel]'); if (c) { if (c.checked) tb.sel.add(c.dataset.aipSel); else tb.sel.delete(c.dataset.aipSel); const b = view.querySelector('[data-aip="create"]'); if (b) b.textContent = t('aip.create', { n: tb.sel.size }); } };
   view.onclick = async (e) => {
     const ex = e.target.closest('[data-aip-ex]'); if (ex) { tb.desc = t(ex.dataset.aipEx); renderAiProject(tb, group); return; }
+    const stb = e.target.closest('[data-aip-stack]'); if (stb) { tb.stack = stb.dataset.aipStack; view.querySelectorAll('[data-aip-stack]').forEach((x) => { const on = x === stb; x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); }); return; }
+    if (e.target.closest('[data-aip-keep],[data-aip-extra]')) return;
     if (e.target.closest('[data-aip-sel]')) return;
     const v = e.target.closest('[data-aip-view]'); if (v) { tb.view = v.dataset.aipView; renderAiProject(tb, group); return; }
     const a = e.target.closest('[data-aip]')?.dataset.aip; if (!a) return;
     if (a === 'go') generateAiProject(tb, group);
-    else if (a === 'cancel' || a === 'back') { tb.token++; Object.assign(tb, { stage: 'ask', err: '' }); renderAiProject(tb, group); }
-    else if (a === 'again') generateAiProject(tb, group);
+    else if (a === 'cancel') { tb.token++; Object.assign(tb, { stage: tb.stage === 'building' && tb.plan ? 'plan' : 'ask', err: '' }); renderAiProject(tb, group); }
+    else if (a === 'back') { tb.token++; Object.assign(tb, { stage: tb.stage === 'review' && tb.plan ? 'plan' : 'ask', err: '' }); renderAiProject(tb, group); }
+    else if (a === 'replan') generateAiProject(tb, group);
+    else if (a === 'build') buildAiProject(tb, group);
+    else if (a === 'again') buildAiProject(tb, group);
     else if (a === 'create') createAiProject(tb, group);
     else if (a === 'base') { const dir = await nex.pickFolder({ title: t('gd.where'), defaultPath: tb.base }).catch(() => null); if (dir) { tb.base = dir; renderAiProject(tb, group); } }
   };
