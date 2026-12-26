@@ -316,6 +316,7 @@ function applyTheme(id) {
   const th = T[id] || T.nexcode; SET.theme = th.id;
   const st = document.documentElement.style;
   for (const [k, v] of Object.entries(th.ui)) st.setProperty('--' + k, v);
+  st.setProperty('--accInk', th.ui.accInk || '#fff');
   if (!th.ui.title) st.setProperty('--title', th.ui.p1);
   st.setProperty('--edbg', th.syn.bg); st.colorScheme = th.type;
   monaco.editor.setTheme('nx-' + th.id);

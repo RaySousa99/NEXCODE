@@ -239,7 +239,7 @@ body.noproj .status{background:var(--p3);color:var(--ink)}
 /* Menus */
 .menu{position:fixed;z-index:50;min-width:240px;padding:5px;background:var(--p1);border:1px solid var(--ln);border-radius:9px;box-shadow:0 18px 50px #000c}
 .menu button{display:flex;align-items:center;justify-content:space-between;gap:20px;width:100%;height:30px;padding:0 10px;border:0;background:none;border-radius:5px;font-size:13px;text-align:left}
-.menu button:hover,.menu button:focus-visible{background:var(--acc);outline:0;color:#fff}
+.menu button:hover,.menu button:focus-visible{background:var(--acc);outline:0;color:var(--accInk,#fff)}
 .menu kbd{font:12px var(--code);color:var(--mute)}
 .menu button:hover kbd{color:#dbe6ff}
 .menu hr{border:0;border-top:1px solid var(--ln);margin:5px 4px}
@@ -266,7 +266,7 @@ body.noproj .status{background:var(--p3);color:var(--ink)}
 .pathrow{display:flex;gap:8px}
 .btn{height:38px;padding:0 16px;border-radius:8px;border:1px solid var(--ln);background:var(--p2);font-weight:600;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 .btn:hover{background:var(--p3)}
-.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--accInk,#fff)}
 .btn.pri:hover{background:#1d4fd0}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .seg,.chips{display:flex;flex-wrap:wrap;gap:6px}
@@ -664,7 +664,7 @@ li.warn .st{border:0;background:var(--warn)}
 .steps li{flex:1;display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:9px;color:var(--mute);border:1px solid transparent;font-size:13px}
 .steps li b{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1.5px solid var(--ln);font-size:12px;flex:none}
 .steps li.on{color:var(--ink);background:var(--p2);border-color:var(--ln)}
-.steps li.on b{background:var(--acc);border-color:var(--acc);color:#fff}
+.steps li.on b{background:var(--acc);border-color:var(--acc);color:var(--accInk,#fff)}
 .steps li.done{color:var(--ink);cursor:pointer}
 .steps li.done b{border-color:var(--ok);color:var(--ok)}
 .steps li.done:hover{background:var(--p2)}
@@ -699,7 +699,7 @@ li.warn .st{border:0;background:var(--warn)}
 .srch-row .srch-opt[data-opt="matchCase"]{right:54px}.srch-row .srch-opt[data-opt="word"]{right:28px}.srch-row .srch-opt[data-opt="regex"]{right:3px}
 .srch-row .srch-opt[aria-pressed="true"]{color:var(--ink);background:color-mix(in srgb,var(--acc) 30%,transparent);border-color:var(--acc)}
 .srch-row .srch-opt.wide{position:static;flex:none;height:28px;padding:0 10px;font:12px var(--ui);border-color:var(--ln);color:var(--ink);background:var(--p2)}
-.srch-row .srch-opt.wide:not(:disabled){background:var(--acc);border-color:var(--acc);color:#fff}
+.srch-row .srch-opt.wide:not(:disabled){background:var(--acc);border-color:var(--acc);color:var(--accInk,#fff)}
 .srch-row .srch-opt.wide:disabled{opacity:.5;cursor:default}
 #sRepRow .t{padding-right:8px}
 .srch-sum{padding:2px 12px 6px;font-size:12px;color:var(--mute)}.srch-sum.err{color:var(--err)}
@@ -876,7 +876,7 @@ body.debugging footer.status{background:#c2410c}
 .ie-note{margin:6px 0 0;color:var(--mute);font-size:11.5px;line-height:1.5}
 .ie-tools{display:flex;gap:4px}
 .ie-tools button{flex:1;height:30px;border-radius:6px;border:1px solid var(--ln);background:var(--p2);color:var(--ink);font:12px var(--ui);cursor:pointer}
-.ie-tools button[aria-pressed="true"]{background:var(--acc);border-color:var(--acc);color:#fff}
+.ie-tools button[aria-pressed="true"]{background:var(--acc);border-color:var(--acc);color:var(--accInk,#fff)}
 .imgv .bar2{display:flex;align-items:center;gap:12px}.imgv .bar2 [data-img-edit]{margin-left:auto}
 
 /* Atualizações */
@@ -893,7 +893,7 @@ body.debugging footer.status{background:#c2410c}
 /* Extensões do VS Code */
 .ext-tabs{display:flex;gap:4px;padding:0 10px 8px}
 .ext-tabs button{flex:1;height:28px;border-radius:6px;border:1px solid var(--ln);background:var(--p2);color:var(--mute);font:600 12px var(--ui);cursor:pointer}
-.ext-tabs button[aria-pressed="true"]{background:var(--acc);border-color:var(--acc);color:#fff}
+.ext-tabs button[aria-pressed="true"]{background:var(--acc);border-color:var(--acc);color:var(--accInk,#fff)}
 .vsx-note{margin:2px 12px 8px;color:var(--mute);font-size:11.5px;line-height:1.5}
 .vsx-row{display:flex;align-items:flex-start;gap:10px;padding:8px 10px;cursor:pointer}
 .vsx-row:hover{background:var(--p2)}
@@ -1101,7 +1101,7 @@ body.zen #work{grid-column:1/-1}
 .w2-label{font-size:12.5px;font-weight:600;color:var(--acc2)}
 .w2-when{color:var(--mute);font-size:12px;white-space:nowrap}
 .w2-cont-p{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:14px;width:100%;cursor:pointer;border-radius:8px;padding:4px}
-.w2-cont-p:hover .w2-open{background:var(--acc);color:#fff;border-color:var(--acc)}
+.w2-cont-p:hover .w2-open{background:var(--acc);color:var(--accInk,#fff);border-color:var(--acc)}
 .w2-cont-p:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .w2-cont-p>span:nth-child(2){flex:1;min-width:0;display:flex;flex-direction:column}
 .w2-cont-p b{font-size:20px;font-weight:700}
@@ -1415,7 +1415,7 @@ body.zen #work{grid-column:1/-1}
 .ghdlg{width:min(520px,94vw)}
 .gh-steps{margin:2px 0 10px;padding:0;list-style:none;counter-reset:s;display:flex;flex-direction:column;gap:12px}
 .gh-steps li{counter-increment:s;display:grid;grid-template-columns:26px 1fr;gap:3px 10px;align-items:start}
-.gh-steps li::before{content:counter(s);grid-row:span 3;width:24px;height:24px;border-radius:50%;background:var(--acc);color:#fff;font:600 12px var(--ui);display:grid;place-items:center}
+.gh-steps li::before{content:counter(s);grid-row:span 3;width:24px;height:24px;border-radius:50%;background:var(--acc);color:var(--accInk,#fff);font:600 12px var(--ui);display:grid;place-items:center}
 .gh-steps b{font-size:13px}.gh-steps span{font-size:12px;color:var(--mute);line-height:1.5}
 .gh-steps .btn,.gh-steps input{justify-self:start;margin-top:4px}.gh-steps input{width:100%}
 .gh-cli{margin-top:8px;font-size:12.5px}.gh-cli summary{cursor:pointer;color:var(--mute)}.gh-cli p{margin:6px 0}
@@ -1428,7 +1428,7 @@ body.zen #work{grid-column:1/-1}
 .ghr-bar-top{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .ghr-bar-top input{flex:1;min-width:220px;height:32px}
 .ghr-f{height:30px;padding:0 12px;border-radius:15px;border:1px solid var(--ln);background:transparent;color:var(--ink);font:12.5px var(--ui);cursor:pointer}
-.ghr-f:hover{background:var(--p2)}.ghr-f.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.ghr-f:hover{background:var(--p2)}.ghr-f.on{background:var(--acc);border-color:var(--acc);color:var(--accInk,#fff)}
 .ghr-hint{font-size:12px;margin:8px 2px 12px}
 .ghr-list{display:flex;flex-direction:column;border:1px solid var(--ln);border-radius:10px;overflow:hidden}
 .ghr-row{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:12px;align-items:start;padding:13px 14px;border-top:1px solid var(--ln)}
@@ -1456,14 +1456,14 @@ body.zen #work{grid-column:1/-1}
 .gh-card>[data-gh-repos]{grid-area:act;width:100%}
 .gh-card.off{grid-template-areas:"who who who" "act act act"}
 .gh-card.off>[data-gh-login]{grid-area:act;width:100%}
-.gh-ini{display:inline-grid;place-items:center;border-radius:50%;background:var(--acc);color:#fff;font:600 11px var(--ui);flex:none}
+.gh-ini{display:inline-grid;place-items:center;border-radius:50%;background:var(--acc);color:var(--accInk,#fff);font:600 11px var(--ui);flex:none}
 .ghr-av.gh-ini{border-radius:8px}
 .client-full{grid-column:1/-1}
 /* IA cria o projeto: linguagem, extras, plano e progresso */
 .aip-opt{display:flex;flex-direction:column;gap:8px;margin-top:14px}
 .aip-opt>span{font-size:12.5px;color:var(--mute);font-weight:600}
 .aip-stacks,.aip-extras{display:flex;flex-wrap:wrap;gap:6px}
-.aip-stacks .chip.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.aip-stacks .chip.on{background:var(--acc);border-color:var(--acc);color:var(--accInk,#fff)}
 .chip.chk{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
 .chip.chk input{margin:0;accent-color:var(--acc)}
 .chip.chk:has(input:checked){border-color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,transparent)}
