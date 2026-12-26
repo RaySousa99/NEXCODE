@@ -29,6 +29,7 @@ const DEF = { termSuggest: true, runOpenBrowser: true, iconTheme: '', customThem
   lang: 'pt', fontSize: 14, fontFamily: 'cascadia', tabSize: 2, wrap: false, minimap: true, minimapSize: 'normal', lineNumbers: true, cursorStyle: 'line', smoothCaret: true,
   inlineSuggest: true, suggestions: true, autoCloseBrackets: true, autoHtmlClose: true, autoHtmlTags: true, autoFixTypos: true, autoSemicolon: true, autoCloseLine: true, pythonColon: true,
   formatOnPaste: true, formatOnType: true, formatOnSave: false,
+  notesDock: false, notesSort: 'manual', notesSync: true,
   theme: 'nexcode', shell: WIN ? 'powershell' : 'bash', venv: true, termFontSize: 13, termCursorBlink: true,
   autosave: true, autosaveDelay: 800, autosaveWhen: 'delay', base: info.defaultBase, spaceMode: 'hifen', reopenLast: true, showWelcome: true,
   browser: 'padrao', port: 5500, saveBeforeRun: true, clearOnRun: false, sw: 260, ph: 260, keys: {}, custom: [],
@@ -154,6 +155,7 @@ function bindEditor(editor, groupId) {
   aiAction('nex.ai.explain', t('ai.menuExplain'), () => t('ai.pExplain'), 1);
   aiAction('nex.ai.fix', t('ai.menuFix'), () => t('ai.pFix'), 2);
   aiAction('nex.ai.tests', t('ai.menuComment'), () => t('ai.pComment'), 3);
+  editor.addAction({ id: 'nex.notes.add', label: t('ntp.fromCodeMenu'), contextMenuGroupId: '9_nexnotes', contextMenuOrder: 1, run: (ed) => notesFromSelection(ed) });
   editor.addAction({ id: 'nex.ai.docFile', label: t('doc.fileMenu'), contextMenuGroupId: '0_nexia', contextMenuOrder: 3.5, run: () => aiDocFile() });
   // Shift+Alt+F: formata em qualquer linguagem. No menu, o "Formatar documento" do Monaco aparece quando há formatador; senão, aparece o nosso
   editor.addAction({ id: 'nex.formatAny', label: t('cmd.format'), keybindings: [monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyF], run: (ed) => formatDocument(ed) });
@@ -1250,6 +1252,7 @@ function renderGroup(group) {
     else if (tb.kind === 'dbt') renderDbGrid(tb, group);
     else if (tb.kind === 'dbq') renderDbQuery(tb, group);
     else if (tb.kind === 'ghRepos') renderGhRepos(tb, group);
+    else if (tb.kind === 'notesBoard') { bindBoard(group); renderNotesBoard(tb, group); }
     else if (tb.kind === 'aiProject') renderAiProject(tb, group);
     else if (tb.kind === 'preview') renderPreview(tb, group);
     else if (tb.kind === 'image') renderImage(tb.p, group);
@@ -1286,7 +1289,7 @@ function renderGroupTabs(group) {
   group.actions.querySelector('[data-group-action="closeGroup"]').hidden = groups.size < 2;
   group.actions.querySelector('[data-group-action="split"]').setAttribute('aria-pressed', String(groups.size > 1));
   group.tabsEl.innerHTML = group.tabs.map((tb) => {
-    const name = tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'vsx' ? (tb.title || tb.vsxId) : tb.kind === 'nexext' ? (tb.title || tb.view) : tb.kind === 'binary' ? baseName(tb.p) : tb.kind === 'pkgs' ? t('pk.title') : tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.kind === 'themeEdit' ? t('te.tab') : tb.kind === 'live' ? baseName(tb.rel) : tb.kind === 'ghRepos' ? t('gh.repos') : tb.kind === 'news' ? t('nw.tab') : tb.kind === 'dbt' ? tb.t.name : tb.kind === 'dbq' ? `SQL · ${tb.label}` : tb.kind === 'aiProject' ? t('aip.tab') : tb.kind === 'preview' ? `${baseName(tb.src)} · ${t(tb.mode === 'md' ? 'pv.tabMd' : 'pv.tabTable')}` : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? (tb.cmp ? `${baseName(tb.leftPath)} ↔ ${baseName(tb.rightPath)}` : `${baseName(tb.path)} (${tb.label})`) : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
+    const name = tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'vsx' ? (tb.title || tb.vsxId) : tb.kind === 'nexext' ? (tb.title || tb.view) : tb.kind === 'binary' ? baseName(tb.p) : tb.kind === 'pkgs' ? t('pk.title') : tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.kind === 'themeEdit' ? t('te.tab') : tb.kind === 'live' ? baseName(tb.rel) : tb.kind === 'ghRepos' ? t('gh.repos') : tb.kind === 'news' ? t('nw.tab') : tb.kind === 'notesBoard' ? t('ntp.board') : tb.kind === 'dbt' ? tb.t.name : tb.kind === 'dbq' ? `SQL · ${tb.label}` : tb.kind === 'aiProject' ? t('aip.tab') : tb.kind === 'preview' ? `${baseName(tb.src)} · ${t(tb.mode === 'md' ? 'pv.tabMd' : 'pv.tabTable')}` : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? (tb.cmp ? `${baseName(tb.leftPath)} ↔ ${baseName(tb.rightPath)}` : `${baseName(tb.path)} (${tb.label})`) : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
     const dirty = tb.kind === 'file' && docs.get(tb.p)?.dirty;
     const ic = tb.p ? fileIcon(tb.p) : SPECIAL_ICON[tb.kind] || '';
     const title = tb.p ? tb.p + (tb.id === group.previewId ? ` (${t('tab.preview')})` : '') : name;
@@ -1791,6 +1794,7 @@ async function openProject(root, { openMain = false } = {}) {
   recent = [root, ...recent.filter((x) => x !== root)].slice(0, 10);
   nex.store.set({ recent, lastProject: root });
   if (SET.cloudChanges) setTimeout(() => { if (P?.root === root) ccResume(false); }, 2500);
+  notesSt.project = null; notesWatchProject(root);
   nex.watchProject(root);
   setTimeout(() => { if (P?.root === root) NexIntel.loadProject().catch(() => {}); }, 400);
   if (P.config?.tema && T[P.config.tema]) applyTheme(P.config.tema);
@@ -1871,6 +1875,7 @@ async function openProject(root, { openMain = false } = {}) {
 let restoring = false;
 function hidePanelSilent() { document.body.classList.add('nopanel'); }
 async function closeProjectQuiet() {
+  if (P) { nex.notes.unwatch(P.root).catch(() => {}); notesSt.project = null; if (notesSt.scope === 'project') notesSt.scope = 'global'; }
   if (live.role === 'host') await liveEnd();
   if (SET.cloudChanges && P) await Promise.race([ccSave(false), new Promise((r) => setTimeout(r, 8000))]);
   for (const [rel, d] of docs) if (d.dirty) await save(rel);
@@ -2564,7 +2569,7 @@ let searchScope = '';
 function showSide(v) {
   sideView = v; document.body.classList.remove('noside');
   $$('.act [data-v]').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-  $('#vFiles').hidden = v !== 'files'; $('#vSearch').hidden = v !== 'search'; $('#vExt').hidden = v !== 'ext'; $('#vScm').hidden = v !== 'scm'; $('#vDjango').hidden = v !== 'django'; $('#vAi').hidden = v !== 'ai'; $('#vDebug').hidden = v !== 'debug'; $('#vTests').hidden = v !== 'tests'; $('#vDbs').hidden = v !== 'dbs'; $('#vLive').hidden = v !== 'live';
+  $('#vFiles').hidden = v !== 'files'; $('#vSearch').hidden = v !== 'search'; $('#vExt').hidden = v !== 'ext'; $('#vScm').hidden = v !== 'scm'; $('#vDjango').hidden = v !== 'django'; $('#vAi').hidden = v !== 'ai'; $('#vDebug').hidden = v !== 'debug'; $('#vTests').hidden = v !== 'tests'; $('#vDbs').hidden = v !== 'dbs'; $('#vLive').hidden = v !== 'live'; $('#vNotes').hidden = v !== 'notes';
   requestAnimationFrame(() => { layoutEditors(); fitTerm(); });
   if (v === 'search') setTimeout(() => $('#sIn').focus(), 20);
   if (v === 'scm') refreshScm();
@@ -2572,6 +2577,7 @@ function showSide(v) {
   if (v === 'debug') renderDebugView();
   if (v === 'dbs') refreshDbs();
   if (v === 'live') renderLive();
+  if (v === 'notes') renderNotesPanel();
   if (v === 'tests') { if (!tst.loaded || tst.root !== P?.root) discoverTests(); else renderTests(); }
   if (v === 'ai') { NexAI.render(); setTimeout(() => $('#aiInput')?.focus(), 30); }
   saveProjectState();
@@ -3400,6 +3406,13 @@ const CMDS = [
   { id: 'db.new', t: 'dbx.newCmd', run: () => openDbDialog() },
   { id: 'gh.login', t: 'gh.connectCmd', run: () => openGhLogin() },
   { id: 'acc.menu', t: 'acc.menuCmd', run: () => ghMenu($('#aAcct')) },
+  { id: 'notes.quick', t: 'ntp.quickCmd', k: 'Ctrl+Alt+K', run: () => notesQuick() },
+  { id: 'notes.view', t: 'ntp.viewCmd', run: () => showSide('notes') },
+  { id: 'notes.board', t: 'ntp.boardCmd', run: () => openNotesBoard() },
+  { id: 'notes.dock', t: 'ntp.dockCmd', check: () => !!SET.notesDock, run: () => { SET.notesDock = !SET.notesDock; saveSettings(); renderNotesAll(); } },
+  { id: 'notes.todos', t: 'ntp.todosCmd', run: () => notesImportTodos() },
+  { id: 'notes.colors', t: 'ntp.colorsCmd', run: () => openNoteColors() },
+  { id: 'notes.fromCode', t: 'ntp.fromCodeCmd', run: () => { const g = activeGroup(); if (g?.editor?.getModel()) notesFromSelection(g.editor); } },
   { id: 'acc.ccSave', t: 'acc.ccSaveCmd', run: () => ccSave(true) },
   { id: 'acc.ccResume', t: 'acc.ccResumeCmd', run: () => ccResume(true) },
   { id: 'acc.tunnel', t: 'acc.tunCmd', run: () => (remote.on ? remoteDisable() : remoteEnable()) },
@@ -4062,6 +4075,253 @@ function renderAiProject(tb, group) {
   };
   view.onkeydown = (e) => { if (e.target.id === 'aipDesc' && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); generateAiProject(tb, group); } };
 }
+/* ---------- Notas (post-its): painel, coluna ao lado do editor, quadro e janelas flutuantes ---------- */
+const NU = window.NexNotesUI;
+const notesSt = { global: null, project: null, scope: 'global', color: '', q: '', undoTimer: 0, deferred: new Set() };
+const ntScopeKey = (which) => (which === 'project' ? P?.root : 'global');
+const ntData = (key) => (key === 'global' ? notesSt.global : key && key === P?.root ? notesSt.project : null);
+const ntColors = () => notesSt.global?.colors || [];
+const ntLang = () => (SET.lang === 'en' ? 'en' : SET.lang === 'es' ? 'es' : 'pt');
+async function notesLoad() {
+  nex.notes.lang(ntLang()).catch(() => {});
+  try { notesSt.global = await nex.notes.get('global'); } catch { notesSt.global = { colors: [], notes: [] }; }
+  renderNotesAll();
+}
+async function notesWatchProject(root) {
+  try { const d = await nex.notes.watch(root); if (P?.root === root) { notesSt.project = d; renderNotesAll(); } } catch {}
+}
+/* aplica uma mudança: atualiza a tela na hora e grava (o processo principal avisa as outras janelas) */
+async function notesCommit(key, fn, opts = {}) {
+  const cur = ntData(key); if (!cur) return;
+  const next = JSON.parse(JSON.stringify(cur));
+  fn(next);
+  if (key === 'global') notesSt.global = next; else notesSt.project = next;
+  renderNotesAll(opts);
+  try {
+    const saved = await nex.notes.save(key, next, 'main');
+    if (key === 'global') { notesSt.global = saved; store.syncDirty = true; syncSoon(); } else if (P?.root === key) notesSt.project = saved;
+  } catch (err) { toast(errMsg(err), 'err'); }
+}
+nex.notes.onChange((p) => {
+  if (p.from === 'main') return;
+  if (p.scope === 'global') notesSt.global = p.data;
+  else if (P?.root === p.scope) notesSt.project = p.data;
+  else return;
+  renderNotesAll();
+});
+nex.notes.onOpen(async (p) => {
+  if (p.task?.rel) { if (p.scope === P?.root || p.scope === 'global') await openPath(p.task.rel, true, p.task.line, true); return; }
+  notesSt.scope = p.scope === 'global' ? 'global' : 'project';
+  showSide('notes');
+  setTimeout(() => { const el = document.querySelector(`#notesView [data-note="${CSS.escape(p.id)}"]`); if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('nt-pisca'); setTimeout(() => el.classList.remove('nt-pisca'), 1600); } }, 150);
+});
+nex.notes.onReminder((r) => toast('⏰ ' + (r.note ? r.note + ': ' : '') + r.text, 'info', 12000));
+function ntHost(key) {
+  return {
+    openLink: (rel, line) => (key === 'global' || key === P?.root ? openPath(rel, true, line, true) : toast(t('ntp.otherProject'), 'info')),
+    float: (id) => nex.notes.float(key, id, ntLang()).catch((err) => toast(errMsg(err), 'err')),
+    closeFloat: (id) => nex.notes.floatClose(key, id),
+    undo: (label, restore) => ntUndo(label, restore),
+    editColors: () => openNoteColors()
+  };
+}
+/* cada post-it diz de onde veio (data-scope), e o contexto é montado a partir dele */
+function ntCtxFor(el) {
+  const key = el?.closest?.('[data-scope]')?.dataset.scope || ntScopeKey(notesSt.scope);
+  return { lang: ntLang(), colors: ntColors(), data: ntData(key) || { notes: [] }, commit: (fn, opts) => notesCommit(key, fn, opts), host: ntHost(key), layout: el?.closest?.('.ntb') ? 'grid' : 'list' };
+}
+function ntUndo(label, restore) {
+  let bar = $('#ntUndo');
+  if (!bar) { bar = document.createElement('div'); bar.id = 'ntUndo'; bar.className = 'nt-undo'; document.body.appendChild(bar); }
+  bar.innerHTML = `<span>${esc(t('ntp.deleted', { n: label || t('ntp.untitled') }))}</span><button class="btn sm">${esc(t('ntp.undo'))}</button>`;
+  bar.hidden = false;
+  bar.querySelector('button').onclick = () => { bar.hidden = true; restore(); };
+  clearTimeout(notesSt.undoTimer); notesSt.undoTimer = setTimeout(() => { bar.hidden = true; }, 7000);
+}
+/* não redesenha uma área enquanto a pessoa digita nela; desenha quando sair do campo */
+function ntBusy(el) { const a = document.activeElement; return a && el.contains(a) && (a.classList.contains('nt-title') || a.classList.contains('nt-edit')); }
+function ntCards(key, notes, opts = {}) { return notes.map((n) => `<div class="nt-w" data-scope="${esc(key)}">${NU.noteHtml(n, { lang: ntLang(), colors: ntColors(), isFloat: false })}</div>`).join(''); }
+function ntFilter(notes) {
+  const q = norm(notesSt.q);
+  const list = notes.filter((n) => (!notesSt.color || n.color === notesSt.color) && (!q || norm(n.title + ' ' + n.tasks.map((x) => x.text).join(' ')).includes(q)));
+  return NU.sortNotes(list, SET.notesSort || 'manual', ntColors());
+}
+function ntRefocus(el, opts) {
+  if (opts.focusAdd) { const i = el.querySelector(`[data-note="${CSS.escape(opts.focusAdd)}"] .nt-add input`); if (i) { i.focus(); return; } }
+  if (opts.focusTitle) el.querySelector(`[data-note="${CSS.escape(opts.focusTitle)}"] .nt-title`)?.focus();
+}
+function renderNotesAll(opts = {}) {
+  renderNotesPanel(opts); renderNotesDock(opts);
+  for (const group of groups.values()) { const tb = activeTab(group); if (tb?.kind === 'notesBoard') renderNotesBoard(tb, group, opts); }
+  const b = document.querySelector('[data-v="notes"]');
+  if (b) { const late = [notesSt.global, notesSt.project].filter(Boolean).flatMap((d) => d.notes.flatMap((n) => n.tasks)).filter((x) => x.due && !x.done && x.due < Date.now()).length; b.classList.toggle('nt-badge', late > 0); b.dataset.n = late || ''; }
+}
+function renderNotesPanel(opts = {}) {
+  const box = $('#notesView'); if (!box || $('#vNotes').hidden) return;
+  if (ntBusy(box)) { notesSt.deferred.add('panel'); return; }
+  const key = ntScopeKey(notesSt.scope), d = ntData(key);
+  const all = d?.notes || [];
+  const list = ntFilter(all);
+  const counts = Object.fromEntries(ntColors().map((c) => [c.id, all.filter((n) => n.color === c.id).length]));
+  const open = all.reduce((s, n) => s + n.tasks.filter((x) => !x.done).length, 0);
+  box.innerHTML = `<header class="ntp-head"><h2>${esc(t('ntp.title'))}</h2><div class="ntp-acts"><button class="ib" data-ntp="board" title="${esc(t('ntp.board'))}" aria-label="${esc(t('ntp.board'))}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/></svg></button><button class="ib" data-ntp="dock" aria-pressed="${!!SET.notesDock}" title="${esc(t('ntp.dock'))}" aria-label="${esc(t('ntp.dock'))}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button><button class="ib" data-ntp="more" title="${esc(t('ntp.more'))}" aria-label="${esc(t('ntp.more'))}">⋯</button></div></header>
+    <div class="seg ntp-scope"><button type="button" data-ntscope="global" aria-pressed="${notesSt.scope === 'global'}">${esc(t('ntp.global'))}</button><button type="button" data-ntscope="project" aria-pressed="${notesSt.scope === 'project'}"${P ? '' : ' disabled'} title="${esc(P ? P.name : t('t.noProject'))}">${esc(P ? P.name : t('ntp.project'))}</button></div>
+    <div class="ntp-new"><button class="btn pri sm" data-ntp="new"${d ? '' : ' disabled'}>+ ${esc(t('ntp.new'))}</button><select id="ntSort" class="t" aria-label="${esc(t('ntp.sort'))}">${['manual', 'importance', 'due', 'recent'].map((m) => `<option value="${m}"${(SET.notesSort || 'manual') === m ? ' selected' : ''}>${esc(t('ntp.s.' + m))}</option>`).join('')}</select></div>
+    <input class="t ntp-q" id="ntQ" placeholder="${esc(t('ntp.search'))}" value="${esc(notesSt.q)}">
+    <div class="ntp-cores"><button type="button" data-ntcolor="" aria-pressed="${!notesSt.color}">${esc(t('ntp.all'))}</button>${ntColors().map((c) => `<button type="button" data-ntcolor="${esc(c.id)}" aria-pressed="${notesSt.color === c.id}" title="${esc(c.name)} · ${'★'.repeat(c.level || 0)}"><i style="background:${c.hex}"></i>${esc(c.name)}${counts[c.id] ? ` <small>${counts[c.id]}</small>` : ''}</button>`).join('')}</div>
+    <p class="ntp-sum mute">${esc(d ? t('ntp.sum', { n: all.length, t: open }) : t('t.noProject'))}</p>
+    <div class="ntp-list">${list.length ? ntCards(key, list) : `<div class="ntp-empty"><p>${esc(t(all.length ? 'ntp.noMatch' : 'ntp.empty'))}</p>${all.length ? '' : `<button class="btn sm" data-ntp="new">+ ${esc(t('ntp.new'))}</button>`}</div>`}</div>`;
+  ntRefocus(box, opts);
+}
+function renderNotesDock(opts = {}) {
+  const dock = $('#notesDock'); if (!dock) return;
+  const pins = [['global', notesSt.global], [P?.root, notesSt.project]].filter(([k, d]) => k && d).flatMap(([k, d]) => d.notes.filter((n) => n.pinned).map((n) => [k, n]));
+  const show = !!SET.notesDock;
+  dock.hidden = !show; $('#ed').classList.toggle('com-notas', show);
+  if (!show) return;
+  if (ntBusy(dock)) { notesSt.deferred.add('dock'); return; }
+  dock.innerHTML = `<header class="ntd-head"><b>${esc(t('ntp.pinned'))}</b><button class="ib" data-ntd="new" title="${esc(t('ntp.newPinned'))}" aria-label="${esc(t('ntp.newPinned'))}">+</button><button class="ib" data-ntd="close" title="${esc(t('ntp.dockClose'))}" aria-label="${esc(t('ntp.dockClose'))}">×</button></header>
+    <div class="ntd-list">${pins.length ? pins.map(([k, n]) => `<div class="nt-w" data-scope="${esc(k)}">${NU.noteHtml(n, { lang: ntLang(), colors: ntColors() })}</div>`).join('') : `<p class="ntd-empty">${esc(t('ntp.dockEmpty'))}</p>`}</div>`;
+  ntRefocus(dock, opts);
+}
+function renderNotesBoard(tb, group, opts = {}) {
+  const view = group.view;
+  if (ntBusy(view)) { notesSt.deferred.add('board'); return; }
+  const scope = tb.scope || notesSt.scope, key = ntScopeKey(scope), d = ntData(key);
+  const all = (d?.notes || []).filter((n) => !notesSt.color || n.color === notesSt.color);
+  const cols = [['todo', t('ntp.c.todo')], ['doing', t('ntp.c.doing')], ['done', t('ntp.c.done')]];
+  view.innerHTML = `<div class="ntb"><header class="ntb-head"><h1>${esc(t('ntp.board'))}</h1>
+      <div class="seg"><button type="button" data-ntbscope="global" aria-pressed="${scope === 'global'}">${esc(t('ntp.global'))}</button><button type="button" data-ntbscope="project" aria-pressed="${scope === 'project'}"${P ? '' : ' disabled'}>${esc(P ? P.name : t('ntp.project'))}</button></div>
+      <div class="ntp-cores">${[['', t('ntp.all'), '']].concat(ntColors().map((c) => [c.id, c.name, c.hex])).map(([id, n, hex]) => `<button type="button" data-ntcolor="${esc(id)}" aria-pressed="${notesSt.color === id}">${hex ? `<i style="background:${hex}"></i>` : ''}${esc(n)}</button>`).join('')}</div>
+      <button class="btn sm" data-ntb="colors">${esc(t('ntp.colors'))}</button></header>
+    ${d ? `<div class="ntb-cols">${cols.map(([c, label]) => { const items = NU.sortNotes(all.filter((n) => n.col === c), SET.notesSort || 'manual', ntColors()); return `<section class="ntb-col" data-col="${c}" data-scope="${esc(key)}"><header><b>${esc(label)}</b><span>${items.length}</span><button class="ib" data-ntb="new" data-c="${c}" title="${esc(t('ntp.new'))}" aria-label="${esc(t('ntp.new'))}">+</button></header><div class="ntb-list">${items.map((n) => NU.noteHtml(n, { lang: ntLang(), colors: ntColors() })).join('') || `<p class="ntb-empty">${esc(t('ntp.dropHere'))}</p>`}</div></section>`; }).join('')}</div>` : `<p class="mute ntb-none">${esc(t('t.noProject'))}</p>`}
+  </div>`;
+  ntRefocus(view, opts);
+}
+document.addEventListener('focusout', () => setTimeout(() => {
+  if (!notesSt.deferred.size) return;
+  const a = document.activeElement; if (a && (a.classList.contains('nt-title') || a.classList.contains('nt-edit'))) return;
+  notesSt.deferred.clear(); renderNotesAll();
+}, 0));
+function openNotesBoard() {
+  const id = 'notesBoard', group = activeGroup();
+  if (!allTabs().some((x) => x.id === id)) group.tabs.push({ id, kind: 'notesBoard', scope: notesSt.scope });
+  activate(id, false, group.id);
+}
+async function newNote(key, patch = {}) {
+  if (!ntData(key)) { toast(t('t.noProject'), 'info'); return null; }
+  const color = patch.color || (notesSt.color || 'amarelo');
+  const n = { ...NU.newNote(color, patch.col), ...patch, color };
+  await notesCommit(key, (d) => { d.notes.unshift(n); }, { focusTitle: n.id });
+  return n;
+}
+/* caixa de entrada: nota usada pelo atalho rápido e pelo "Adicionar às notas" */
+async function inboxNote(key) {
+  const d = ntData(key); if (!d) return null;
+  let n = d.notes.find((x) => x.inbox);
+  if (!n) { n = { ...NU.newNote('amarelo'), title: t('ntp.inbox'), inbox: true }; await notesCommit(key, (dd) => { dd.notes.unshift(n); }); }
+  return n;
+}
+async function addTasksTo(key, tasks, noteId) {
+  const target = noteId || (await inboxNote(key))?.id; if (!target) return;
+  await notesCommit(key, (d) => { const n = d.notes.find((x) => x.id === target); if (n) { n.tasks.push(...tasks.map((x) => ({ id: NU.uid(), done: false, star: false, due: 0, ...x }))); n.updated = Date.now(); } });
+  return target;
+}
+/* atalho rápido: digite e pronto ("!" no começo marca como prioridade) */
+async function notesQuick() {
+  const key = P ? P.root : 'global';
+  const txt = await askText(t('ntp.quickT', { w: P ? P.name : t('ntp.global') }), t('ntp.quickPh'));
+  if (!txt) return;
+  const star = /^!/.test(txt);
+  await addTasksTo(key, [{ text: txt.replace(/^!+\s*/, ''), star }]);
+  toast(t('ntp.quickDone'), 'ok');
+}
+/* seleção do editor vira tarefa com link para o arquivo e a linha */
+async function notesFromSelection(editor) {
+  const model = editor.getModel(); const rel = [...docs].find(([, d]) => d.model === model)?.[0];
+  if (!rel || !P) { toast(t('t.noProject'), 'info'); return; }
+  const sel = editor.getSelection();
+  let text = model.getValueInRange(sel).trim() || model.getLineContent(sel.startLineNumber).trim();
+  text = text.split(/\r?\n/)[0].replace(/^\s*(\/\/|#|\/\*+|\*|<!--)\s*/, '').replace(/\s*(\*\/|-->)\s*$/, '').slice(0, 240);
+  const v = await askText(t('ntp.fromCodeT', { f: baseName(rel), l: sel.startLineNumber }), '', text);
+  if (!v) return;
+  await addTasksTo(P.root, [{ text: v, link: { rel, line: sel.startLineNumber } }]);
+  toast(t('ntp.fromCodeDone'), 'ok');
+}
+async function notesImportTodos() {
+  if (!P) { toast(t('t.noProject'), 'info'); return; }
+  let list; try { list = await nex.notes.todos(P.root); } catch (err) { toast(errMsg(err), 'err'); return; }
+  if (!list.length) { toast(t('ntp.todosNone'), 'info'); return; }
+  const d = ntData(P.root);
+  const have = new Set(d.notes.flatMap((n) => n.tasks.filter((x) => x.link).map((x) => x.link.rel + ':' + x.link.line)));
+  const fresh = list.filter((x) => !have.has(x.rel + ':' + x.line));
+  if (!fresh.length) { toast(t('ntp.todosSame'), 'info'); return; }
+  let note = d.notes.find((x) => x.todos);
+  if (!note) { note = { ...NU.newNote('laranja'), title: t('ntp.todosTitle'), todos: true }; await notesCommit(P.root, (dd) => { dd.notes.unshift(note); }); }
+  await addTasksTo(P.root, fresh.map((x) => ({ text: (x.kind !== 'TODO' ? x.kind + ': ' : '') + x.text, star: x.kind === 'FIXME', link: { rel: x.rel, line: x.line } })), note.id);
+  notesSt.scope = 'project'; showSide('notes');
+  toast(t('ntp.todosDone', { n: fresh.length }), 'ok');
+}
+/* cores e importância (ficam nas notas gerais e valem para todas) */
+function openNoteColors() {
+  document.querySelectorAll('.nt-pop').forEach((x) => x.remove());
+  let rows = JSON.parse(JSON.stringify(ntColors()));
+  const back = document.createElement('div'); back.className = 'back ntc-back';
+  const draw = () => {
+    back.innerHTML = `<div class="box ntc" role="dialog" aria-modal="true" aria-labelledby="ntcT"><div class="bh"><h2 id="ntcT">${esc(t('ntp.colors'))}</h2><button class="x" data-ntc="x" aria-label="${esc(t('tab.close'))}">×</button></div>
+      <div class="ntc-b"><p class="mute">${esc(t('ntp.colorsD'))}</p>
+      ${rows.map((c, i) => `<div class="ntc-row" data-i="${i}"><input type="color" value="${c.hex}" data-f="hex" aria-label="${esc(t('ntp.cColor'))}"><input class="t" value="${esc(c.name)}" data-f="name" maxlength="30" aria-label="${esc(t('ntp.cName'))}"><select class="t" data-f="level" aria-label="${esc(t('ntp.cLevel'))}">${[5, 4, 3, 2, 1, 0].map((l) => `<option value="${l}"${c.level === l ? ' selected' : ''}>${l ? '★'.repeat(l) : t('ntp.cNone')}</option>`).join('')}</select><button class="ib" data-ntc="del" title="${esc(t('ntp.cDel'))}" aria-label="${esc(t('ntp.cDel'))}"${rows.length <= 1 ? ' disabled' : ''}>×</button></div>`).join('')}
+      ${rows.length < 12 ? `<button class="btn sm" data-ntc="add">+ ${esc(t('ntp.cAdd'))}</button>` : ''}</div>
+      <div class="foot"><button class="btn" data-ntc="reset">${esc(t('ntp.cReset'))}</button><span style="flex:1"></span><button class="btn" data-ntc="x">${esc(t('cancel'))}</button><button class="btn pri" data-ntc="ok">${esc(t('env.save'))}</button></div></div>`;
+  };
+  draw(); document.body.appendChild(back);
+  back.addEventListener('input', (e) => { const r = e.target.closest('[data-i]'); if (!r) return; const f = e.target.dataset.f; rows[+r.dataset.i][f] = f === 'level' ? Number(e.target.value) : e.target.value; });
+  back.addEventListener('click', async (e) => {
+    const a = e.target.closest('[data-ntc]')?.dataset.ntc; if (!a && e.target !== back) return;
+    if (a === 'x' || e.target === back) { back.remove(); return; }
+    if (a === 'add') { rows.push({ id: 'c' + Date.now().toString(36), name: t('ntp.cNew'), hex: '#b0bec5', level: 1 }); draw(); }
+    if (a === 'del') { rows.splice(+e.target.closest('[data-i]').dataset.i, 1); draw(); }
+    if (a === 'reset') { rows = [{ id: 'vermelho', name: 'Urgente', hex: '#ff8a80', level: 5 }, { id: 'laranja', name: 'Importante', hex: '#ffb74d', level: 4 }, { id: 'amarelo', name: 'Normal', hex: '#fff176', level: 3 }, { id: 'verde', name: 'Ideia', hex: '#aed581', level: 2 }, { id: 'azul', name: 'Estudo', hex: '#81d4fa', level: 2 }, { id: 'roxo', name: 'Pessoal', hex: '#ce93d8', level: 1 }]; draw(); }
+    if (a === 'ok') { const clean = rows.filter((c) => c.name.trim()).map((c) => ({ ...c, name: c.name.trim() })); back.remove(); await notesCommit('global', (d) => { d.colors = clean; }); toast(t('ntp.cSaved'), 'ok'); }
+  });
+  back.addEventListener('keydown', (e) => { if (e.key === 'Escape') back.remove(); });
+  back.querySelector('input')?.focus();
+}
+// eventos das telas (os post-its em si são ligados pelo NexNotesUI)
+NU.bind($('#notesView'), ntCtxFor);
+NU.bind($('#notesDock'), ntCtxFor);
+$('#notesView').addEventListener('click', async (e) => {
+  const sc = e.target.closest('[data-ntscope]'); if (sc && !sc.disabled) { notesSt.scope = sc.dataset.ntscope; renderNotesPanel(); return; }
+  const col = e.target.closest('[data-ntcolor]'); if (col) { notesSt.color = col.dataset.ntcolor; renderNotesAll(); return; }
+  const a = e.target.closest('[data-ntp]')?.dataset.ntp; if (!a) return;
+  if (a === 'new') newNote(ntScopeKey(notesSt.scope));
+  else if (a === 'board') openNotesBoard();
+  else if (a === 'dock') { SET.notesDock = !SET.notesDock; saveSettings(); renderNotesAll(); }
+  else if (a === 'more') showMenu([cmdItem('notes.quick'), cmdItem('notes.todos'), cmdItem('notes.colors'), cmdItem('notes.board'), cmdItem('notes.dock')], e.target.closest('button'));
+});
+$('#notesView').addEventListener('input', (e) => { if (e.target.id === 'ntQ') { notesSt.q = e.target.value; const pos = e.target.selectionStart; renderNotesPanel(); const i = $('#ntQ'); i.focus(); i.setSelectionRange(pos, pos); } });
+$('#notesView').addEventListener('change', (e) => { if (e.target.id === 'ntSort') { SET.notesSort = e.target.value; saveSettings(); renderNotesAll(); } });
+$('#notesDock').addEventListener('click', (e) => {
+  const a = e.target.closest('[data-ntd]')?.dataset.ntd; if (!a) return;
+  if (a === 'close') { SET.notesDock = false; saveSettings(); renderNotesAll(); }
+  if (a === 'new') newNote(P ? P.root : 'global', { pinned: true });
+});
+// o quadro fica numa aba: os eventos são ligados no container da aba na primeira vez
+function bindBoard(group) {
+  if (group.view.__ntb) return; group.view.__ntb = true;
+  NU.bind(group.view, (el) => (el?.closest?.('.ntb') ? ntCtxFor(el) : { data: { notes: [] }, commit: () => {}, host: {}, colors: [], lang: ntLang() }));
+  group.view.addEventListener('click', (e) => {
+    if (!e.target.closest('.ntb')) return;
+    const tb = activeTab(group); if (tb?.kind !== 'notesBoard') return;
+    const sc = e.target.closest('[data-ntbscope]'); if (sc && !sc.disabled) { tb.scope = sc.dataset.ntbscope; renderNotesBoard(tb, group); return; }
+    const col = e.target.closest('[data-ntcolor]'); if (col) { notesSt.color = col.dataset.ntcolor; renderNotesAll(); return; }
+    const b = e.target.closest('[data-ntb]'); if (!b) return;
+    if (b.dataset.ntb === 'colors') openNoteColors();
+    if (b.dataset.ntb === 'new') newNote(ntScopeKey(tb.scope || notesSt.scope), { col: b.dataset.c });
+  });
+}
+notesLoad();
+
 /* ---------- trabalhar junto ao vivo (Yjs) ---------- */
 const live = { role: null, ydoc: null, files: null, aw: null, binds: new Map(), guests: new Map(), clientGuest: new Map(), info: null, canEdit: true, hostName: '', tree: [], filter: '', pending: new Set(), widgets: new Map(), decos: new Map(), busy: '' };
 const { Y: LY, Awareness: LAwareness, encodeAwarenessUpdate: lEncAw, applyAwarenessUpdate: lApplyAw, removeAwarenessStates: lRemoveAw } = window.NexYjs || {};
@@ -4938,7 +5198,7 @@ function endTour() {
 const sync = { busy: false, err: '', applying: false, timer: 0 };
 function syncPayload() {
   const settings = Object.fromEntries(Object.entries(SET).filter(([k]) => k in DEF && !MACHINE_KEYS.includes(k)));
-  return { nexcode: 'sync', version: VERSION, at: Date.now(), settings, extensions: NexVsx.installed().map((m) => m.id) };
+  return { nexcode: 'sync', version: VERSION, at: Date.now(), settings, extensions: NexVsx.installed().map((m) => m.id), ...(SET.notesSync !== false && notesSt.global ? { notes: notesSt.global } : {}) };
 }
 function mergeSettings(src) {
   const next = { ...SET }, changed = [];
@@ -4969,6 +5229,7 @@ function syncPanel() {
     <p class="mute sync-priv">${esc(t('sync.privacy'))}</p></div>`;
 }
 async function applyRemote(data) {
+  if (SET.notesSync !== false && data.notes && Array.isArray(data.notes.notes) && (data.notes.updated || 0) > (notesSt.global?.updated || 0)) { try { notesSt.global = await nex.notes.save('global', data.notes, 'sync'); renderNotesAll(); } catch {} }
   const { next, changed } = mergeSettings(data.settings);
   store.syncAt = data.at; store.syncDirty = false;
   await nex.store.set({ syncAt: data.at, syncDirty: false, ...(changed.length ? { settings: next } : {}) });
@@ -6506,5 +6767,5 @@ if (store.syncGist && SET.syncAuto) setTimeout(() => syncPull(false), 4000);
 if (!store.tourDone && !opened && !recent.length && (!store.seenVersion || !newVersion)) setTimeout(() => { if (!P && tourStep < 0) startTour(); }, 1400);
 else if (!allTabs().length) activate(null);
 document.getElementById('boot')?.remove();
-window.__nex = { runCmd, gh: () => ghAcc, refreshGh, openGhRepos, ghr, live, liveJoin, liveOpen, newTerminal: () => newTerminal(), updTest: (s) => { updState = s; $("#updDlg").hidden = false; renderUpdate(); }, openPath, openProject, run, useExtTheme, useIconTheme, tabs: () => allTabs(), groups: () => [...groups.values()], layout: () => editorLayout.serialize(editorLayoutTree), activeId: () => activeGroup().activeId, previewId: () => activeGroup().previewId, ed: currentEditor(), terms, openPal, openSpecial, newTerminal, sel: () => sel, setSetting, P: () => P, showSide, openSitePreview };
+window.__nex = { runCmd, notesSt, renderNotesAll, openNotesBoard, gh: () => ghAcc, refreshGh, openGhRepos, ghr, live, liveJoin, liveOpen, newTerminal: () => newTerminal(), updTest: (s) => { updState = s; $("#updDlg").hidden = false; renderUpdate(); }, openPath, openProject, run, useExtTheme, useIconTheme, tabs: () => allTabs(), groups: () => [...groups.values()], layout: () => editorLayout.serialize(editorLayoutTree), activeId: () => activeGroup().activeId, previewId: () => activeGroup().previewId, ed: currentEditor(), terms, openPal, openSpecial, newTerminal, sel: () => sel, setSetting, P: () => P, showSide, openSitePreview };
 })().catch((err) => { document.body.innerHTML = `<pre style="color:#EF4444;padding:20px;white-space:pre-wrap">NEXCODE:\n${String((err && err.stack) || err)}</pre>`; });

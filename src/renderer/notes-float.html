@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>Nota</title>
+<link rel="stylesheet" href="notes.css">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:transparent}
+body{display:flex;flex-direction:column}
+.fl-bar{-webkit-app-region:drag;display:flex;align-items:center;gap:4px;height:30px;padding:0 6px 0 10px;background:color-mix(in srgb,var(--nc,#fff176) 78%,#000 22%);color:#2a2418;font:600 12px "Segoe UI",system-ui,sans-serif;flex:none}
+.fl-bar span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.85}
+.fl-bar button{-webkit-app-region:no-drag;border:0;background:transparent;width:26px;height:24px;border-radius:5px;display:grid;place-items:center;cursor:pointer;color:inherit}
+.fl-bar button:hover{background:rgba(0,0,0,.12)}
+.fl-bar button[aria-pressed="true"]{background:rgba(0,0,0,.16)}
+#nota{flex:1;overflow:auto}
+#nota .nt{min-height:100%;box-sizing:border-box;border-radius:0;box-shadow:none}
+#nota .nt::after{border-radius:0}
+.fl-undo{position:fixed;left:8px;right:8px;bottom:8px;display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;background:#1f2430;color:#fff;font:12.5px "Segoe UI",system-ui,sans-serif}
+.fl-undo span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fl-undo button{border:0;background:#2563eb;color:#fff;border-radius:5px;padding:4px 10px;cursor:pointer;font:inherit}
+.fl-gone{padding:24px;font:14px "Segoe UI",system-ui,sans-serif;color:#2a2418;background:#fff8c4;height:100%;box-sizing:border-box}
+</style>
+</head>
+<body>
+<div class="fl-bar"><span id="flT">Nota</span>
+  <button id="flTop" title="Manter por cima de tudo" aria-pressed="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></svg></button>
+  <button id="flMain" title="Abrir no NEXCODE"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></button>
+  <button id="flX" title="Fechar (a nota continua no NEXCODE)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
+</div>
+<div id="nota"></div>
+<script src="notes-ui.js"></script>
+<script src="notes-float.js"></script>
+</body>
+</html>

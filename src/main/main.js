@@ -1,5 +1,5 @@
 // NEXCODE — processo principal (Electron)
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, net, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, net, safeStorage, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -18,6 +18,7 @@ const sync = require('./sync');
 const github = require('./github');
 const cloudChanges = require('./cloudchanges');
 const tunnels = require('./tunnels');
+const notes = require('./notes');
 const db = require('./db');
 const live = require('./live');
 // erros guardados para o "Relatar problema" (o monitor não muda o comportamento normal do Electron)
@@ -181,6 +182,15 @@ app.whenReady().then(() => {
   recovery.init(app.getPath('userData'));
   db.init(app.getPath('userData'), safeStorage);
   github.init(app.getPath('userData'), safeStorage);
+  notes.init(app.getPath('userData'), notesBroadcast, (r) => {
+    // lembrete: notificação do Windows; clicar abre o NEXCODE na nota
+    if (!Notification.isSupported()) { send('notes:reminder', r); return; }
+    const n = new Notification({ title: '⏰ ' + (r.note || 'Lembrete'), body: r.text, silent: false });
+    n.on('click', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); send('notes:open', { scope: r.scope, id: r.noteId }); } });
+    n.show();
+    send('notes:reminder', r);
+  });
+  notes.start();
   live.init(send, app.getPath('userData'));
   exttools.init(app.getPath('userData'));
   pyintel.init(app.getPath('userData'), (st) => send('py:status', st));
@@ -188,6 +198,7 @@ app.whenReady().then(() => {
   models.init(app.getPath('userData'));
   vsx.init(app.getPath('userData'));
   createWindow();
+  setTimeout(() => reopenFloats(notes.GLOBAL), 1500);
   setupUpdates();
 });
 
@@ -862,6 +873,84 @@ ipcMain.handle('git:setIdentity', async (_e, name, email) => {
   assertGitResult(await execFileResult('git', ['config', '--global', 'user.email', em]), 'Não consegui salvar o e-mail no Git.');
   return true;
 });
+/* ---------- Notas (post-its) ---------- */
+const floats = new Map(); // "escopo|id" -> janela do post-it flutuante
+const floatKey = (scope, id) => scope + '|' + id;
+function notesBroadcast(payload) {
+  send('notes:changed', payload);
+  for (const w of floats.values()) if (!w.isDestroyed()) w.webContents.send('notes:changed', payload);
+}
+function setFloatState(scope, id, patch) {
+  try {
+    const data = notes.get(scope); const n = data.notes.find((x) => x.id === id); if (!n) return;
+    n.float = { ...(n.float || { w: 300, h: 360 }), ...patch };
+    notes.save(scope, data, 'float-state');
+  } catch {}
+}
+let floatLang = 'pt';
+function openFloat(scope, id, lang) {
+  if (lang) floatLang = String(lang).slice(0, 2);
+  const key = floatKey(scope, id);
+  const old = floats.get(key);
+  if (old && !old.isDestroyed()) { old.show(); old.focus(); return true; }
+  const data = notes.get(scope); const n = data.notes.find((x) => x.id === id);
+  if (!n) throw new Error('NEX_NOTE_GONE');
+  const { screen } = require('electron');
+  const area = screen.getPrimaryDisplay().workArea;
+  const f = n.float || {};
+  const w = Math.max(220, Math.min(f.w || 300, 900)), h = Math.max(160, Math.min(f.h || 360, 1200));
+  const visible = f.x && screen.getAllDisplays().some((d) => f.x >= d.workArea.x - 50 && f.x < d.workArea.x + d.workArea.width - 50 && f.y >= d.workArea.y - 20 && f.y < d.workArea.y + d.workArea.height - 50);
+  const fw = new BrowserWindow({
+    width: w, height: h, x: visible ? f.x : area.x + area.width - w - 40 - floats.size * 24, y: visible ? f.y : area.y + 80 + floats.size * 24,
+    minWidth: 220, minHeight: 160, frame: false, alwaysOnTop: f.top !== false, skipTaskbar: false, resizable: true, fullscreenable: false, maximizable: false, show: false,
+    title: n.title || 'Nota', backgroundColor: '#fff8c4', icon: path.join(APP_ROOT, 'assets', 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'notes-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+  });
+  floats.set(key, fw);
+  fw.loadURL('nex://app/src/renderer/notes-float.html?scope=' + encodeURIComponent(scope) + '&id=' + encodeURIComponent(id) + '&lang=' + encodeURIComponent(floatLang));
+  fw.once('ready-to-show', () => fw.showInactive ? fw.show() : fw.show());
+  fw.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  fw.webContents.on('will-navigate', (e) => e.preventDefault());
+  let t = 0;
+  const remember = () => { clearTimeout(t); t = setTimeout(() => { if (!fw.isDestroyed()) { const b = fw.getBounds(); setFloatState(scope, id, { open: true, x: b.x, y: b.y, w: b.width, h: b.height }); } }, 500); };
+  fw.on('move', remember); fw.on('resize', remember);
+  fw.on('closed', () => { floats.delete(key); if (!quitting) setFloatState(scope, id, { open: false }); });
+  setFloatState(scope, id, { open: true });
+  return true;
+}
+function reopenFloats(scope) {
+  try { for (const n of notes.get(scope).notes) if (n.float?.open) openFloat(scope, n.id); } catch {}
+}
+let quitting = false;
+app.on('before-quit', () => { quitting = true; });
+ipcMain.handle('notes:get', (_e, scope) => notes.get(scope));
+ipcMain.handle('notes:save', (_e, scope, data, from) => notes.save(scope, data, from));
+ipcMain.handle('notes:reload', (_e, scope) => notes.reload(scope));
+ipcMain.handle('notes:watch', (_e, root) => { notes.watch(root); reopenFloats(root); return notes.get(root); });
+ipcMain.handle('notes:unwatch', (_e, root) => {
+  notes.unwatch(root);
+  for (const [k, w] of floats) if (k.startsWith(root + '|') && !w.isDestroyed()) { quitting = true; w.close(); quitting = false; }
+  return true;
+});
+ipcMain.handle('notes:todos', (_e, root) => notes.todos(scmRoot(root)));
+ipcMain.handle('notes:float', (_e, scope, id, lang) => openFloat(scope, id, lang));
+ipcMain.handle('notes:lang', (_e, lang) => { floatLang = String(lang || 'pt').slice(0, 2); return true; });
+ipcMain.handle('notes:floatClose', (_e, scope, id) => { const w = floats.get(floatKey(scope, id)); if (w && !w.isDestroyed()) w.close(); return true; });
+ipcMain.handle('notes:floatSelfClose', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w && w !== win) w.close(); return true; });
+ipcMain.handle('notes:floatTop', (e, on) => {
+  const w = BrowserWindow.fromWebContents(e.sender); if (!w || w === win) return false;
+  w.setAlwaysOnTop(!!on);
+  for (const [k, fw] of floats) if (fw === w) { const [scope, id] = [k.slice(0, k.lastIndexOf('|')), k.slice(k.lastIndexOf('|') + 1)]; setFloatState(scope, id, { top: !!on }); }
+  return true;
+});
+ipcMain.handle('notes:focusMain', (_e, scope, id, task) => {
+  if (!win) return false;
+  if (win.isMinimized()) win.restore();
+  win.show(); win.focus();
+  send('notes:open', { scope, id, task });
+  return true;
+});
+
 /* ---------- Conta do GitHub ---------- */
 const ghErr = (fn) => async (...a) => { try { return await fn(...a); } catch (err) { throw new Error(err?.message || String(err)); } };
 ipcMain.handle('gh:account', ghErr((_e, force) => github.account(!!force)));
