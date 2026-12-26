@@ -16,6 +16,8 @@ const report = require('./report');
 const recovery = require('./recovery');
 const sync = require('./sync');
 const github = require('./github');
+const cloudChanges = require('./cloudchanges');
+const tunnels = require('./tunnels');
 const db = require('./db');
 const live = require('./live');
 // erros guardados para o "Relatar problema" (o monitor não muda o comportamento normal do Electron)
@@ -867,6 +869,16 @@ ipcMain.handle('gh:login', ghErr((_e, token) => github.login(token)));
 ipcMain.handle('gh:logout', () => github.logout());
 ipcMain.handle('gh:useGh', ghErr(() => github.useGh()));
 ipcMain.handle('gh:repos', ghErr(() => github.repos()));
+/* alterações na nuvem */
+ipcMain.handle('cc:save', ghErr((_e, root) => cloudChanges.save(scmRoot(root))));
+ipcMain.handle('cc:peek', ghErr((_e, root) => cloudChanges.peek(scmRoot(root))));
+ipcMain.handle('cc:restore', ghErr((_e, root, opts) => cloudChanges.restore(scmRoot(root), opts || {})));
+ipcMain.handle('cc:list', ghErr(() => cloudChanges.list()));
+ipcMain.handle('tun:publish', ghErr((_e, o) => tunnels.publish(o || {})));
+ipcMain.handle('tun:unpublish', ghErr(() => tunnels.unpublish()));
+ipcMain.handle('tun:list', ghErr(() => tunnels.list()));
+ipcMain.handle('tun:machine', () => tunnels.machine());
+ipcMain.handle('cc:clear', ghErr((_e, root) => cloudChanges.clear(scmRoot(root))));
 /* pastas já clonadas: procura repositórios Git até 2 níveis abaixo das pastas indicadas e devolve o endereço do origin */
 ipcMain.handle('gh:localClones', async (_e, bases) => {
   const out = {};

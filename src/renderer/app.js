@@ -1789,6 +1789,7 @@ async function openProject(root, { openMain = false } = {}) {
   for (const e of [...expanded]) { const f = P.files.find((x) => x.p === e); if (!f) expanded.delete(e); else if (f.skip) await loadSkip(e); }
   recent = [root, ...recent.filter((x) => x !== root)].slice(0, 10);
   nex.store.set({ recent, lastProject: root });
+  if (SET.cloudChanges) setTimeout(() => { if (P?.root === root) ccResume(false); }, 2500);
   nex.watchProject(root);
   setTimeout(() => { if (P?.root === root) NexIntel.loadProject().catch(() => {}); }, 400);
   if (P.config?.tema && T[P.config.tema]) applyTheme(P.config.tema);
@@ -1870,6 +1871,7 @@ let restoring = false;
 function hidePanelSilent() { document.body.classList.add('nopanel'); }
 async function closeProjectQuiet() {
   if (live.role === 'host') await liveEnd();
+  if (SET.cloudChanges && P) await Promise.race([ccSave(false), new Promise((r) => setTimeout(r, 8000))]);
   for (const [rel, d] of docs) if (d.dirty) await save(rel);
   for (const group of groups.values()) group.editor.setModel(null);
   // arquivos avulsos continuam abertos ao trocar ou fechar o projeto
@@ -3315,7 +3317,7 @@ function showMenu(items, at, owner = null) {
   const r = at.getBoundingClientRect ? at.getBoundingClientRect() : { left: at.x, right: at.x, top: at.y, bottom: at.y };
   const mw = menu.offsetWidth, mh = menu.offsetHeight;
   let x = r.left, y = r.bottom + 2;
-  if (at.id === 'aGear') { x = r.right + 6; y = r.bottom - mh; }
+  if (at.id === 'aGear' || at.id === 'aAcct') { x = r.right + 6; y = r.bottom - mh; }
   if (['aLayout', 'bMore'].includes(at.id) || at.dataset?.menuOverflow) x = r.right - mw;
   menu.style.left = Math.max(4, Math.min(x, innerWidth - mw - 4)) + 'px';
   menu.style.top = Math.max(4, Math.min(y, innerHeight - mh - 4)) + 'px';
@@ -3396,6 +3398,11 @@ const CMDS = [
   { id: 'view.dbs', t: 'dbx.title', run: () => showSide('dbs') },
   { id: 'db.new', t: 'dbx.newCmd', run: () => openDbDialog() },
   { id: 'gh.login', t: 'gh.connectCmd', run: () => openGhLogin() },
+  { id: 'acc.menu', t: 'acc.menuCmd', run: () => ghMenu($('#aAcct')) },
+  { id: 'acc.ccSave', t: 'acc.ccSaveCmd', run: () => ccSave(true) },
+  { id: 'acc.ccResume', t: 'acc.ccResumeCmd', run: () => ccResume(true) },
+  { id: 'acc.tunnel', t: 'acc.tunCmd', run: () => (remote.on ? remoteDisable() : remoteEnable()) },
+  { id: 'acc.tunConnect', t: 'acc.tunConnectCmd', run: () => remoteConnect() },
   { id: 'gh.repos', t: 'gh.reposCmd', run: () => openGhRepos() },
   { id: 'gh.identity', t: 'gh.identityCmd', run: () => openGitIdentity(P?.root || '') },
   { id: 'live.start', t: 'live.startCmd', run: () => liveStart() },
@@ -4003,7 +4010,7 @@ const { Y: LY, Awareness: LAwareness, encodeAwarenessUpdate: lEncAw, applyAwaren
 const LOCAL = 'local';
 async function liveName() {
   if (SET.liveName) return SET.liveName;
-  const n = await askText(t('live.nameQ'), t('live.namePh'));
+  const n = await askText(t('live.nameQ'), t('live.namePh'), ghAcc?.name || '');
   if (n) { SET.liveName = n.slice(0, 40); saveSettings(); }
   return n;
 }
@@ -4066,18 +4073,19 @@ function liveAwHandler({ added, updated, removed }, origin) {
   if (live.role === 'host') { const except = typeof origin === 'string' && origin.startsWith('guest:') ? origin.slice(6) : undefined; if (except) for (const id of [...added, ...updated]) live.clientGuest.set(id, except); nex.live.hostSend('*', { t: 'aw', u, __except: except }); }
   else if (live.role === 'guest' && origin !== 'remote') nex.live.guestSend({ t: 'aw', u });
 }
-async function liveStart() {
-  if (!P) { toast(t('t.noProject'), 'info'); return; }
-  if (live.role) { showSide('live'); return; }
+async function liveStart(opts = {}) {
+  if (!P) { toast(t('t.noProject'), 'info'); return false; }
+  if (live.role) { if (!opts.quiet) showSide('live'); return live.role === 'host'; }
   if (!window.NexYjs) { toast('Yjs', 'err'); return; }
-  const name = await liveName(); if (!name) return;
-  try { live.info = await nex.live.start({ name }); } catch (err) { toast(errMsg(err), 'err'); return; }
+  const name = opts.name || await liveName(); if (!name) return false;
+  try { live.info = await nex.live.start({ name }); } catch (err) { toast(errMsg(err), 'err'); return false; }
   live.role = 'host'; live.canEdit = true; live.hostName = name;
   liveNewDoc(name);
   live.ydoc.on('update', liveUpdateHandler); live.aw.on('update', liveAwHandler);
   for (const tb of allTabs()) if (tb.kind === 'file' && !isLoose(tb.p)) liveShare(tb.p);
-  showSide('live'); renderLiveStatus();
-  toast(t('live.started'), 'ok', 6000);
+  if (!opts.quiet) { showSide('live'); toast(t('live.started'), 'ok', 6000); }
+  renderLiveStatus();
+  return true;
 }
 async function liveJoin(link) {
   if (live.role) { toast(t('live.already'), 'info'); return; }
@@ -4111,6 +4119,7 @@ async function liveOpen(rel) {
 }
 async function liveEnd(silent) {
   const role = live.role; if (!role) return;
+  if (role === 'host' && remote.on) { remote.on = false; nex.tun.unpublish().catch(() => {}); }
   if (role === 'host') await nex.live.stop(); else await nex.live.leave();
   for (const b of live.binds.values()) b.dispose();
   for (const [, ws] of live.widgets) for (const w of ws.values()) w.editor.removeContentWidget(w);
@@ -5671,16 +5680,117 @@ function ghCard() {
   if (ghAcc?.connected) return `<div class="gh-card">${ghAvatar(ghAcc, 34)}<div class="gh-who"><b>${esc(ghAcc.name)}</b><span>@${esc(ghAcc.login)}${ghAcc.offline ? ' · ' + esc(t('gh.offline')) : ''}</span></div><button class="btn sm" data-gh-repos>${esc(t('gh.repos'))}</button><button class="ib" data-gh-menu title="${esc(t('gh.account'))}" aria-label="${esc(t('gh.account'))}">⋯</button></div>`;
   return `<div class="gh-card off"><div class="gh-who"><b>${esc(t(ghAcc?.expired ? 'gh.expired' : 'gh.notConnected'))}</b><span>${esc(t('gh.notConnectedD'))}</span></div><button class="btn pri sm" data-gh-login>${esc(t('gh.connect'))}</button></div>`;
 }
+/* menu de contas (como o do VS Code): GitHub, backup das configurações, alterações na nuvem e túnel remoto */
 function ghMenu(at) {
-  if (!ghAcc?.connected) { openGhLogin(); return; }
-  showMenu([
-    { head: `${ghAcc.name} · @${ghAcc.login}` },
-    { t: t('gh.repos'), run: () => openGhRepos() },
-    { t: t('gh.profile'), run: () => nex.openUrl(ghAcc.url, SET.browser).catch(() => {}) },
-    { t: t('gh.identityCmd'), run: () => openGitIdentity(P?.root || '') },
-    '-',
-    { t: ghAcc.source === 'gh' ? t('gh.logoutGh') : t('gh.logout'), run: async () => { if (await ask(t('gh.logoutQ'), t('gh.logoutD'), t('gh.logout'))) { await nex.gh.logout(); await refreshGh(true); toast(t('gh.loggedOut'), 'info'); } } }
-  ], at);
+  const acc = ghAcc?.connected ? ghAcc : null;
+  const ccOn = !!SET.cloudChanges, syncOn = !!store.syncGist;
+  const items = [];
+  if (acc) items.push({ head: `${acc.name} (@${acc.login}) · GitHub` }, { t: t('gh.repos'), run: () => openGhRepos() }, { t: t('gh.profile'), run: () => nex.openUrl(acc.url, SET.browser).catch(() => {}) }, { t: t('gh.identityCmd'), run: () => openGitIdentity(P?.root || '') }, { t: acc.source === 'gh' ? t('gh.logoutGh') : t('gh.logout'), run: ghLogout });
+  else items.push({ head: t(ghAcc?.expired ? 'gh.expired' : 'gh.notConnected') }, { t: t('acc.signIn'), run: () => openGhLogin() });
+  items.push('-');
+  if (syncOn) items.push({ t: t('acc.syncOn'), check: true, run: () => syncAction('push') }, { t: t('sync.pull'), run: () => syncAction('pull') }, { t: t('acc.syncOff'), run: () => syncAction('off') });
+  else items.push({ t: t('acc.syncEnable'), run: () => needGh().then((ok) => ok && syncAction('on')) });
+  items.push('-');
+  if (ccOn) items.push({ t: t('acc.ccOn'), check: true, run: () => ccSave(true) }, { t: t('acc.ccSave'), dis: !P, run: () => ccSave(true) }, { t: t('acc.ccResume'), dis: !P, run: () => ccResume(true) }, { t: t('acc.ccOff'), run: ccDisable });
+  else items.push({ t: t('acc.ccEnable'), run: ccEnable });
+  items.push('-');
+  if (remote.on) items.push({ t: t('acc.tunOn', { m: remote.machine || '' }), check: true, run: remoteCopy }, { t: t('acc.tunCopy'), run: remoteCopy }, { t: t('acc.tunOff'), run: remoteDisable });
+  else items.push({ t: t('acc.tunEnable'), run: remoteEnable });
+  items.push({ t: t('acc.tunConnect'), run: remoteConnect });
+  items.push('-', { t: t('cmd.settings'), run: () => runCmd('pref.settings') });
+  showMenu(items, at);
+}
+async function ghLogout() { if (await ask(t('gh.logoutQ'), t('gh.logoutD'), t('gh.logout'))) { await nex.gh.logout(); await refreshGh(true); toast(t('gh.loggedOut'), 'info'); } }
+/* os recursos de nuvem usam a conta do GitHub: conecta primeiro se precisar */
+async function needGh() {
+  if (ghAcc?.connected) return true;
+  const ok = await openGhLogin();
+  return !!ok && !!ghAcc?.connected;
+}
+
+/* ---------- Alterações na nuvem ---------- */
+const cc = { busy: false, sig: {}, asked: new Set(), timer: 0 };
+async function ccEnable() {
+  if (!await ask(t('acc.ccT'), t('acc.ccD'), t('acc.ccYes'))) return;
+  if (!await needGh()) return;
+  SET.cloudChanges = true; saveSettings();
+  toast(t('acc.ccEnabled'), 'ok', 7000);
+  if (P) { await ccSave(false); ccResume(false); }
+}
+function ccDisable() { SET.cloudChanges = false; saveSettings(); toast(t('acc.ccDisabled'), 'info'); }
+const ccErr = (err) => { const m = String(err?.message || err); return /NEX_CC_NOT_REPO/.test(m) ? t('acc.ccNotRepo') : /NEX_CC_DIRTY/.test(m) ? t('acc.ccDirty') : /NEX_CC_NOTHING/.test(m) ? t('acc.ccNothing') : /NEX_CC_TOO_BIG/.test(m) ? t('acc.ccBig') : /NEX_CC_APPLY:/.test(m) ? t('acc.ccApply', { e: m.split('NEX_CC_APPLY:')[1] }) : gitErr(err); };
+/* salva as alterações do projeto aberto (manual mostra o resultado; automático só se algo mudou desde a última vez) */
+async function ccSave(manual) {
+  if (!P || cc.busy) { if (manual && !P) toast(t('t.noProject'), 'info'); return; }
+  if (!ghAcc?.connected) { if (manual) needGh().then((ok) => ok && ccSave(true)); return; }
+  const root = P.root;
+  for (const [rel, d] of docs) if (d.dirty && !isLoose(rel) && manual) await save(rel);
+  let status = null; try { status = await nex.scm.status(root); } catch {}
+  if (!status?.repo) { if (manual) toast(t('acc.ccNotRepo'), 'info', 7000); return; }
+  const sig = JSON.stringify(status.files.map((f) => f.code + f.path)) + [...docs.values()].filter((d) => !isLoose(d.rel)).map((d) => d.model.getAlternativeVersionId()).join(',');
+  if (!manual && cc.sig[root] === sig) return;
+  cc.busy = true;
+  try {
+    const r = await nex.cc.save(root);
+    cc.sig[root] = sig;
+    if (manual) toast(r.empty ? t('acc.ccEmpty') : t('acc.ccSaved', { n: r.files }) + (r.skipped?.length ? ' ' + t('acc.ccSkipped', { n: r.skipped.length }) : ''), 'ok', 6000);
+  } catch (err) { if (manual) toast(ccErr(err), 'err', 8000); }
+  cc.busy = false;
+}
+/* ao abrir um projeto: se outro computador guardou alterações dele, oferece retomar */
+async function ccResume(manual) {
+  if (!P) return;
+  if (!ghAcc?.connected) { if (manual) needGh().then((ok) => ok && ccResume(true)); return; }
+  const root = P.root;
+  let info;
+  try { info = await nex.cc.peek(root); } catch (err) { if (manual) toast(ccErr(err), 'err', 7000); return; }
+  if (P?.root !== root) return;
+  if (!info.has) { if (manual) toast(t('acc.ccNothing'), 'info'); return; }
+  if (!manual && (info.sameMachine || cc.asked.has(root + info.at))) return;
+  cc.asked.add(root + info.at);
+  const when = new Date(info.at).toLocaleString(dateLocale());
+  if (!await ask(t('acc.ccResumeT'), t('acc.ccResumeD', { n: info.files, m: info.machine, d: when, b: info.branch || '—' }), t('acc.ccResumeYes'))) return;
+  try {
+    const r = await nex.cc.restore(root);
+    await refreshFiles();
+    for (const [rel, d] of docs) if (!d.dirty && !isLoose(rel)) { try { const txt = await nex.read(P.root, rel); if (txt !== d.model.getValue()) { d.model.setValue(txt); d.saved = d.model.getAlternativeVersionId(); } } catch {} }
+    if (sideView === 'scm') refreshScm();
+    toast(t(r.conflicts ? 'acc.ccResumedConf' : 'acc.ccResumed', { n: r.applied + r.created.length }) + (r.kept.length ? ' ' + t('acc.ccKept', { l: r.kept.slice(0, 3).join(', ') }) : ''), r.conflicts ? 'info' : 'ok', 9000);
+  } catch (err) { toast(ccErr(err), 'err', 9000); }
+}
+setInterval(() => { if (SET.cloudChanges && P && document.visibilityState === 'visible') ccSave(false); }, 4 * 60000);
+
+/* ---------- Acesso por túnel remoto ---------- */
+const remote = { on: false, link: '', machine: '' };
+async function remoteEnable() {
+  if (!P) { toast(t('acc.tunNoProject'), 'info', 7000); return; }
+  if (!await ask(t('acc.tunT'), t('acc.tunD'), t('acc.tunYes'))) return;
+  if (!await needGh()) return;
+  const name = SET.liveName || ghAcc?.name || ghAcc?.login || 'NEXCODE';
+  toast(t('acc.tunStarting'), 'info', 8000);
+  if (!await liveStart({ name, quiet: true })) return;
+  live.canEdit = true;
+  try {
+    live.info = await nex.live.tunnel();
+    remote.link = live.info.internet; remote.machine = await nex.tun.machine(); remote.on = true;
+    await nex.tun.publish({ link: remote.link, project: P?.name || '' });
+    nex.clipboard.writeText(remote.link);
+    toast(t('acc.tunReady', { m: remote.machine }), 'ok', 10000);
+  } catch (err) {
+    toast(t(/NEX_LIVE_DOWNLOAD/.test(errMsg(err)) ? 'live.e.download' : /NEX_GH/.test(errMsg(err)) ? 'gh.err.offline' : 'live.e.tunnel'), 'err', 9000);
+    if (!remote.on) await liveEnd(true);
+  }
+  renderLive(); renderLiveStatus();
+}
+function remoteCopy() { if (remote.link) { nex.clipboard.writeText(remote.link); toast(t('live.copied'), 'ok'); } }
+async function remoteDisable() { await liveEnd(true); toast(t('acc.tunOffDone'), 'info'); }
+/* entrar num computador meu: lista os túneis ligados na mesma conta */
+async function remoteConnect() {
+  if (!await needGh()) return;
+  let list = [];
+  try { list = await nex.tun.list(); } catch (err) { toast(gitErr(err), 'err'); return; }
+  if (!list.length) { toast(t('acc.tunNone'), 'info', 8000); return; }
+  showMenu([{ head: t('acc.tunPick') }, ...list.map((x) => ({ t: `${x.machine} — ${x.project || '?'} (${agoText(x.at)})`, run: () => liveJoin(x.link) }))], $('#aAcct'));
 }
 $('#aAcct')?.addEventListener('click', (e) => ghMenu(e.currentTarget));
 /* foto que não carregou (sem internet): troca pela inicial do nome */
