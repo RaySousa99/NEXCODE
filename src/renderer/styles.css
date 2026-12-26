@@ -1458,3 +1458,4 @@ body.zen #work{grid-column:1/-1}
 .gh-card.off>[data-gh-login]{grid-area:act;width:100%}
 .gh-ini{display:inline-grid;place-items:center;border-radius:50%;background:var(--acc);color:#fff;font:600 11px var(--ui);flex:none}
 .ghr-av.gh-ini{border-radius:8px}
+.client-full{grid-column:1/-1}

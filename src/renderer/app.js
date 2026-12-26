@@ -4949,7 +4949,7 @@ groupLayoutEl.addEventListener('change', (event) => {
 /* ================= Novo projeto ================= */
 const S = { space: SET.spaceMode, plat: 'both', langs: new Set(['html', 'js']), theme: SET.theme, ext: new Set(), off: new Set(), folderTouched: false, tpl: '', step: 1 };
 const NT = window.NexTemplates;
-function clientData() { return { name: $('#pName').value.trim(), whatsapp: $('#cWhats').value, city: $('#cCity').value, instagram: $('#cIg').value, color: $('#cColor').value, accent: $('#cAccent').value }; }
+function clientData() { return { name: $('#pName').value.trim(), whatsapp: $('#cWhats').value, city: $('#cCity').value, instagram: $('#cIg').value, color: $('#cColor').value, accent: $('#cAccent').value, tagline: $('#cTag').value, address: $('#cAddr').value, hours: $('#cHours').value, email: $('#cMail').value }; }
 const TPL_ICON = '<svg viewBox="0 0 48 48" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 14 8 24l10 10M30 14l10 10-10 10"/></svg>';
 function renderTpls() {
   const box = $('#pTpls');
@@ -5074,7 +5074,7 @@ $('#pNext').addEventListener('click', () => goStep(S.step + 1));
 $('#pBack').addEventListener('click', () => goStep(S.step - 1));
 $('#pSteps').addEventListener('click', (e) => { const li = e.target.closest('[data-step]'); if (li && +li.dataset.step < S.step) goStep(+li.dataset.step); });
 $('#form').addEventListener('keydown', (e) => { if (e.key === 'Enter' && S.step === 2 && e.target.matches('input.t') && !$('#pNext').disabled) { e.preventDefault(); goStep(3); } });
-['#cWhats', '#cCity', '#cIg', '#cColor', '#cAccent'].forEach((id) => $(id).addEventListener('input', renderTplPrev));
+['#cWhats', '#cCity', '#cIg', '#cColor', '#cAccent', '#cTag', '#cAddr', '#cHours', '#cMail'].forEach((id) => $(id).addEventListener('input', renderTplPrev));
 $('#pBase').addEventListener('input', syncFolder);
 $('#pFolder').addEventListener('input', (e) => { S.folderTouched = e.target.value.trim() !== ''; syncFolder(); });
 $('#pBrowse').addEventListener('click', async () => { const dir = await nex.pickFolder({ title: t('np.base'), defaultPath: $('#pBase').value.trim() || SET.base }); if (dir) { $('#pBase').value = dir; syncFolder(); } });

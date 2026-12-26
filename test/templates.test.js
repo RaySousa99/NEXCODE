@@ -17,7 +17,12 @@ test('texto sobre a cor do cliente fica legível', () => {
 test('todos os modelos geram arquivos com os dados do cliente e escapam HTML', () => {
   for (const { id } of T.TEMPLATES) {
     const f = T.build(id, { name: 'Loja <b>&</b> Cia', whatsapp: '19999991234', city: 'Analândia', instagram: '@loja', color: '#123456', accent: 'xyz' });
-    assert.deepStrictEqual(Object.keys(f).sort(), ['img/.gitkeep', 'index.html', 'script.js', 'style.css']);
+    const keys = Object.keys(f);
+    for (const k of ['index.html', 'script.js', 'style.css']) assert.ok(keys.includes(k), id + ' ' + k);
+    const imgs = keys.filter((k) => k.startsWith('img/'));
+    assert.ok(imgs.length >= 1 && imgs.every((k) => /^img\/[\w-]+\.svg$/.test(k) && f[k].startsWith('<svg')), id + ' fotos de exemplo');
+    // toda foto usada no HTML existe como arquivo
+    for (const m of f['index.html'].matchAll(/src="(img\/[^"]+)"/g)) assert.ok(f[m[1]], id + ' falta ' + m[1]);
     assert.ok(f['index.html'].includes('Loja &lt;b&gt;&amp;&lt;/b&gt; Cia'), id);
     assert.ok(!f['index.html'].includes('<b>&</b>'), id);
     assert.ok(f['style.css'].includes('--cor: #123456'), id);
@@ -28,3 +33,16 @@ test('todos os modelos geram arquivos com os dados do cliente e escapam HTML', (
 });
 
 test('modelo desconhecido dá erro', () => assert.throws(() => T.build('nada', {})));
+
+test('dados opcionais aparecem no site e a prévia embute as fotos', () => {
+  const d = { name: 'Barbearia Zé', whatsapp: '19 99999-1234', city: 'Analândia', address: 'Rua A, 10', hours: 'Seg a sáb 9h–19h', email: 'ze@x.com', tagline: 'Corte <rápido>' };
+  for (const { id } of T.TEMPLATES) {
+    const f = T.build(id, d);
+    assert.ok(f['index.html'].includes('Rua A, 10'), id + ' endereço');
+    assert.ok(f['index.html'].includes('application/ld+json'), id + ' dados para o Google');
+    assert.ok(!f['index.html'].includes('Corte <rápido>'), id + ' frase escapada');
+    const pv = T.preview(id, d);
+    assert.ok(!/src="img\//.test(pv), id + ' prévia sem caminho de arquivo');
+    assert.ok(pv.includes('<style>') && pv.includes('<script>'), id);
+  }
+});
