@@ -20,7 +20,7 @@ test('todos os modelos geram arquivos com os dados do cliente e escapam HTML', (
     const keys = Object.keys(f);
     for (const k of ['index.html', 'script.js', 'style.css']) assert.ok(keys.includes(k), id + ' ' + k);
     const imgs = keys.filter((k) => k.startsWith('img/'));
-    assert.ok(imgs.length >= 1 && imgs.every((k) => /^img\/[\w-]+\.svg$/.test(k) && f[k].startsWith('<svg')), id + ' fotos de exemplo');
+    assert.ok((id === 'painel' || imgs.length >= 1) && imgs.every((k) => /^img\/[\w-]+\.svg$/.test(k) && f[k].startsWith('<svg')), id + ' fotos de exemplo');
     // toda foto usada no HTML existe como arquivo
     for (const m of f['index.html'].matchAll(/src="(img\/[^"]+)"/g)) assert.ok(f[m[1]], id + ' falta ' + m[1]);
     assert.ok(f['index.html'].includes('Loja &lt;b&gt;&amp;&lt;/b&gt; Cia'), id);
