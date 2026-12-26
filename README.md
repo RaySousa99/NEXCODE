@@ -3,7 +3,7 @@
 Editor de código multi-linguagem para Windows, feito com Electron e o mesmo editor do VS Code (Monaco).
 Cria projetos prontos, instala o que cada linguagem precisa, roda o código num terminal de verdade e ajuda a digitar com sugestões e correções automáticas.
 
-**Versão atual:** 0.8.0 · gratuito
+**Versão atual:** 0.9.0 · gratuito
 
 ![NEXCODE rodando um projeto Django com editor dividido, terminal e sugestão de linha inteira](docs/capa.webp)
 
@@ -49,6 +49,20 @@ O NEXCODE instalado confere os Releases ao abrir e a cada 4 horas, baixa a vers�
 - **Painel do Django:** servidor, migrações, apps, superusuário, banco de dados, pacotes do pip e ferramentas, sem digitar comandos.
 - **Git visual:** histórico em gráfico, comparação lado a lado e resolução de conflitos com botões.
 - **Configurações** em seções, com pesquisa, e exportar/importar para outro computador. **Boas-vindas** com as novidades de cada versão (abre sozinha depois de atualizar).
+
+## Novidades da 0.9.0
+
+- Notas (post-its): ícone novo na barra lateral. Cada nota tem título e lista de tarefas: digite e Enter para adicionar ("!" no começo marca como prioridade), marque como concluída, edite com clique duplo, exclua (com Desfazer), dê estrela de prioridade e arraste para mudar a ordem, tanto as tarefas (inclusive para outra nota) quanto as notas. Barra de progresso, concluídas recolhidas e busca.
+- Cores com importância: cada cor tem nome e estrelas (Urgente, Importante, Normal, Ideia, Estudo, Pessoal), que você muda em "Cores e importância". Filtre por cor e ordene por importância, prazo ou mais recentes.
+- Notas gerais e do projeto: as gerais aparecem em qualquer projeto; as do projeto ficam em .nexcode/notas.json, junto com o código.
+- Notas fixadas ao lado do editor: no menu da nota, "Fixar ao lado do editor" coloca a nota numa coluna à direita, que fica aberta enquanto você programa.
+- Post-it fora do editor: "Abrir em janela por cima de tudo" solta a nota na área de trabalho, por cima dos outros programas, lembrando posição e tamanho. O que você muda nela aparece na hora no NEXCODE, e o contrário também.
+- Quadro de notas em aba: colunas A fazer, Fazendo e Feito, arrastando as notas entre elas.
+- Prazo com lembrete: cada tarefa pode ter prazo (em 1 hora, hoje 18h, amanhã 9h ou data e hora). Na hora, aparece uma notificação do Windows; tarefas atrasadas ficam vermelhas e o ícone mostra quantas são.
+- Tarefas a partir do código: botão direito no editor, "Adicionar às notas", cria a tarefa com link para o arquivo e a linha. "Notas: importar os TODO e FIXME do código" junta todos numa nota.
+- Atalho rápido Ctrl+Alt+K: anota uma tarefa sem sair do que está fazendo (vai para a Caixa de entrada). As notas gerais entram no backup e sincronização da conta.
+- Correção: o botão "Criar token no GitHub" não abria nada. O mesmo acontecia com "Ver perfil no GitHub", o botão GitHub da lista de repositórios, "Ver esta versão no GitHub" nas novidades, a página do Pull Request e do repositório publicado e os links da internet na prévia do Markdown e no terminal. Agora todos abrem no navegador padrão.
+- Correção: ao editar uma célula do banco de dados, o aviso mostrava "Salvas neste computador" em vez de "Salvo no banco.".
 
 ## Novidades da 0.8.0
 

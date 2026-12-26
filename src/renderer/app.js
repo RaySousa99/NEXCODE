@@ -4694,7 +4694,7 @@ async function renderDbGrid(tb, group) {
       if (done) return; done = true;
       const v = inp.value;
       if (!ok || v === (old === null ? '' : String(old))) { renderDbGrid(tb, group); return; }
-      try { await nex.db.update(c.id, tb.t, keyOf(row), { [col]: v === '' && old === null ? null : v }); toast(t('dbx.saved'), 'ok'); } catch (err) { toast(dbErrText(err), 'err', 8000); }
+      try { await nex.db.update(c.id, tb.t, keyOf(row), { [col]: v === '' && old === null ? null : v }); toast(t('dbx.cellSaved'), 'ok'); } catch (err) { toast(dbErrText(err), 'err', 8000); }
       renderDbGrid(tb, group);
     };
     inp.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); finish(true); } else if (ev.key === 'Escape') { ev.preventDefault(); finish(false); } };
@@ -6767,5 +6767,5 @@ if (store.syncGist && SET.syncAuto) setTimeout(() => syncPull(false), 4000);
 if (!store.tourDone && !opened && !recent.length && (!store.seenVersion || !newVersion)) setTimeout(() => { if (!P && tourStep < 0) startTour(); }, 1400);
 else if (!allTabs().length) activate(null);
 document.getElementById('boot')?.remove();
-window.__nex = { runCmd, notesSt, renderNotesAll, openNotesBoard, gh: () => ghAcc, refreshGh, openGhRepos, ghr, live, liveJoin, liveOpen, newTerminal: () => newTerminal(), updTest: (s) => { updState = s; $("#updDlg").hidden = false; renderUpdate(); }, openPath, openProject, run, useExtTheme, useIconTheme, tabs: () => allTabs(), groups: () => [...groups.values()], layout: () => editorLayout.serialize(editorLayoutTree), activeId: () => activeGroup().activeId, previewId: () => activeGroup().previewId, ed: currentEditor(), terms, openPal, openSpecial, newTerminal, sel: () => sel, setSetting, P: () => P, showSide, openSitePreview };
+window.__nex = { runCmd, notesSt, renderNotesAll, openNotesBoard, gh: () => ghAcc, refreshGh, openGhRepos, ghr, live, liveJoin, liveOpen, updTest: (s) => { updState = s; $("#updDlg").hidden = false; renderUpdate(); }, openPath, openProject, run, useExtTheme, useIconTheme, tabs: () => allTabs(), groups: () => [...groups.values()], layout: () => editorLayout.serialize(editorLayoutTree), activeId: () => activeGroup().activeId, previewId: () => activeGroup().previewId, ed: currentEditor(), terms, openPal, openSpecial, newTerminal, sel: () => sel, setSetting, P: () => P, showSide, openSitePreview };
 })().catch((err) => { document.body.innerHTML = `<pre style="color:#EF4444;padding:20px;white-space:pre-wrap">NEXCODE:\n${String((err && err.stack) || err)}</pre>`; });

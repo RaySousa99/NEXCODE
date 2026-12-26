@@ -1173,6 +1173,8 @@ ipcMain.handle('django:pip', (_e, root, action, pkg) => django.pip(djangoRoot(ro
 ipcMain.handle('server:stop', (_e, kind) => { if (kind === 'proxy') server.stopProxy(); else if (kind === 'static') server.stopStatic(); else server.stop(); return true; });
 ipcMain.handle('server:proxy', (_e, root, target, port) => server.startProxy(root, target || 8000, (port || 5500) + 1));
 ipcMain.handle('shell:openUrl', async (_e, url, browser) => {
+  // links da internet (GitHub, documentação, e-mail) abrem no navegador padrão do sistema
+  if (typeof url === 'string' && !/^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(url) && /^(https?:\/\/[^\s"<>]+|mailto:[^\s"<>]+)$/i.test(url)) { await shell.openExternal(url); return true; }
   if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(url)) throw new Error('Endereço não permitido');
   const exe = { chrome: 'chrome', edge: 'msedge', firefox: 'firefox' }[browser];
   if (exe && process.platform === 'win32') {

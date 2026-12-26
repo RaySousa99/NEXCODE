@@ -1,7 +1,7 @@
 // NEXCODE — dados: linguagens, combinações, extensões, temas e novidades
 (() => {
 const SC = '<' + '/script>';
-const VERSION = '0.8.0';
+const VERSION = '0.9.0';
 
 /* rt: o que precisa estar instalado · check: comando para verificar · install: como instalar */
 const LANGS = [
@@ -184,6 +184,19 @@ const RUN = {
 };
 
 const CHANGELOG = [
+  { v: '0.9.0', date: 'dezembro de 2026', title: 'Notas (post-its) e correções', items: [
+    "Notas (post-its): ícone novo na barra lateral. Cada nota tem título e lista de tarefas: digite e Enter para adicionar (\"!\" no começo marca como prioridade), marque como concluída, edite com clique duplo, exclua (com Desfazer), dê estrela de prioridade e arraste para mudar a ordem, tanto as tarefas (inclusive para outra nota) quanto as notas. Barra de progresso, concluídas recolhidas e busca.",
+    "Cores com importância: cada cor tem nome e estrelas (Urgente, Importante, Normal, Ideia, Estudo, Pessoal), que você muda em \"Cores e importância\". Filtre por cor e ordene por importância, prazo ou mais recentes.",
+    "Notas gerais e do projeto: as gerais aparecem em qualquer projeto; as do projeto ficam em .nexcode/notas.json, junto com o código.",
+    "Notas fixadas ao lado do editor: no menu da nota, \"Fixar ao lado do editor\" coloca a nota numa coluna à direita, que fica aberta enquanto você programa.",
+    "Post-it fora do editor: \"Abrir em janela por cima de tudo\" solta a nota na área de trabalho, por cima dos outros programas, lembrando posição e tamanho. O que você muda nela aparece na hora no NEXCODE, e o contrário também.",
+    "Quadro de notas em aba: colunas A fazer, Fazendo e Feito, arrastando as notas entre elas.",
+    "Prazo com lembrete: cada tarefa pode ter prazo (em 1 hora, hoje 18h, amanhã 9h ou data e hora). Na hora, aparece uma notificação do Windows; tarefas atrasadas ficam vermelhas e o ícone mostra quantas são.",
+    "Tarefas a partir do código: botão direito no editor, \"Adicionar às notas\", cria a tarefa com link para o arquivo e a linha. \"Notas: importar os TODO e FIXME do código\" junta todos numa nota.",
+    "Atalho rápido Ctrl+Alt+K: anota uma tarefa sem sair do que está fazendo (vai para a Caixa de entrada). As notas gerais entram no backup e sincronização da conta.",
+    "Correção: o botão \"Criar token no GitHub\" não abria nada. O mesmo acontecia com \"Ver perfil no GitHub\", o botão GitHub da lista de repositórios, \"Ver esta versão no GitHub\" nas novidades, a página do Pull Request e do repositório publicado e os links da internet na prévia do Markdown e no terminal. Agora todos abrem no navegador padrão.",
+    "Correção: ao editar uma célula do banco de dados, o aviso mostrava \"Salvas neste computador\" em vez de \"Salvo no banco.\".",
+  ] },
   { v: '0.8.0', date: 'dezembro de 2026', title: 'Conta do GitHub, nuvem, túnel remoto, sites e temas novos', items: [
     "Menu de contas (ícone da pessoa, acima da engrenagem): como no VS Code, mostra a sua conta do GitHub com foto e nome e reúne \"Backup e sincronização das configurações\", \"Ativar alterações na nuvem\", \"Ativar acesso por túnel remoto\" e \"Conectar a um computador remoto\".",
     "Alterações na nuvem: o que você mudou e ainda não fez commit fica guardado num Gist secreto da sua conta (a cada poucos minutos e ao fechar o projeto). Ao abrir o mesmo projeto em outro computador, o NEXCODE oferece continuar de onde parou. Arquivos do .gitignore, como o .env, não vão.",

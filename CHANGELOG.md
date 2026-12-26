@@ -1,6 +1,6 @@
 # Histórico de versões
 
-## Próxima versão (ainda não publicada)
+## 0.9.0 — dezembro de 2026
 - Notas (post-its): ícone novo na barra lateral. Cada nota tem título e lista de tarefas: digite e Enter para adicionar ("!" no começo marca como prioridade), marque como concluída, edite com clique duplo, exclua (com Desfazer), dê estrela de prioridade e arraste para mudar a ordem, tanto as tarefas (inclusive para outra nota) quanto as notas. Barra de progresso, concluídas recolhidas e busca.
 - Cores com importância: cada cor tem nome e estrelas (Urgente, Importante, Normal, Ideia, Estudo, Pessoal), que você muda em "Cores e importância". Filtre por cor e ordene por importância, prazo ou mais recentes.
 - Notas gerais e do projeto: as gerais aparecem em qualquer projeto; as do projeto ficam em .nexcode/notas.json, junto com o código.
@@ -10,6 +10,8 @@
 - Prazo com lembrete: cada tarefa pode ter prazo (em 1 hora, hoje 18h, amanhã 9h ou data e hora). Na hora, aparece uma notificação do Windows; tarefas atrasadas ficam vermelhas e o ícone mostra quantas são.
 - Tarefas a partir do código: botão direito no editor, "Adicionar às notas", cria a tarefa com link para o arquivo e a linha. "Notas: importar os TODO e FIXME do código" junta todos numa nota.
 - Atalho rápido Ctrl+Alt+K: anota uma tarefa sem sair do que está fazendo (vai para a Caixa de entrada). As notas gerais entram no backup e sincronização da conta.
+- Correção: o botão "Criar token no GitHub" não abria nada. O mesmo acontecia com "Ver perfil no GitHub", o botão GitHub da lista de repositórios, "Ver esta versão no GitHub" nas novidades, a página do Pull Request e do repositório publicado e os links da internet na prévia do Markdown e no terminal. Agora todos abrem no navegador padrão.
+- Correção: ao editar uma célula do banco de dados, o aviso mostrava "Salvas neste computador" em vez de "Salvo no banco.".
 
 ## 0.8.0 — dezembro de 2026
 - Menu de contas (ícone da pessoa, acima da engrenagem): como no VS Code, mostra a sua conta do GitHub com foto e nome e reúne "Backup e sincronização das configurações", "Ativar alterações na nuvem", "Ativar acesso por túnel remoto" e "Conectar a um computador remoto".

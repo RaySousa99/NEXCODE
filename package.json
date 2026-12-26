@@ -1,7 +1,7 @@
 {
   "name": "nexcode",
   "productName": "NEXCODE",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Editor de código multi-linguagem com projetos prontos, terminal, extensões e sugestões inteligentes.",
   "main": "src/main/main.js",
   "author": "Ray Sousa",
