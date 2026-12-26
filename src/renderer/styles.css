@@ -1400,3 +1400,61 @@ body.zen #work{grid-column:1/-1}
 .live-label{color:#fff;font:600 10.5px var(--ui);padding:1px 5px;border-radius:3px 3px 3px 0;white-space:nowrap;pointer-events:none;transform:translateY(2px)}
 .lc0{color:#e5534b}.lc1{color:#57ab5a}.lc2{color:#539bf5}.lc3{color:#c69026}.lc4{color:#b083f0}.lc5{color:#39c5cf}.lc6{color:#e275ad}.lc7{color:#ec775c}
 .monaco-editor .live-sel.lc0{background:#e5534b}.monaco-editor .live-sel.lc1{background:#57ab5a}.monaco-editor .live-sel.lc2{background:#539bf5}.monaco-editor .live-sel.lc3{background:#c69026}.monaco-editor .live-sel.lc4{background:#b083f0}.monaco-editor .live-sel.lc5{background:#39c5cf}.monaco-editor .live-sel.lc6{background:#e275ad}.monaco-editor .live-sel.lc7{background:#ec775c}
+/* conta do GitHub */
+#aAcct{position:relative}
+#aAcct .gh-av{border-radius:50%;display:block;box-shadow:0 0 0 1.5px var(--ln)}
+#aAcct.on .gh-av{box-shadow:0 0 0 1.5px var(--acc)}
+.gh-dot{position:absolute;right:9px;bottom:8px;width:8px;height:8px;border-radius:50%;background:#3fb950;box-shadow:0 0 0 2px var(--p1)}
+.gh-dot.warn{background:#d29922}
+.gh-av{border-radius:50%;flex:none;object-fit:cover;background:var(--p2)}
+.gh-card{display:flex;align-items:center;gap:10px;margin:10px 12px 4px;padding:10px 10px 10px 12px;border:1px solid var(--ln);border-radius:10px;background:var(--p2)}
+.gh-card.off{background:transparent;border-style:dashed}
+.gh-who{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.gh-who b{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gh-who span{font-size:11.5px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ghdlg{width:min(520px,94vw)}
+.gh-steps{margin:2px 0 10px;padding:0;list-style:none;counter-reset:s;display:flex;flex-direction:column;gap:12px}
+.gh-steps li{counter-increment:s;display:grid;grid-template-columns:26px 1fr;gap:3px 10px;align-items:start}
+.gh-steps li::before{content:counter(s);grid-row:span 3;width:24px;height:24px;border-radius:50%;background:var(--acc);color:#fff;font:600 12px var(--ui);display:grid;place-items:center}
+.gh-steps b{font-size:13px}.gh-steps span{font-size:12px;color:var(--mute);line-height:1.5}
+.gh-steps .btn,.gh-steps input{justify-self:start;margin-top:4px}.gh-steps input{width:100%}
+.gh-cli{margin-top:8px;font-size:12.5px}.gh-cli summary{cursor:pointer;color:var(--mute)}.gh-cli p{margin:6px 0}
+.gh-warn{background:rgba(210,153,34,.14);border:1px solid rgba(210,153,34,.4);border-radius:8px;padding:8px 10px;font-size:12.5px;margin:0 0 10px}
+.gh-idopts{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 4px}
+/* aba de repositórios */
+.ghr{max-width:980px;margin:0 auto;padding:26px 28px 40px}
+.ghr-head{display:flex;align-items:center;gap:14px;margin-bottom:16px}
+.ghr-head>div{flex:1;min-width:0}.ghr-head h1{font-size:20px;margin:0 0 2px;font-weight:650}.ghr-head p{margin:0;font-size:12.5px}
+.ghr-bar-top{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.ghr-bar-top input{flex:1;min-width:220px;height:32px}
+.ghr-f{height:30px;padding:0 12px;border-radius:15px;border:1px solid var(--ln);background:transparent;color:var(--ink);font:12.5px var(--ui);cursor:pointer}
+.ghr-f:hover{background:var(--p2)}.ghr-f.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.ghr-hint{font-size:12px;margin:8px 2px 12px}
+.ghr-list{display:flex;flex-direction:column;border:1px solid var(--ln);border-radius:10px;overflow:hidden}
+.ghr-row{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:12px;align-items:start;padding:13px 14px;border-top:1px solid var(--ln)}
+.ghr-row:first-child{border-top:0}.ghr-row:hover{background:var(--p2)}
+.ghr-av{border-radius:8px;background:var(--p2)}
+.ghr-t{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.ghr-t b{font-size:14px;color:var(--acc)}
+.ghr-tag{font-size:10.5px;padding:1px 7px;border:1px solid var(--ln);border-radius:10px;color:var(--mute)}
+.ghr-tag.ok{border-color:rgba(63,185,80,.5);color:#3fb950}
+.ghr-main p{margin:4px 0 0;font-size:12.5px;color:var(--mute);line-height:1.45}
+.ghr-meta{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:11.5px;color:var(--mute);align-items:center}
+.ghr-meta span{display:inline-flex;align-items:center;gap:5px}
+.ghr-path{max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block!important;font:11px var(--code)}
+.ghr-lang{width:9px;height:9px;border-radius:50%;background:#8b949e;display:inline-block}
+.ghr-lang[data-l="JavaScript"]{background:#f1e05a}.ghr-lang[data-l="TypeScript"]{background:#3178c6}.ghr-lang[data-l="Python"]{background:#3572a5}.ghr-lang[data-l="HTML"]{background:#e34c26}.ghr-lang[data-l="CSS"]{background:#563d7c}.ghr-lang[data-l="Java"]{background:#b07219}.ghr-lang[data-l="C#"]{background:#178600}.ghr-lang[data-l="PHP"]{background:#4f5d95}.ghr-lang[data-l="Dart"]{background:#00b4ab}.ghr-lang[data-l="GDScript"]{background:#355570}.ghr-lang[data-l="Kotlin"]{background:#a97bff}.ghr-lang[data-l="Go"]{background:#00add8}.ghr-lang[data-l="Rust"]{background:#dea584}.ghr-lang[data-l="C++"]{background:#f34b7d}
+.ghr-act{display:flex;gap:6px;align-items:center}
+.ghr-bar{margin-top:8px;height:4px}
+.ghr-empty{padding:30px 0;text-align:center}
+/* commit: botão principal inteiro em cima, IA embaixo (antes o Commit ficava espremido) */
+.scm-commit-row{flex-direction:column;align-items:stretch}
+.scm-commit-row .btn.pri{order:-1;flex:none;width:100%;height:30px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.scm-commit-row .scm-ai{width:100%}
+/* cartão da conta na barra lateral: foto, nome e @login em cima, botões embaixo */
+.gh-card{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"av who menu" "act act act";gap:8px 10px;padding:10px 10px 10px 12px}
+.gh-card>.gh-av{grid-area:av}.gh-card>.gh-who{grid-area:who}.gh-card>[data-gh-menu]{grid-area:menu}
+.gh-card>[data-gh-repos]{grid-area:act;width:100%}
+.gh-card.off{grid-template-areas:"who who who" "act act act"}
+.gh-card.off>[data-gh-login]{grid-area:act;width:100%}
+.gh-ini{display:inline-grid;place-items:center;border-radius:50%;background:var(--acc);color:#fff;font:600 11px var(--ui);flex:none}
+.ghr-av.gh-ini{border-radius:8px}

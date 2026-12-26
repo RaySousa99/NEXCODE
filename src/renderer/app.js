@@ -1247,6 +1247,7 @@ function renderGroup(group) {
     else if (tb.kind === 'themeEdit') renderThemeEditor(tb, group);
     else if (tb.kind === 'dbt') renderDbGrid(tb, group);
     else if (tb.kind === 'dbq') renderDbQuery(tb, group);
+    else if (tb.kind === 'ghRepos') renderGhRepos(tb, group);
     else if (tb.kind === 'aiProject') renderAiProject(tb, group);
     else if (tb.kind === 'preview') renderPreview(tb, group);
     else if (tb.kind === 'image') renderImage(tb.p, group);
@@ -1283,7 +1284,7 @@ function renderGroupTabs(group) {
   group.actions.querySelector('[data-group-action="closeGroup"]').hidden = groups.size < 2;
   group.actions.querySelector('[data-group-action="split"]').setAttribute('aria-pressed', String(groups.size > 1));
   group.tabsEl.innerHTML = group.tabs.map((tb) => {
-    const name = tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'vsx' ? (tb.title || tb.vsxId) : tb.kind === 'nexext' ? (tb.title || tb.view) : tb.kind === 'binary' ? baseName(tb.p) : tb.kind === 'pkgs' ? t('pk.title') : tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.kind === 'themeEdit' ? t('te.tab') : tb.kind === 'live' ? baseName(tb.rel) : tb.kind === 'dbt' ? tb.t.name : tb.kind === 'dbq' ? `SQL · ${tb.label}` : tb.kind === 'aiProject' ? t('aip.tab') : tb.kind === 'preview' ? `${baseName(tb.src)} · ${t(tb.mode === 'md' ? 'pv.tabMd' : 'pv.tabTable')}` : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? (tb.cmp ? `${baseName(tb.leftPath)} ↔ ${baseName(tb.rightPath)}` : `${baseName(tb.path)} (${tb.label})`) : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
+    const name = tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.p ? baseName(tb.p) + (docs.get(tb.p)?.deleted ? ` (${t('proj.deletedTag')})` : '') : tb.kind === 'extension' ? (X[tb.extId]?.n || t('ext.title')) : tb.kind === 'vsx' ? (tb.title || tb.vsxId) : tb.kind === 'nexext' ? (tb.title || tb.view) : tb.kind === 'binary' ? baseName(tb.p) : tb.kind === 'pkgs' ? t('pk.title') : tb.kind === 'env' ? `${baseName(tb.p)} · ${t('env.tab')}` : tb.kind === 'themeEdit' ? t('te.tab') : tb.kind === 'live' ? baseName(tb.rel) : tb.kind === 'ghRepos' ? t('gh.repos') : tb.kind === 'dbt' ? tb.t.name : tb.kind === 'dbq' ? `SQL · ${tb.label}` : tb.kind === 'aiProject' ? t('aip.tab') : tb.kind === 'preview' ? `${baseName(tb.src)} · ${t(tb.mode === 'md' ? 'pv.tabMd' : 'pv.tabTable')}` : tb.kind === 'site' ? t('site.title') : tb.kind === 'db' ? tb.table : tb.kind === 'gitlog' ? t('git.history') : tb.kind === 'diff' ? (tb.cmp ? `${baseName(tb.leftPath)} ↔ ${baseName(tb.rightPath)}` : `${baseName(tb.path)} (${tb.label})`) : t(tb.kind === 'welcome' ? 'tab.welcome' : 'tab.settings');
     const dirty = tb.kind === 'file' && docs.get(tb.p)?.dirty;
     const ic = tb.p ? fileIcon(tb.p) : SPECIAL_ICON[tb.kind] || '';
     const title = tb.p ? tb.p + (tb.id === group.previewId ? ` (${t('tab.preview')})` : '') : name;
@@ -3130,20 +3131,21 @@ function renderScm() {
   const isConflict = (file) => /U/.test(file.code) || file.code === 'AA' || file.code === 'DD';
   const conflicted = files.filter(isConflict);
   const staged = files.filter((file) => file.staged && !isConflict(file)), unstaged = files.filter((file) => file.unstaged && !isConflict(file));
-  const canCommit = !!data?.repo && staged.length > 0 && !scmBusy;
+  const canCommit = !!data?.repo && (staged.length > 0 || unstaged.length > 0) && !conflicted.length && !scmBusy;
+  const commitLabel = staged.length || !unstaged.length ? t('scm.commit') : t('scm.commitAll', { n: unstaged.length });
   const canSync = !!data?.repo && !!data.hasRemote && !scmBusy;
   const syncRow = canSync ? `<div class="scm-sync"><button class="btn sm" data-scm-sync="pull">${esc(t('scm.pull'))}${data.behind ? ` ↓${data.behind}` : ''}</button><button class="btn sm${data.ahead || !data.upstream ? ' pri' : ''}" data-scm-sync="push">${esc(t('scm.push'))}${data.ahead ? ` ↑${data.ahead}` : ''}</button></div>` : '';
   const stateDetail = data?.repo ? t('scm.branch', { n: data.branch }) : '';
   const row = (file, action) => `<div class="scm-file"><span class="status">${esc(file.code)}</span><button class="path scm-open" data-scm-diff="${action === 'stage' ? (file.code === '??' ? 'new' : 'worktree') : action === 'conflict' ? 'conflict' : 'index'}" data-scm-path="${esc(file.path)}" title="${esc(t('git.openDiff'))}: ${esc(file.path)}">${esc(file.path)}</button><button class="ib" data-scm-file="${action === 'conflict' ? 'stage' : action}" data-scm-path="${esc(file.path)}" aria-label="${esc(t(action === 'conflict' ? 'git.markResolved' : action === 'stage' ? 'scm.stage' : 'scm.unstage'))}" title="${esc(t(action === 'conflict' ? 'git.markResolved' : action === 'stage' ? 'scm.stage' : 'scm.unstage'))}">${action === 'conflict' ? '✓' : action === 'stage' ? '+' : '−'}</button></div>`;
-  const connectionAction = data?.ghInstalled && !data.authenticated && data.remoteGithub ? `<button class="btn pri sm" data-scm-connect>${esc(t('scm.connect'))}</button>` : '';
+  const connectionAction = !data?.authenticated && data?.remoteGithub ? `<button class="btn pri sm" data-scm-connect>${esc(t('scm.connect'))}</button>` : '';
   // projeto que ainda não está no GitHub (sem Git ou sem remoto): publicar com um clique
   const publishAction = P && data && !scmBusy && (!data.repo || !data.hasRemote) ? `<div class="scm-pub"><p>${esc(t('gd.scmHint'))}</p><button class="btn pri sm" data-scm-publish>${esc(t('gd.pubCmdShort'))}</button></div>` : '';
   const conflictSection = conflicted.length ? `<section class="scm-group conflicts"><h3>${esc(t('git.conflicts'))} · ${conflicted.length}</h3>${conflicted.map((file) => row(file, 'conflict')).join('')}<div class="scm-empty">${esc(t('git.conflictsHint'))}</div></section>` : '';
   const changedFiles = data?.repo ? conflictSection + `<section class="scm-group"><h3>${esc(t('scm.staged'))} · ${staged.length}</h3>${staged.length ? staged.map((file) => row(file, 'unstage')).join('') : `<div class="scm-empty">${esc(t('scm.noStaged'))}</div>`}</section>
     <section class="scm-group"><h3>${esc(t('scm.unstaged'))} · ${unstaged.length}${unstaged.length ? ` <button class="btn sm" data-scm-stage-all>${esc(t('scm.stageAll'))}</button>` : ''}</h3>${unstaged.length ? unstaged.map((file) => row(file, 'stage')).join('') : `<div class="scm-empty">${esc(t('scm.noChanges'))}</div>`}</section>` : '';
-  $('#scmView').innerHTML = `<div class="scm"><header class="scm-head"><h2>${esc(t('scm.title'))}</h2>${data?.repo ? `<button class="btn sm" data-scm-history>${esc(t('git.history'))}</button>` : ''}<button class="ib" data-scm-refresh title="${esc(t('scm.refresh'))}" aria-label="${esc(t('scm.refresh'))}"${scmBusy ? ' disabled' : ''}>↻</button></header>
+  $('#scmView').innerHTML = `<div class="scm">${ghCard()}<header class="scm-head"><h2>${esc(t('scm.title'))}</h2>${data?.repo ? `<button class="btn sm" data-scm-history>${esc(t('git.history'))}</button>` : ''}<button class="ib" data-scm-refresh title="${esc(t('scm.refresh'))}" aria-label="${esc(t('scm.refresh'))}"${scmBusy ? ' disabled' : ''}>↻</button></header>
     <div class="scm-state"><strong>${esc(scmNotice())}</strong>${esc(stateDetail)}${scmBusy ? ` · ${esc(t('scm.loading'))}` : ''}</div>${connectionAction}${syncRow}${publishAction}
-    ${changedFiles}<div class="scm-commit"><textarea id="scmMessage" placeholder="${esc(t('scm.commitPlaceholder'))}">${esc(commitMessage)}</textarea><div class="scm-commit-row"><button class="btn sm scm-ai" data-scm-ai${data?.repo && !scmBusy && !aiCommitBusy ? '' : ' disabled'} title="${esc(t('scm.aiMsgT'))}">${esc(aiCommitBusy ? t('scm.aiWriting') : '✦ ' + t('scm.aiMsg'))}</button><button class="btn pri" data-scm-commit${canCommit ? '' : ' disabled'}>${esc(t('scm.commit'))}</button></div></div></div>`;
+    ${changedFiles}<div class="scm-commit"><textarea id="scmMessage" placeholder="${esc(t('scm.commitPlaceholder'))} (Ctrl+Enter)">${esc(commitMessage)}</textarea><div class="scm-commit-row"><button class="btn sm scm-ai" data-scm-ai${data?.repo && !scmBusy && !aiCommitBusy ? '' : ' disabled'} title="${esc(t('scm.aiMsgT'))}">${esc(aiCommitBusy ? t('scm.aiWriting') : '✦ ' + t('scm.aiMsg'))}</button><button class="btn pri" data-scm-commit${canCommit ? '' : ' disabled'} title="${esc(staged.length ? t('scm.commitT') : t('scm.commitAllT'))} (Ctrl+Enter)">${esc(commitLabel)}</button></div></div></div>`;
 }
 /* mensagem de commit escrita pela IA a partir do que está preparado */
 let aiCommitBusy = false;
@@ -3229,21 +3231,29 @@ async function refreshScm() {
     if (P?.root === root) { scmBusy = false; renderScm(); refreshBranch(); }
   }
 }
-async function connectGithub() {
-  if (!P) { toast(t('scm.noProject'), 'info'); return; }
-  const root = P.root;
-  try {
-    const data = await nex.scm.status(root);
-    if (P?.root !== root) return;
-    if (!data.ghInstalled) { scmData = data; renderScm(); toast(t('scm.ghMissing'), 'err'); return; }
-    if (data.authenticated) { await refreshScm(); return; }
-    const tm = await newTerminal(SET.shell, root);
-    if (tm.mode === 'pipe') tm.xt.write('gh auth login\r\n');
-    nex.term.write(tm.id, 'gh auth login\r');
-    toast(t('scm.loginStarted'), 'info');
-  } catch (err) { toast(errMsg(err), 'err'); }
-}
+async function connectGithub() { openGhLogin(); }
 $('#scmView').addEventListener('input', (e) => { if (e.target.id === 'scmMessage') commitMessage = e.target.value; });
+$('#scmView').addEventListener('keydown', (e) => { if (e.target.id === 'scmMessage' && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (P) doCommit(P.root); } });
+/* commit: salva os arquivos abertos do projeto, faz commit do que está preparado (ou de tudo, se nada estiver),
+   e pede nome e e-mail do Git na primeira vez, já preenchidos com a conta do GitHub */
+async function doCommit(root, retry) {
+  if (!commitMessage.trim()) { toast(t('scm.commitEmpty'), 'info'); $('#scmMessage')?.focus(); return; }
+  if (scmBusy) return;
+  const staged = (scmData?.files || []).some((f) => f.staged);
+  scmBusy = true; renderScm();
+  try {
+    for (const [rel, d] of docs) if (d.dirty && !isLoose(rel)) await save(rel);
+    await nex.scm.commit(root, commitMessage, { all: !staged });
+    NexExts.onScmChange();
+    commitMessage = ''; toast(t('scm.commitSuccess'), 'ok');
+  } catch (err) {
+    const m = String(err?.message || err);
+    if (/NEX_GIT_IDENTITY/.test(m) && !retry) { scmBusy = false; if (await openGitIdentity(root)) return doCommit(root, true); }
+    else if (/NEX_GIT_HOOK:/.test(m)) toast(t('scm.err.hook', { e: m.split('NEX_GIT_HOOK:')[1] }), 'err', 10000);
+    else toast(gitErr(err), 'err', 8000);
+  }
+  scmBusy = false; await refreshScm();
+}
 $('#scmView').addEventListener('click', async (e) => {
   const button = e.target.closest('button');
   if (!button) return;
@@ -3285,22 +3295,14 @@ $('#scmView').addEventListener('click', async (e) => {
       toast(t(action === 'push' ? 'scm.pushDone' : 'scm.pullDone'), 'ok');
     } catch (err) {
       const msg = errMsg(err);
-      toast(msg === 'NEXCODE_SCM_NO_REMOTE' ? t('scm.noRemote') : /auth|credential|permission|403|could not read Username/i.test(msg) ? t('scm.syncAuth') : msg, 'err');
+      if (/NEX_GH_AUTH/.test(msg)) { toast(t(ghAcc?.connected ? 'scm.err.ghAuthNoAccess' : 'scm.err.ghAuth'), 'err', 9000); if (!ghAcc?.connected) openGhLogin(); }
+      else toast(msg === 'NEXCODE_SCM_NO_REMOTE' ? t('scm.noRemote') : gitErr(err), 'err', 9000);
     }
     scmBusy = false; await refreshScm();
     return;
   }
   if (button.hasAttribute('data-scm-ai')) { await aiCommitMessage(); return; }
-  if (button.hasAttribute('data-scm-commit')) {
-    if (!commitMessage.trim()) { toast(t('scm.commitEmpty'), 'info'); return; }
-    if ([...docs.values()].some((doc) => doc.dirty)) { toast(t('scm.saveFirst'), 'info'); return; }
-    try {
-      await nex.scm.commit(root, commitMessage);
-      NexExts.onScmChange();
-      commitMessage = ''; toast(t('scm.commitSuccess'), 'ok');
-    } catch (err) { toast(errMsg(err), 'err'); }
-    await refreshScm();
-  }
+  if (button.hasAttribute('data-scm-commit')) await doCommit(root);
 });
 
 /* ================= Menus ================= */
@@ -3392,6 +3394,9 @@ const CMDS = [
   { id: 'ai.docFile', t: 'doc.fileCmd', run: () => aiDocFile() },
   { id: 'view.dbs', t: 'dbx.title', run: () => showSide('dbs') },
   { id: 'db.new', t: 'dbx.newCmd', run: () => openDbDialog() },
+  { id: 'gh.login', t: 'gh.connectCmd', run: () => openGhLogin() },
+  { id: 'gh.repos', t: 'gh.reposCmd', run: () => openGhRepos() },
+  { id: 'gh.identity', t: 'gh.identityCmd', run: () => openGitIdentity(P?.root || '') },
   { id: 'live.start', t: 'live.startCmd', run: () => liveStart() },
   { id: 'live.join', t: 'live.joinCmd', run: () => liveJoin() },
   { id: 'live.stop', t: 'live.stopCmd', run: () => liveEnd() },
@@ -4794,13 +4799,13 @@ function mergeSettings(src) {
   }
   return { next, changed };
 }
-const syncErr = (err) => { const m = String(err?.message || err); return /NEX_NO_GH/.test(m) ? t('gd.err.noGh') : /NEX_GH_LOGIN/.test(m) ? t('sync.err.login') : /NEX_GH_SCOPE/.test(m) ? t('sync.err.scope') : /NEX_SYNC_GONE/.test(m) ? t('sync.err.gone') : errMsg(err); };
+const syncErr = (err) => { const m = String(err?.message || err); return /NEX_GH_BAD_TOKEN/.test(m) ? t('gh.err.expired') : /NEX_NO_GH/.test(m) ? t('gd.err.noGh') : /NEX_GH_LOGIN/.test(m) ? t('sync.err.login') : /NEX_GH_SCOPE/.test(m) ? t('sync.err.scope') : /NEX_SYNC_GONE/.test(m) ? t('sync.err.gone') : errMsg(err); };
 async function syncTerminal(cmd) { const tm = await ensureTerm(); if (tm.mode === 'pipe') tm.xt.write(cmd + '\r\n'); nex.term.write(tm.id, cmd + '\r'); showPanel(); selectPanel('terminal'); }
 function syncFailed(err, manual) {
   sync.err = syncErr(err);
   const m = String(err?.message || err);
   if (/NEX_SYNC_GONE/.test(m)) { store.syncGist = null; nex.store.set({ syncGist: null }); }
-  if (manual) { toast(sync.err, 'err', 8000); if (/NEX_GH_LOGIN/.test(m)) syncTerminal('gh auth login -s gist'); else if (/NEX_GH_SCOPE/.test(m)) syncTerminal('gh auth refresh -s gist'); }
+  if (manual) { toast(sync.err, 'err', 8000); if (/NEX_GH_LOGIN|NEX_GH_BAD_TOKEN/.test(m)) openGhLogin(); }
 }
 function refreshSyncPanel() { for (const group of groups.values()) if (activeTab(group)?.kind === 'settings') { const el = group.view.querySelector('#syncBox'); if (el) el.outerHTML = syncPanel(); } }
 function syncPanel() {
@@ -5561,11 +5566,203 @@ function openPackages() {
 }
 NexPkgs.init({ nex, t, toast, esc, errMsg, ask, lang: () => SET.lang || 'pt', project: () => P, venvPy, refreshFiles, log: (ch, txt) => logOutput(ch, txt) });
 
+/* ---------- Conta do GitHub: foto e nome, entrar com token (ou pelo GitHub CLI), repositórios ---------- */
+let ghAcc = null;
+const GH_TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=repo,gist,read:user,user:email,workflow&description=NEXCODE';
+async function refreshGh(force) {
+  try { ghAcc = await nex.gh.account(force); } catch { ghAcc = ghAcc?.connected ? { ...ghAcc, offline: true } : { connected: false }; }
+  renderGhButton();
+  if (sideView === 'scm') renderScm();
+  for (const group of groups.values()) if (activeTab(group)?.kind === 'ghRepos') renderGhRepos(activeTab(group), group);
+  return ghAcc;
+}
+const ghAvatar = (acc, size = 22) => acc?.avatar ? `<img class="gh-av" src="${esc(acc.avatar + (acc.avatar.includes('?') ? '&' : '?') + 's=' + size * 2)}" width="${size}" height="${size}" alt="" referrerpolicy="no-referrer">` : '';
+function renderGhButton() {
+  const b = $('#aAcct'); if (!b) return;
+  b.classList.toggle('on', !!ghAcc?.connected);
+  if (ghAcc?.connected) { b.innerHTML = ghAvatar(ghAcc, 24) + (ghAcc.offline ? '' : '<i class="gh-dot"></i>'); b.title = `${ghAcc.name} (@${ghAcc.login})`; }
+  else { b.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="8.5" r="3.6"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/></svg>' + (ghAcc?.expired ? '<i class="gh-dot warn"></i>' : ''); b.title = t(ghAcc?.expired ? 'gh.expiredT' : 'gh.account'); }
+}
+function ghCard() {
+  if (ghAcc?.connected) return `<div class="gh-card">${ghAvatar(ghAcc, 34)}<div class="gh-who"><b>${esc(ghAcc.name)}</b><span>@${esc(ghAcc.login)}${ghAcc.offline ? ' · ' + esc(t('gh.offline')) : ''}</span></div><button class="btn sm" data-gh-repos>${esc(t('gh.repos'))}</button><button class="ib" data-gh-menu title="${esc(t('gh.account'))}" aria-label="${esc(t('gh.account'))}">⋯</button></div>`;
+  return `<div class="gh-card off"><div class="gh-who"><b>${esc(t(ghAcc?.expired ? 'gh.expired' : 'gh.notConnected'))}</b><span>${esc(t('gh.notConnectedD'))}</span></div><button class="btn pri sm" data-gh-login>${esc(t('gh.connect'))}</button></div>`;
+}
+function ghMenu(at) {
+  if (!ghAcc?.connected) { openGhLogin(); return; }
+  showMenu([
+    { head: `${ghAcc.name} · @${ghAcc.login}` },
+    { t: t('gh.repos'), run: () => openGhRepos() },
+    { t: t('gh.profile'), run: () => nex.openUrl(ghAcc.url, SET.browser).catch(() => {}) },
+    { t: t('gh.identityCmd'), run: () => openGitIdentity(P?.root || '') },
+    '-',
+    { t: ghAcc.source === 'gh' ? t('gh.logoutGh') : t('gh.logout'), run: async () => { if (await ask(t('gh.logoutQ'), t('gh.logoutD'), t('gh.logout'))) { await nex.gh.logout(); await refreshGh(true); toast(t('gh.loggedOut'), 'info'); } } }
+  ], at);
+}
+$('#aAcct')?.addEventListener('click', (e) => ghMenu(e.currentTarget));
+/* foto que não carregou (sem internet): troca pela inicial do nome */
+document.addEventListener('error', (e) => {
+  const img = e.target; if (!(img instanceof HTMLImageElement) || !img.matches('.gh-av,.ghr-av')) return;
+  const span = document.createElement('span'); span.className = img.className + ' gh-ini';
+  span.style.width = img.width + 'px'; span.style.height = img.height + 'px';
+  const row = img.closest('.ghr-row'); const who = row ? (row.querySelector('.ghr-t b')?.textContent || '?') : (ghAcc?.name || ghAcc?.login || '?');
+  span.textContent = who.trim()[0]?.toUpperCase() || '?'; img.replaceWith(span);
+}, true);
+/* janela de conectar: criar o token no GitHub, colar e pronto; ou entrar pelo GitHub CLI se ele estiver instalado */
+const ghDlg = { mode: '', busy: false, resolve: null };
+function ghDlgOpen(mode, title, go) {
+  Object.assign(ghDlg, { mode, busy: false });
+  $('#ghT').textContent = title; $('#ghNo').textContent = t('cancel'); $('#ghGo').textContent = go; $('#ghGo').disabled = false;
+  $('#ghDlg').hidden = false;
+}
+function ghDlgErr(msg) { const e = $('#ghErr'); if (e) { e.hidden = !msg; e.textContent = msg || ''; } }
+function ghDlgClose(v) { if (ghDlg.busy) return; $('#ghDlg').hidden = true; const r = ghDlg.resolve; ghDlg.resolve = null; r?.(v); }
+function openGhLogin() {
+  return new Promise((resolve) => {
+    ghDlg.resolve = resolve;
+    ghDlgOpen('login', t('gh.connectT'), t('gh.connect'));
+    $('#ghB').innerHTML = `
+      ${ghAcc?.expired ? `<p class="gh-warn">${esc(t('gh.expiredD'))}</p>` : ''}
+      <ol class="gh-steps">
+        <li><b>${esc(t('gh.step1'))}</b><span>${esc(t('gh.step1D'))}</span><button class="btn sm" id="ghMake">${esc(t('gh.makeToken'))}</button></li>
+        <li><b>${esc(t('gh.step2'))}</b><span>${esc(t('gh.step2D'))}</span><input class="t" id="ghTok" type="password" placeholder="ghp_… ou github_pat_…" spellcheck="false" autocomplete="off"></li>
+      </ol>
+      <p class="mute gd-hint">${esc(t('gh.tokenSafe'))}</p>
+      <details class="gh-cli"><summary>${esc(t('gh.cliT'))}</summary><p class="mute">${esc(t('gh.cliD'))}</p><button class="btn sm" id="ghCli">${esc(t('gh.cliBtn'))}</button></details>
+      <div class="dj-error" id="ghErr" hidden></div>`;
+    setTimeout(() => $('#ghTok')?.focus(), 30);
+  });
+}
+function openGitIdentity(root) {
+  return new Promise(async (resolve) => {
+    ghDlg.resolve = resolve;
+    ghDlgOpen('identity', t('gh.idT'), t('env.save'));
+    const cur = await nex.git.identity(root).catch(() => ({}));
+    const name = cur.name || ghAcc?.name || '', email = cur.email || ghAcc?.email || ghAcc?.noreply || '';
+    $('#ghB').innerHTML = `<p class="mute gd-hint">${esc(t('gh.idD'))}</p>
+      <label class="gd-f">${esc(t('gh.idName'))}<input class="t" id="ghIdN" value="${esc(name)}" spellcheck="false"></label>
+      <label class="gd-f">${esc(t('gh.idEmail'))}<input class="t" id="ghIdE" value="${esc(email)}" spellcheck="false"></label>
+      ${ghAcc?.connected ? `<div class="gh-idopts"><button class="btn sm" data-gh-email="${esc(ghAcc.noreply)}">${esc(t('gh.idNoreply'))}</button>${ghAcc.email ? `<button class="btn sm" data-gh-email="${esc(ghAcc.email)}">${esc(ghAcc.email)}</button>` : ''}</div><p class="mute gd-hint">${esc(t('gh.idNoreplyD'))}</p>` : ''}
+      <div class="dj-error" id="ghErr" hidden></div>`;
+    setTimeout(() => $('#ghIdN')?.focus(), 30);
+  });
+}
+async function ghGo() {
+  if (ghDlg.busy) return;
+  ghDlgErr('');
+  if (ghDlg.mode === 'login') {
+    const tok = $('#ghTok').value.trim(); if (!tok) { ghDlgErr(t('gh.err.empty')); return; }
+    ghDlg.busy = true; $('#ghGo').disabled = true; $('#ghGo').textContent = t('gh.checking');
+    try {
+      ghAcc = await nex.gh.login(tok);
+      ghDlg.busy = false; ghDlgClose(true);
+      renderGhButton(); if (sideView === 'scm') refreshScm();
+      toast(t('gh.welcome', { n: ghAcc.name }), 'ok', 5000);
+      if (ghAcc.scopes?.length && !ghAcc.scopes.includes('repo')) toast(t('gh.err.scopeRepo'), 'info', 9000);
+    } catch (err) { ghDlg.busy = false; $('#ghGo').disabled = false; $('#ghGo').textContent = t('gh.connect'); ghDlgErr(String(err?.message).includes('NEX_GH_BAD_TOKEN') ? t('gh.err.bad') : gitErr(err)); }
+  } else if (ghDlg.mode === 'identity') {
+    const n = $('#ghIdN').value.trim(), em = $('#ghIdE').value.trim();
+    if (!n) { ghDlgErr(t('gh.idErrName')); return; }
+    if (!/^[^\s@]+@[^\s@]+$/.test(em)) { ghDlgErr(t('gh.idErrEmail')); return; }
+    try { await nex.git.setIdentity(n, em); toast(t('gh.idSaved'), 'ok'); ghDlgClose(true); }
+    catch (err) { ghDlgErr(errMsg(err)); }
+  }
+}
+$('#ghGo').addEventListener('click', ghGo);
+$('#ghNo').addEventListener('click', () => ghDlgClose(false)); $('#ghX').addEventListener('click', () => ghDlgClose(false));
+$('#ghDlg').addEventListener('keydown', (e) => { if (e.key === 'Escape') ghDlgClose(false); if (e.key === 'Enter' && e.target.tagName === 'INPUT') ghGo(); });
+$('#ghB').addEventListener('click', async (e) => {
+  if (e.target.closest('#ghMake')) { nex.openUrl(GH_TOKEN_URL, SET.browser).catch(() => {}); setTimeout(() => $('#ghTok')?.focus(), 100); return; }
+  const em = e.target.closest('[data-gh-email]'); if (em) { $('#ghIdE').value = em.dataset.ghEmail; return; }
+  if (e.target.closest('#ghCli')) {
+    ghDlgClose(false);
+    const tm = await ensureTerm(); const cmd = 'gh auth login --hostname github.com --git-protocol https --web --scopes repo,gist,read:user,workflow';
+    if (tm.mode === 'pipe') tm.xt.write(cmd + '\r\n'); nex.term.write(tm.id, cmd + '\r'); showPanel(); selectPanel('terminal');
+    toast(t('gh.cliStarted'), 'info', 9000);
+    await nex.gh.useGh().catch(() => {});
+    // confere a cada 4 s por até 3 minutos se o login terminou
+    for (let i = 0; i < 45; i++) { await new Promise((r) => setTimeout(r, 4000)); const a = await nex.gh.account(true).catch(() => null); if (a?.connected) { ghAcc = a; renderGhButton(); if (sideView === 'scm') refreshScm(); toast(t('gh.welcome', { n: a.name }), 'ok'); return; } }
+  }
+});
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-gh-login],[data-gh-repos],[data-gh-menu]'); if (!b) return;
+  if (b.hasAttribute('data-gh-login')) openGhLogin();
+  else if (b.hasAttribute('data-gh-repos')) openGhRepos();
+  else ghMenu(b);
+});
+/* aba "Repositórios do GitHub": lista, procura, abre (clona se ainda não estiver no computador) e mostra no GitHub */
+const ghr = { list: null, err: '', loading: false, q: '', filter: 'all', local: {}, cloning: '', pct: 0 };
+function openGhRepos() {
+  if (!ghAcc?.connected) { openGhLogin().then((ok) => ok && openGhRepos()); return; }
+  const id = 'ghrepos', group = activeGroup();
+  if (!allTabs().some((x) => x.id === id)) group.tabs.push({ id, kind: 'ghRepos' });
+  activate(id, false, group.id);
+  if (!ghr.list && !ghr.loading) loadGhRepos();
+}
+async function loadGhRepos() {
+  ghr.loading = true; ghr.err = ''; ghRerender();
+  try {
+    const [list, local] = await Promise.all([nex.gh.repos(), nex.gh.localClones([SET.base || info.defaultBase, ...(recent || []).map((r) => r.replace(/[\\/][^\\/]+$/, ''))].filter((v, i, a) => v && a.indexOf(v) === i))]);
+    ghr.list = list; ghr.local = local;
+    for (const r of recent || []) { /* projetos recentes que são clones contam também */ }
+  } catch (err) { ghr.err = gitErr(err); }
+  ghr.loading = false; ghRerender();
+}
+function ghRerender() { for (const group of groups.values()) { const tb = activeTab(group); if (tb?.kind === 'ghRepos') renderGhRepos(tb, group); } }
+function renderGhRepos(tb, group) {
+  const view = group.view;
+  const q = ghr.q.toLowerCase();
+  const list = (ghr.list || []).filter((r) => (ghr.filter === 'all' || (ghr.filter === 'mine' && r.owner === ghAcc?.login) || (ghr.filter === 'private' && r.private) || (ghr.filter === 'local' && ghr.local[r.full.toLowerCase()])) && (!q || (r.full + ' ' + r.desc + ' ' + r.lang).toLowerCase().includes(q)));
+  const chip = (v, l) => `<button class="ghr-f${ghr.filter === v ? ' on' : ''}" data-ghr-filter="${v}">${esc(l)}</button>`;
+  const rows = list.map((r) => {
+    const local = ghr.local[r.full.toLowerCase()];
+    const busy = ghr.cloning === r.full;
+    return `<article class="ghr-row">
+      <img class="ghr-av" src="${esc(r.ownerAvatar + '&s=64')}" width="32" height="32" alt="" referrerpolicy="no-referrer">
+      <div class="ghr-main"><div class="ghr-t"><b>${esc(r.owner === ghAcc?.login ? r.name : r.full)}</b>${r.private ? `<span class="ghr-tag">${esc(t('gh.private'))}</span>` : ''}${r.fork ? `<span class="ghr-tag">fork</span>` : ''}${r.archived ? `<span class="ghr-tag">${esc(t('gh.archived'))}</span>` : ''}${local ? `<span class="ghr-tag ok">${esc(t('gh.onPc'))}</span>` : ''}</div>
+      ${r.desc ? `<p>${esc(r.desc)}</p>` : ''}<div class="ghr-meta">${r.lang ? `<span><i class="ghr-lang" data-l="${esc(r.lang)}"></i>${esc(r.lang)}</span>` : ''}${r.stars ? `<span>★ ${r.stars}</span>` : ''}<span>${esc(t('gh.updated', { t: timeAgo(Date.parse(r.pushed)) }))}</span>${local ? `<span class="ghr-path" title="${esc(local)}">${esc(local)}</span>` : ''}</div>
+      ${busy ? `<div class="upd-bar ghr-bar"><i style="width:${ghr.pct}%"></i></div>` : ''}</div>
+      <div class="ghr-act"><button class="btn sm pri" data-ghr-open="${esc(r.full)}"${ghr.cloning ? ' disabled' : ''}>${esc(busy ? t('gh.cloning', { p: ghr.pct }) : local ? t('gh.open') : t('gh.cloneOpen'))}</button><button class="btn sm" data-ghr-web="${esc(r.url)}">GitHub</button></div>
+    </article>`;
+  }).join('');
+  const focusQ = document.activeElement?.id === 'ghrQ';
+  view.innerHTML = `<div class="ghr">
+    <header class="ghr-head">${ghAvatar(ghAcc, 44)}<div><h1>${esc(t('gh.reposOf', { n: ghAcc?.name || '' }))}</h1><p class="mute">@${esc(ghAcc?.login || '')}${ghr.list ? ' · ' + esc(t('gh.count', { n: ghr.list.length })) : ''}</p></div><button class="btn sm" data-ghr-reload${ghr.loading ? ' disabled' : ''}>↻ ${esc(t('gh.reload'))}</button><button class="btn sm" data-ghr-clone-url>${esc(t('gd.cloneT'))}</button></header>
+    <div class="ghr-bar-top"><input class="t" id="ghrQ" placeholder="${esc(t('gh.search'))}" value="${esc(ghr.q)}" spellcheck="false">${chip('all', t('gh.fAll'))}${chip('mine', t('gh.fMine'))}${chip('private', t('gh.fPrivate'))}${chip('local', t('gh.fLocal'))}</div>
+    <p class="mute ghr-hint">${esc(t('gh.reposHint'))}</p>
+    ${ghr.err ? `<div class="dj-error">${esc(ghr.err)}</div>` : ''}
+    ${ghr.loading && !ghr.list ? `<p class="mute ghr-empty">${esc(t('gh.loading'))}</p>` : list.length ? `<div class="ghr-list">${rows}</div>` : ghr.list ? `<p class="mute ghr-empty">${esc(t('gh.none'))}</p>` : ''}
+  </div>`;
+  if (focusQ) { const i = view.querySelector('#ghrQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+}
+nex.git.onProgress((p) => { if (!ghr.cloning) return; ghr.pct = p.pct; const bar = document.querySelector('.ghr-bar i'); if (bar) bar.style.width = p.pct + '%'; const btn = document.querySelector(`[data-ghr-open="${CSS.escape(ghr.cloning)}"]`); if (btn) btn.textContent = t('gh.cloning', { p: p.pct }); });
+document.addEventListener('input', (e) => { if (e.target.id === 'ghrQ') { ghr.q = e.target.value; ghRerender(); } });
+document.addEventListener('click', async (e) => {
+  const v = e.target.closest('.ghr'); if (!v) return;
+  const f = e.target.closest('[data-ghr-filter]'); if (f) { ghr.filter = f.dataset.ghrFilter; ghRerender(); return; }
+  if (e.target.closest('[data-ghr-reload]')) { loadGhRepos(); return; }
+  if (e.target.closest('[data-ghr-clone-url]')) { openGitDialog('clone'); return; }
+  const w = e.target.closest('[data-ghr-web]'); if (w) { nex.openUrl(w.dataset.ghrWeb, SET.browser).catch(() => {}); return; }
+  const o = e.target.closest('[data-ghr-open]'); if (!o || ghr.cloning) return;
+  const r = ghr.list.find((x) => x.full === o.dataset.ghrOpen); if (!r) return;
+  const local = ghr.local[r.full.toLowerCase()];
+  if (local) { await openProject(local); return; }
+  ghr.cloning = r.full; ghr.pct = 0; ghRerender();
+  try {
+    const dest = await nex.git.clone(r.clone, SET.base || info.defaultBase);
+    ghr.local[r.full.toLowerCase()] = dest;
+    toast(t('gd.cloned', { n: baseName(dest) }), 'ok');
+    ghr.cloning = ''; ghRerender();
+    await openProject(dest);
+  } catch (err) { ghr.cloning = ''; ghRerender(); toast(gitErr(err), 'err', 8000); }
+});
+refreshGh();
+setInterval(() => { if (document.visibilityState === 'visible') refreshGh(); }, 15 * 60000);
 /* ---------- Clonar do GitHub / Publicar no GitHub ---------- */
 const gitDlg = { mode: '', busy: false, parent: '', priv: true, error: '' };
 function gitErr(err) {
   const m = String(err?.message || err);
   const map = { NEX_BAD_REPO_URL: 'gd.err.url', NEX_NO_GIT: 'gd.err.noGit', NEX_REPO_PRIVATE: 'gd.err.private', NEX_NO_GH: 'gd.err.noGh', NEX_GH_LOGIN: 'gd.err.login', NEX_GIT_IDENTITY: 'gd.err.identity', NEX_HAS_ORIGIN: 'gd.err.hasOrigin', NEX_REPO_EXISTS: 'gd.err.exists', NEX_PR_SAME: 'pr.err.same', NEX_BAD_BRANCH: 'br.bad' };
+  Object.assign(map, { NEX_GH_AUTH: 'scm.err.ghAuth', NEX_GIT_AUTH: 'scm.err.auth', NEX_GIT_OFFLINE: 'scm.err.offline', NEX_GIT_NOREPO: 'scm.err.norepo', NEX_GIT_BEHIND: 'scm.err.behind', NEX_GIT_DIVERGED: 'scm.err.diverged', NEX_DIRTY: 'scm.err.dirty', NEX_GIT_NO_UPSTREAM: 'scm.err.noUpstream', NEX_GIT_SSH: 'scm.err.ssh', NEX_GIT_CONFLICT: 'scm.err.conflict', NEX_NOTHING_STAGED: 'scm.noStaged', NEX_GH_BAD_TOKEN: 'gh.err.expired', NEX_GH_OFFLINE: 'gh.err.offline', NEX_GH_TIMEOUT: 'gh.err.offline', NEX_GH_RATE: 'gh.err.rate', NEX_GH_SCOPE_REPO: 'gh.err.scopeRepo', NEX_PR_EMPTY: 'pr.err.empty', NEX_PR_NOT_GITHUB: 'pr.err.notGithub', NEX_GH_TOKEN_FORMAT: 'gh.err.format' });
   const k = Object.keys(map).find((x) => m.includes(x));
   return k ? t(map[k]) : errMsg(err);
 }
@@ -5624,7 +5821,8 @@ async function gitGo() {
       refreshBranch(); if (sideView === 'scm') refreshScm();
     } catch (err) {
       gitBusy(false); gitShowErr(/NEX_GH_LOGIN/.test(String(err?.message)) ? t('pr.err.login') : gitErr(err));
-      if (/NEX_GH_LOGIN/.test(String(err?.message))) { const tm = await ensureTerm(); if (tm.mode === 'pipe') tm.xt.write('gh auth login\r\n'); nex.term.write(tm.id, 'gh auth login\r'); }
+      if (/NEX_GH_LOGIN|NEX_GH_BAD_TOKEN/.test(String(err?.message))) openGhLogin();
+      else if (/NEX_GIT_IDENTITY/.test(String(err?.message)) && P) { if (await openGitIdentity(P.root)) gitGo(); }
     }
   } else {
     const name = $('#gdName').value.trim(); if (!name) { gitShowErr(t('gd.err.name')); return; }
@@ -5638,7 +5836,8 @@ async function gitGo() {
       refreshScm?.();
     } catch (err) {
       gitBusy(false); gitShowErr(gitErr(err));
-      if (/NEX_GH_LOGIN/.test(String(err?.message))) { const tm = await ensureTerm(); if (tm.mode === 'pipe') tm.xt.write('gh auth login\r\n'); nex.term.write(tm.id, 'gh auth login\r'); }
+      if (/NEX_GH_LOGIN|NEX_GH_BAD_TOKEN/.test(String(err?.message))) openGhLogin();
+      else if (/NEX_GIT_IDENTITY/.test(String(err?.message)) && P) { if (await openGitIdentity(P.root)) gitGo(); }
     }
   }
 }
@@ -6055,5 +6254,5 @@ if (store.syncGist && SET.syncAuto) setTimeout(() => syncPull(false), 4000);
 if (!store.tourDone && !opened && !recent.length && (!store.seenVersion || !newVersion)) setTimeout(() => { if (!P && tourStep < 0) startTour(); }, 1400);
 else if (!allTabs().length) activate(null);
 document.getElementById('boot')?.remove();
-window.__nex = { runCmd, live, liveJoin, liveOpen, newTerminal: () => newTerminal(), updTest: (s) => { updState = s; $("#updDlg").hidden = false; renderUpdate(); }, openPath, openProject, run, useExtTheme, useIconTheme, tabs: () => allTabs(), groups: () => [...groups.values()], layout: () => editorLayout.serialize(editorLayoutTree), activeId: () => activeGroup().activeId, previewId: () => activeGroup().previewId, ed: currentEditor(), terms, openPal, openSpecial, newTerminal, sel: () => sel, setSetting, P: () => P, showSide, openSitePreview };
+window.__nex = { runCmd, gh: () => ghAcc, refreshGh, openGhRepos, ghr, live, liveJoin, liveOpen, newTerminal: () => newTerminal(), updTest: (s) => { updState = s; $("#updDlg").hidden = false; renderUpdate(); }, openPath, openProject, run, useExtTheme, useIconTheme, tabs: () => allTabs(), groups: () => [...groups.values()], layout: () => editorLayout.serialize(editorLayoutTree), activeId: () => activeGroup().activeId, previewId: () => activeGroup().previewId, ed: currentEditor(), terms, openPal, openSpecial, newTerminal, sel: () => sel, setSetting, P: () => P, showSide, openSitePreview };
 })().catch((err) => { document.body.innerHTML = `<pre style="color:#EF4444;padding:20px;white-space:pre-wrap">NEXCODE:\n${String((err && err.stack) || err)}</pre>`; });

@@ -15,6 +15,7 @@ const textcodec = require('./textcodec');
 const report = require('./report');
 const recovery = require('./recovery');
 const sync = require('./sync');
+const github = require('./github');
 const db = require('./db');
 const live = require('./live');
 // erros guardados para o "Relatar problema" (o monitor não muda o comportamento normal do Electron)
@@ -177,6 +178,7 @@ app.whenReady().then(() => {
   ai.init(app.getPath('userData'));
   recovery.init(app.getPath('userData'));
   db.init(app.getPath('userData'), safeStorage);
+  github.init(app.getPath('userData'), safeStorage);
   live.init(send, app.getPath('userData'));
   exttools.init(app.getPath('userData'));
   pyintel.init(app.getPath('userData'), (st) => send('py:status', st));
@@ -542,7 +544,7 @@ ipcMain.handle('runtime:exec', async (_e, cmd, cwd, timeout) => run(cmd, { cwd, 
 function execFileResult(file, args, opts = {}) {
   return new Promise((resolve) => {
     // GIT_TERMINAL_PROMPT=0: sem credencial salva o git falha com mensagem em vez de travar esperando senha no console invisível
-    execFile(file, args, { cwd: opts.cwd, timeout: opts.timeout || 15000, windowsHide: true, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (err, stdout, stderr) => {
+    execFile(file, args, { cwd: opts.cwd, timeout: opts.timeout || 15000, windowsHide: true, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...(opts.env || {}) } }, (err, stdout, stderr) => {
       resolve({ ok: !err, code: err?.code ?? 0, missing: err?.code === 'ENOENT', stdout: String(stdout || ''), stderr: String(stderr || '') });
     });
   });
@@ -558,11 +560,12 @@ function isGitHubRemote(value) {
 }
 async function scmStatus(root) {
   const cwd = scmRoot(root);
-  const [repo, auth] = await Promise.all([
+  const [repo, tok] = await Promise.all([
     execFileResult('git', ['-C', cwd, 'rev-parse', '--show-toplevel']),
-    execFileResult('gh', ['auth', 'status', '--hostname', 'github.com'])
+    github.token().catch(() => ({ token: '' }))
   ]);
-  const base = { gitAvailable: !repo.missing, ghInstalled: !auth.missing, authenticated: auth.ok, remoteGithub: false, connected: false, repo: false, branch: '', files: [] };
+  const auth = { ok: !!tok.token };
+  const base = { gitAvailable: !repo.missing, ghInstalled: true, authenticated: auth.ok, remoteGithub: false, connected: false, repo: false, branch: '', files: [] };
   if (!repo.ok) return base;
   // O projeto pode ser uma subpasta do repositório: o git status devolve caminhos a partir da raiz do repositório,
   // então limitamos o status à pasta do projeto ("-- .") e tiramos o prefixo para os caminhos ficarem relativos ao projeto.
@@ -590,7 +593,7 @@ async function scmStatus(root) {
   const [behind, ahead] = tracking.ok ? tracking.stdout.trim().split(/\s+/).map(Number) : [0, 0];
   return {
     ...base, repo: true, branch: branch.stdout.trim() || 'HEAD', files, remoteGithub, connected: auth.ok && remoteGithub,
-    hasRemote: remoteUrls.length > 0, upstream: tracking.ok, ahead: ahead || 0, behind: behind || 0
+    hasRemote: remoteUrls.length > 0, remoteUrl: remoteUrls[0] || '', upstream: tracking.ok, ahead: ahead || 0, behind: behind || 0
   };
 }
 function scmFile(root, rel) {
@@ -677,10 +680,25 @@ ipcMain.handle('scm:sync', async (_e, root, action) => {
     const names = remotes.stdout.split(/\r?\n/).filter(Boolean);
     args = ['-C', cwd, 'push', '-u', names.includes('origin') ? 'origin' : names[0], state.branch];
   }
-  const result = await execFileResult('git', args, { timeout: 180000 });
-  assertGitResult(result, action === 'push' ? 'O Git não conseguiu enviar os commits.' : 'O Git não conseguiu receber as alterações.');
+  const remoteName = args.includes('-u') ? args[args.indexOf('-u') + 1] : (await execFileResult('git', ['-C', cwd, 'config', '--get', `branch.${state.branch}.remote`])).stdout.trim() || 'origin';
+  const remoteUrl = (await execFileResult('git', ['-C', cwd, 'remote', 'get-url', remoteName])).stdout.trim();
+  const result = await execFileResult('git', args, { timeout: 180000, env: await github.gitEnv(remoteUrl) });
+  if (!result.ok) gitSyncError(result, action, remoteUrl);
   return true;
 });
+// erros de push/pull traduzidos para o que a pessoa pode fazer
+function gitSyncError(result, action, remoteUrl) {
+  const msg = (result.stderr || result.stdout || '').trim();
+  if (/could not read Username|Authentication failed|terminal prompts disabled|invalid username or password|403|denied to|Permission to .* denied/i.test(msg)) throw new Error(/github\.com/i.test(remoteUrl) ? 'NEX_GH_AUTH' : 'NEX_GIT_AUTH');
+  if (/Could not resolve host|unable to access.*(timed out|Failed to connect)/i.test(msg)) throw new Error('NEX_GIT_OFFLINE');
+  if (/Repository not found|does not appear to be a git repository/i.test(msg)) throw new Error('NEX_GIT_NOREPO');
+  if (/\[rejected\]|non-fast-forward|fetch first|Updates were rejected/i.test(msg)) throw new Error('NEX_GIT_BEHIND');
+  if (/Not possible to fast-forward|diverging|have diverged/i.test(msg)) throw new Error('NEX_GIT_DIVERGED');
+  if (/would be overwritten|Please commit your changes or stash/i.test(msg)) throw new Error('NEX_DIRTY');
+  if (/no tracking information|There is no tracking/i.test(msg)) throw new Error('NEX_GIT_NO_UPSTREAM');
+  if (/Permission denied \(publickey\)/i.test(msg)) throw new Error('NEX_GIT_SSH');
+  throw new Error(msg.split('\n').filter(Boolean).pop() || (action === 'push' ? 'O Git não conseguiu enviar os commits.' : 'O Git não conseguiu receber as alterações.'));
+}
 /* ---------- Clonar do GitHub e publicar projeto no GitHub ---------- */
 function repoNameFromUrl(url) { return (String(url).trim().replace(/\/+$/, '').replace(/\.git$/i, '').split(/[/:]/).pop() || 'repositorio').replace(/[^\w.-]/g, '-'); }
 function normalizeCloneUrl(raw) {
@@ -692,13 +710,15 @@ function normalizeCloneUrl(raw) {
   const m = /^https?:\/\/github\.com\/([^/\s]+)\/([^/\s?#]+)/i.exec(u);
   return m ? `https://github.com/${m[1]}/${m[2].replace(/\.git$/i, '')}.git` : u;
 }
-ipcMain.handle('git:clone', async (_e, raw, parent) => {
+ipcMain.handle('git:clone', async (_e, raw, parent, opts = {}) => {
   const url = normalizeCloneUrl(raw);
   const base = scmRoot(parent);
   let name = repoNameFromUrl(url), dest = path.join(base, name), n = 2;
+  fs.mkdirSync(base, { recursive: true });
   while (fs.existsSync(dest)) dest = path.join(base, `${name}-${n++}`);
+  const authEnv = await github.gitEnv(url);
   return new Promise((resolve, reject) => {
-    const child = require('child_process').spawn('git', ['clone', '--progress', url, dest], { windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+    const child = require('child_process').spawn('git', ['clone', '--progress', url, dest], { windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...authEnv } });
     let err = '';
     child.stderr.on('data', (d) => {
       const text = String(d); err = (err + text).slice(-4000);
@@ -718,9 +738,7 @@ ipcMain.handle('git:publish', async (_e, root, opts = {}) => {
   const cwd = scmRoot(root);
   const name = String(opts.name || '').trim().replace(/\s+/g, '-').replace(/[^\w.-]/g, '');
   if (!name) throw new Error('Escolha um nome para o repositório.');
-  const gh = await execFileResult('gh', ['auth', 'status', '--hostname', 'github.com']);
-  if (gh.missing) throw new Error('NEX_NO_GH');
-  if (!gh.ok) throw new Error('NEX_GH_LOGIN');
+  if (!(await github.token()).token) throw new Error('NEX_GH_LOGIN');
   const repo = await execFileResult('git', ['-C', cwd, 'rev-parse', '--show-toplevel']);
   if (repo.missing) throw new Error('NEX_NO_GIT');
   if (!repo.ok) assertGitResult(await execFileResult('git', ['-C', cwd, 'init', '-b', 'main']), 'O Git não conseguiu criar o repositório.');
@@ -729,19 +747,17 @@ ipcMain.handle('git:publish', async (_e, root, opts = {}) => {
   if (!head.ok) {
     assertGitResult(await execFileResult('git', ['-C', cwd, 'add', '-A']), 'O Git não conseguiu preparar os arquivos.');
     const c = await execFileResult('git', ['-C', cwd, 'commit', '-m', opts.message || 'Primeiro commit'], { timeout: 120000 });
-    if (!c.ok && /Please tell me who you are|user\.email|user\.name/i.test(c.stderr + c.stdout)) throw new Error('NEX_GIT_IDENTITY');
+    if (!c.ok && isIdentityError(c)) throw new Error('NEX_GIT_IDENTITY');
     assertGitResult(c, 'O Git não conseguiu criar o primeiro commit.');
   }
   const remotes = await execFileResult('git', ['-C', cwd, 'remote']);
   if (remotes.stdout.split(/\r?\n/).includes('origin')) throw new Error('NEX_HAS_ORIGIN');
-  const args = ['repo', 'create', name, opts.private === false ? '--public' : '--private', '--source', cwd, '--remote', 'origin', '--push'];
-  if (opts.description) args.push('--description', String(opts.description).slice(0, 300));
-  const r = await execFileResult('gh', args, { cwd, timeout: 300000 });
-  if (!r.ok) {
-    if (/already exists|Name already exists/i.test(r.stderr)) throw new Error('NEX_REPO_EXISTS');
-    throw new Error((r.stderr || r.stdout || 'O GitHub não conseguiu criar o repositório.').trim().split('\n').pop());
-  }
-  return (/(https:\/\/github\.com\/[^\s]+)/.exec(r.stdout + '\n' + r.stderr)?.[1] || '').replace(/\.git$/, '');
+  const created = await github.createRepo({ name, description: opts.description, priv: opts.private !== false });
+  assertGitResult(await execFileResult('git', ['-C', cwd, 'remote', 'add', 'origin', created.clone]), 'O Git não conseguiu ligar o repositório.');
+  const branch = (await execFileResult('git', ['-C', cwd, 'branch', '--show-current'])).stdout.trim() || 'main';
+  const push = await execFileResult('git', ['-C', cwd, 'push', '-u', 'origin', branch], { timeout: 300000, env: await github.gitEnv(created.clone) });
+  if (!push.ok) gitSyncError(push, 'push', created.clone);
+  return created.url;
 });
 /* contexto para a IA escrever a mensagem do commit: o que está preparado (staged) e o estilo dos últimos commits */
 ipcMain.handle('scm:commitContext', async (_e, root) => {
@@ -788,35 +804,90 @@ ipcMain.handle('scm:checkout', async (_e, root, name, opts = {}) => {
 /* Pull Request no GitHub: envia a branch (se precisar) e abre o PR com o GitHub CLI */
 ipcMain.handle('git:pr', async (_e, root, opts = {}) => {
   const cwd = scmRoot(root);
-  const gh = await execFileResult('gh', ['auth', 'status', '--hostname', 'github.com']);
-  if (gh.missing) throw new Error('NEX_NO_GH');
-  if (!gh.ok) throw new Error('NEX_GH_LOGIN');
+  if (!(await github.token()).token) throw new Error('NEX_GH_LOGIN');
   const branch = (await execFileResult('git', ['-C', cwd, 'branch', '--show-current'])).stdout.trim();
   const base = String(opts.base || '').trim();
   if (!branch) throw new Error('NEX_BAD_BRANCH');
   if (base && branch === base) throw new Error('NEX_PR_SAME');
-  const existing = await execFileResult('gh', ['pr', 'view', '--json', 'url', '-q', '.url'], { cwd, timeout: 30000 });
-  if (existing.ok && /^https:\/\//.test(existing.stdout.trim())) return { url: existing.stdout.trim(), existed: true };
+  const remoteUrl = (await execFileResult('git', ['-C', cwd, 'remote', 'get-url', 'origin'])).stdout.trim();
+  const m = /github\.com[/:]([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i.exec(remoteUrl);
+  if (!m) throw new Error('NEX_PR_NOT_GITHUB');
+  const full = `${m[1]}/${m[2]}`;
   const up = await execFileResult('git', ['-C', cwd, 'rev-parse', '--abbrev-ref', '@{upstream}']);
-  const push = await execFileResult('git', ['-C', cwd, 'push', ...(up.ok ? [] : ['-u', 'origin', 'HEAD'])], { timeout: 300000 });
-  if (!push.ok) throw new Error((push.stderr || 'O Git não conseguiu enviar a branch.').trim().split('\n').pop());
-  const args = ['pr', 'create', '--title', String(opts.title || branch).slice(0, 250), '--body', String(opts.body || '').slice(0, 60000), '--head', branch];
-  if (base) args.push('--base', base);
-  if (opts.draft) args.push('--draft');
-  const r = await execFileResult('gh', args, { cwd, timeout: 120000 });
-  if (!r.ok) throw new Error((r.stderr || r.stdout || 'O GitHub não conseguiu criar o Pull Request.').trim().split('\n').pop());
-  return { url: (/(https:\/\/github\.com\/\S+)/.exec(r.stdout + '\n' + r.stderr)?.[1] || '').trim(), existed: false };
+  const push = await execFileResult('git', ['-C', cwd, 'push', ...(up.ok ? [] : ['-u', 'origin', 'HEAD'])], { timeout: 300000, env: await github.gitEnv(remoteUrl) });
+  if (!push.ok) gitSyncError(push, 'push', remoteUrl);
+  const open = await github.api(`/repos/${full}/pulls?state=open&head=${encodeURIComponent(m[1] + ':' + branch)}`).catch(() => []);
+  if (open[0]?.html_url) return { url: open[0].html_url, existed: true };
+  const baseBranch = base || (await github.api(`/repos/${full}`)).default_branch;
+  try {
+    const pr = await github.api(`/repos/${full}/pulls`, { method: 'POST', body: { title: String(opts.title || branch).slice(0, 250), body: String(opts.body || '').slice(0, 60000), head: branch, base: baseBranch, draft: !!opts.draft } });
+    return { url: pr.html_url, existed: false };
+  } catch (err) {
+    const why = JSON.stringify(err.data?.errors || err.data || '');
+    if (/No commits between/i.test(why)) throw new Error('NEX_PR_EMPTY');
+    throw new Error(err.data?.errors?.[0]?.message || err.message);
+  }
 });
-ipcMain.handle('scm:commit', async (_e, root, message) => {
+const isIdentityError = (r) => /Please tell me who you are|unable to auto-detect email|empty ident name|user\.email|user\.name/i.test(r.stderr + r.stdout);
+ipcMain.handle('scm:commit', async (_e, root, message, opts = {}) => {
   const cwd = scmRoot(root), text = typeof message === 'string' ? message.trim() : '';
   if (!text) throw new Error('A mensagem do commit não pode ficar vazia.');
   const state = await scmStatus(cwd);
   if (!state.repo) throw new Error('A pasta aberta não é um repositório Git.');
   // Commit é local: não depende de GitHub. A conta do GitHub só é necessária para enviar (push) ou receber (pull).
-  if (!state.files.some((file) => file.staged)) throw new Error('Prepare pelo menos uma alteração antes do commit.');
+  if (/U/.test(state.files.map((f) => f.code).join('')) || state.files.some((f) => f.code === 'AA' || f.code === 'DD')) throw new Error('NEX_GIT_CONFLICT');
+  if (!state.files.some((file) => file.staged)) {
+    // nada preparado: como no VS Code, faz o commit de todas as alterações do projeto
+    if (!opts.all || !state.files.length) throw new Error('NEX_NOTHING_STAGED');
+    assertGitResult(await execFileResult('git', ['-C', cwd, 'add', '-A', '--', '.'], { timeout: 60000 }), 'O Git não conseguiu preparar os arquivos.');
+  }
   const result = await execFileResult('git', ['-C', cwd, 'commit', '-m', text], { timeout: 120000 });
+  if (!result.ok && isIdentityError(result)) throw new Error('NEX_GIT_IDENTITY');
+  if (!result.ok && /hook/i.test(result.stderr)) throw new Error('NEX_GIT_HOOK:' + (result.stderr || result.stdout).trim().split('\n').slice(-3).join(' '));
   assertGitResult(result, 'O Git não conseguiu criar o commit.');
   return true;
+});
+/* nome e e-mail que o Git grava nos commits (configuração global do Git neste computador) */
+ipcMain.handle('git:identity', async (_e, root) => {
+  const args = root && fs.existsSync(root) ? ['-C', root] : [];
+  const [n, e] = await Promise.all([execFileResult('git', [...args, 'config', 'user.name']), execFileResult('git', [...args, 'config', 'user.email'])]);
+  return { name: n.stdout.trim(), email: e.stdout.trim() };
+});
+ipcMain.handle('git:setIdentity', async (_e, name, email) => {
+  const n = String(name || '').trim().slice(0, 100), em = String(email || '').trim().slice(0, 200);
+  if (!n || !/^[^\s@]+@[^\s@]+$/.test(em)) throw new Error('NEX_GIT_IDENTITY_BAD');
+  assertGitResult(await execFileResult('git', ['config', '--global', 'user.name', n]), 'Não consegui salvar o nome no Git.');
+  assertGitResult(await execFileResult('git', ['config', '--global', 'user.email', em]), 'Não consegui salvar o e-mail no Git.');
+  return true;
+});
+/* ---------- Conta do GitHub ---------- */
+const ghErr = (fn) => async (...a) => { try { return await fn(...a); } catch (err) { throw new Error(err?.message || String(err)); } };
+ipcMain.handle('gh:account', ghErr((_e, force) => github.account(!!force)));
+ipcMain.handle('gh:login', ghErr((_e, token) => github.login(token)));
+ipcMain.handle('gh:logout', () => github.logout());
+ipcMain.handle('gh:useGh', ghErr(() => github.useGh()));
+ipcMain.handle('gh:repos', ghErr(() => github.repos()));
+/* pastas já clonadas: procura repositórios Git até 2 níveis abaixo das pastas indicadas e devolve o endereço do origin */
+ipcMain.handle('gh:localClones', async (_e, bases) => {
+  const out = {};
+  const seen = new Set();
+  const check = async (dir) => {
+    if (seen.has(dir) || !fs.existsSync(path.join(dir, '.git'))) return;
+    seen.add(dir);
+    const r = await execFileResult('git', ['-C', dir, 'remote', 'get-url', 'origin']);
+    const m = /github\.com[/:]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/i.exec(r.stdout.trim());
+    if (m && !out[m[1].toLowerCase()]) out[m[1].toLowerCase()] = dir;
+  };
+  for (const base of (Array.isArray(bases) ? bases : []).slice(0, 6)) {
+    if (typeof base !== 'string' || !path.isAbsolute(base) || !fs.existsSync(base)) continue;
+    let level1 = [];
+    try { level1 = fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('.')).slice(0, 400); } catch {}
+    for (const d of level1) {
+      const p1 = path.join(base, d.name); await check(p1);
+      if (!seen.has(p1)) { try { for (const d2 of fs.readdirSync(p1, { withFileTypes: true }).filter((x) => x.isDirectory() && !x.name.startsWith('.') && x.name !== 'node_modules').slice(0, 60)) await check(path.join(p1, d2.name)); } catch {} }
+    }
+  }
+  return out;
 });
 
 /* ---------- Terminais ---------- */
