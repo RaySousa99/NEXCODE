@@ -1,5 +1,5 @@
 // Ponte segura entre a interface e o sistema
-const { contextBridge, ipcRenderer, webUtils, clipboard } = require('electron');
+const { contextBridge, ipcRenderer, webUtils, clipboard, webFrame } = require('electron');
 
 contextBridge.exposeInMainWorld('nex', {
   info: () => ipcRenderer.invoke('app:info'),
@@ -114,12 +114,19 @@ contextBridge.exposeInMainWorld('nex', {
   gh: { account: (force) => ipcRenderer.invoke('gh:account', force), login: (token) => ipcRenderer.invoke('gh:login', token), logout: () => ipcRenderer.invoke('gh:logout'), useGh: () => ipcRenderer.invoke('gh:useGh'), repos: () => ipcRenderer.invoke('gh:repos'), localClones: (bases) => ipcRenderer.invoke('gh:localClones', bases) },
   cc: { save: (root) => ipcRenderer.invoke('cc:save', root), peek: (root) => ipcRenderer.invoke('cc:peek', root), restore: (root, opts) => ipcRenderer.invoke('cc:restore', root, opts), list: () => ipcRenderer.invoke('cc:list'), clear: (root) => ipcRenderer.invoke('cc:clear', root) },
   tun: { publish: (o) => ipcRenderer.invoke('tun:publish', o), unpublish: () => ipcRenderer.invoke('tun:unpublish'), list: () => ipcRenderer.invoke('tun:list'), machine: () => ipcRenderer.invoke('tun:machine') },
-  notes: { get: (scope) => ipcRenderer.invoke('notes:get', scope), save: (scope, data, from) => ipcRenderer.invoke('notes:save', scope, data, from), reload: (scope) => ipcRenderer.invoke('notes:reload', scope), watch: (root) => ipcRenderer.invoke('notes:watch', root), unwatch: (root) => ipcRenderer.invoke('notes:unwatch', root), todos: (root) => ipcRenderer.invoke('notes:todos', root), float: (scope, id, lang) => ipcRenderer.invoke('notes:float', scope, id, lang), lang: (l) => ipcRenderer.invoke('notes:lang', l), floatClose: (scope, id) => ipcRenderer.invoke('notes:floatClose', scope, id), onChange: (fn) => ipcRenderer.on('notes:changed', (_e, p) => fn(p)), onOpen: (fn) => ipcRenderer.on('notes:open', (_e, p) => fn(p)), onReminder: (fn) => ipcRenderer.on('notes:reminder', (_e, p) => fn(p)) },
+  notes: { get: (scope) => ipcRenderer.invoke('notes:get', scope), save: (scope, data, from) => ipcRenderer.invoke('notes:save', scope, data, from), reload: (scope) => ipcRenderer.invoke('notes:reload', scope), watch: (root) => ipcRenderer.invoke('notes:watch', root), unwatch: (root) => ipcRenderer.invoke('notes:unwatch', root), todos: (root) => ipcRenderer.invoke('notes:todos', root), float: (scope, id, lang) => ipcRenderer.invoke('notes:float', scope, id, lang), lang: (l, ac) => ipcRenderer.invoke('notes:lang', l, ac), floatClose: (scope, id) => ipcRenderer.invoke('notes:floatClose', scope, id), onChange: (fn) => ipcRenderer.on('notes:changed', (_e, p) => fn(p)), onOpen: (fn) => ipcRenderer.on('notes:open', (_e, p) => fn(p)), onReminder: (fn) => ipcRenderer.on('notes:reminder', (_e, p) => fn(p)) },
   sync: { enable: (content) => ipcRenderer.invoke('sync:enable', content), push: (id, content) => ipcRenderer.invoke('sync:push', id, content), pull: (id) => ipcRenderer.invoke('sync:pull', id) },
   live: { start: (o) => ipcRenderer.invoke('live:start', o), stop: () => ipcRenderer.invoke('live:stop'), info: () => ipcRenderer.invoke('live:info'), tunnel: () => ipcRenderer.invoke('live:tunnel'), kick: (id) => ipcRenderer.invoke('live:kick', id), hostSend: (to, msg) => ipcRenderer.invoke('live:hostSend', to, msg), join: (link, name) => ipcRenderer.invoke('live:join', link, name), guestSend: (msg) => ipcRenderer.invoke('live:guestSend', msg), leave: () => ipcRenderer.invoke('live:leave'), onMsg: (fn) => ipcRenderer.on('live:msg', (_e, m) => fn(m)), onEvent: (fn) => ipcRenderer.on('live:event', (_e, m) => fn(m)) },
   db: { list: () => ipcRenderer.invoke('db:list'), save: (c) => ipcRenderer.invoke('db:save', c), remove: (id) => ipcRenderer.invoke('db:remove', id), connect: (c) => ipcRenderer.invoke('db:connect', c), close: (id) => ipcRenderer.invoke('db:close', id), tables: (id) => ipcRenderer.invoke('db:tables', id), rows: (id, t, o) => ipcRenderer.invoke('db:rows', id, t, o), query: (id, sql) => ipcRenderer.invoke('db:query', id, sql), update: (id, t, k, c) => ipcRenderer.invoke('db:update', id, t, k, c), insert: (id, t, v) => ipcRenderer.invoke('db:insert', id, t, v), remove_row: (id, t, k) => ipcRenderer.invoke('db:delete', id, t, k) },
   tests: { run: (root, cmd) => ipcRenderer.invoke('tests:run', root, cmd), stop: () => ipcRenderer.invoke('tests:stop') },
   keys: { readVscode: () => ipcRenderer.invoke('keys:readVscode') },
+  // corretor ortográfico embutido (o mesmo do sublinhado vermelho); sem dicionário carregado, nada conta como errado
+  spell: {
+    lang: (l) => ipcRenderer.invoke('spell:lang', l),
+    check: (w) => { try { return webFrame.isWordMisspelled(String(w)); } catch { return false; } },
+    suggest: (w) => { try { return webFrame.getWordSuggestions(String(w)); } catch { return []; } }
+  },
+  exportFile: { txt: (text, name) => ipcRenderer.invoke('export:txt', text, name), pdf: (html, name) => ipcRenderer.invoke('export:pdf', html, name), show: (file) => ipcRenderer.invoke('export:show', file) },
   recovery: {
     put: (entry) => ipcRenderer.invoke('recovery:put', entry),
     drop: (key) => ipcRenderer.invoke('recovery:drop', key),

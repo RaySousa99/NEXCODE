@@ -86,6 +86,125 @@
   ];
 
   /* ---------- interface ---------- */
+  /* ---------- /prompts: os melhores prompts para usar em outra IA ---------- */
+  const PROMPT_AIS = [
+    { id: 'chatgpt', n: 'ChatGPT', k: 'chat' }, { id: 'claude', n: 'Claude', k: 'chat' }, { id: 'gemini', n: 'Gemini', k: 'chat' },
+    { id: 'copilot', n: 'Microsoft Copilot', k: 'chat' }, { id: 'deepseek', n: 'DeepSeek', k: 'chat' }, { id: 'grok', n: 'Grok', k: 'chat' },
+    { id: 'perplexity', n: 'Perplexity', k: 'chat' }, { id: 'midjourney', n: 'Midjourney', k: 'img' }, { id: 'dalle', n: 'DALL·E', k: 'img' },
+    { id: 'leonardo', n: 'Leonardo.Ai', k: 'img' }, { id: 'sd', n: 'Stable Diffusion', k: 'img' }, { id: 'runway', n: 'Runway', k: 'video' },
+    { id: 'sora', n: 'Sora', k: 'video' }, { id: 'suno', n: 'Suno', k: 'music' }
+  ];
+  const PROMPT_THEMES = ['prog', 'sites', 'marketing', 'social', 'texto', 'estudos', 'negocios', 'produtividade', 'atendimento', 'imagens', 'videos', 'musica', 'jogos', 'carreira'];
+  const REQ = {
+    pt: {
+      kind: { chat: 'assistente de conversa', img: 'gerador de imagens', video: 'gerador de vídeo', music: 'gerador de música' },
+      hint: { chat: '', img: ' (descreva o assunto, estilo, luz, enquadramento e cores; no Midjourney, coloque os parâmetros como --ar e --v no fim)', video: ' (descreva a cena, o movimento da câmera, a duração e o estilo)', music: ' (diga o gênero, o clima, os instrumentos, o andamento e o tema da letra)' },
+      text: (ai, kind, hint, theme, detail) => `Crie 10 prompts prontos e de alta qualidade para eu usar no ${ai} (${kind}) sobre o tema "${theme}"${detail ? `, com foco em: ${detail}` : ''}.
+
+Regras:
+- Adapte cada prompt ao jeito que o ${ai} funciona melhor${hint}.
+- Cada prompt deve ser completo e específico: papel e contexto, a tarefa, os detalhes importantes e o formato da resposta. Use [colchetes] no que a pessoa deve trocar, como [nome do produto].
+- Vá do mais simples ao mais avançado, sem repetir a mesma ideia.
+
+Responda exatamente neste formato, sem introdução:
+### 1. Título curto do prompt
+Para que serve: uma frase.
+\`\`\`text
+o prompt completo
+\`\`\`
+(repita até o 10)
+
+## Dicas para o ${ai}
+- três dicas curtas para tirar o melhor dele.
+
+Escreva tudo em português do Brasil.`
+    },
+    en: {
+      kind: { chat: 'chat assistant', img: 'image generator', video: 'video generator', music: 'music generator' },
+      hint: { chat: '', img: ' (describe subject, style, lighting, framing and colors; for Midjourney, put parameters like --ar and --v at the end)', video: ' (describe the scene, camera movement, length and style)', music: ' (state genre, mood, instruments, tempo and lyric theme)' },
+      text: (ai, kind, hint, theme, detail) => `Write 10 ready-to-use, high-quality prompts for me to use in ${ai} (${kind}) about "${theme}"${detail ? `, focused on: ${detail}` : ''}.
+
+Rules:
+- Tailor each prompt to how ${ai} works best${hint}.
+- Each prompt must be complete and specific: role and context, the task, the important details and the answer format. Use [brackets] for what the person should replace, like [product name].
+- Go from simple to advanced, without repeating ideas.
+
+Answer exactly in this format, with no introduction:
+### 1. Short prompt title
+What it is for: one sentence.
+\`\`\`text
+the full prompt
+\`\`\`
+(repeat up to 10)
+
+## Tips for ${ai}
+- three short tips to get the best out of it.
+
+Write everything in English.`
+    },
+    es: {
+      kind: { chat: 'asistente de conversación', img: 'generador de imágenes', video: 'generador de video', music: 'generador de música' },
+      hint: { chat: '', img: ' (describe el tema, estilo, luz, encuadre y colores; en Midjourney, pon parámetros como --ar y --v al final)', video: ' (describe la escena, el movimiento de cámara, la duración y el estilo)', music: ' (indica género, ambiente, instrumentos, tempo y tema de la letra)' },
+      text: (ai, kind, hint, theme, detail) => `Crea 10 prompts listos y de alta calidad para usar en ${ai} (${kind}) sobre el tema "${theme}"${detail ? `, con foco en: ${detail}` : ''}.
+
+Reglas:
+- Adapta cada prompt a cómo ${ai} funciona mejor${hint}.
+- Cada prompt debe ser completo y específico: rol y contexto, la tarea, los detalles importantes y el formato de la respuesta. Usa [corchetes] en lo que la persona debe cambiar, como [nombre del producto].
+- Ve de lo más simple a lo más avanzado, sin repetir ideas.
+
+Responde exactamente en este formato, sin introducción:
+### 1. Título corto del prompt
+Para qué sirve: una frase.
+\`\`\`text
+el prompt completo
+\`\`\`
+(repite hasta el 10)
+
+## Consejos para ${ai}
+- tres consejos cortos para sacarle el máximo provecho.
+
+Escribe todo en español.`
+    }
+  };
+  function promptsRequest(aiId, themeName, detail, lang) {
+    const ai = PROMPT_AIS.find((x) => x.id === aiId) || PROMPT_AIS[0];
+    const R = REQ[String(lang || 'pt').slice(0, 2)] || REQ.pt;
+    return R.text(ai.n, R.kind[ai.k], R.hint[ai.k], themeName, String(detail || '').trim().slice(0, 300));
+  }
+  /* texto simples (.txt): sem marcações de Markdown, prompts separados por linha em branco */
+  function promptsTxt(text, meta) {
+    const out = [];
+    let code = false;
+    for (const raw of String(text || '').replace(/\r\n/g, '\n').split('\n')) {
+      if (/^\s*```/.test(raw)) { code = !code; out.push(''); continue; }
+      if (code) { out.push(raw); continue; }
+      const h = raw.match(/^(#{1,4})\s+(.*)$/);
+      const line = (h ? h[2] : raw).replace(/\*\*([^*]+)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1');
+      if (h) { out.push('', line, '-'.repeat(Math.min(60, line.length))); } else out.push(line);
+    }
+    const head = [meta.title, meta.sub, '='.repeat(Math.min(60, Math.max(meta.title.length, 10))), ''];
+    return (head.join('\n') + '\n' + out.join('\n')).replace(/\n{3,}/g, '\n\n').trim() + '\n';
+  }
+  /* página para o PDF (mesmo Markdown da conversa, sem os botões) */
+  function promptsHtml(text, meta) {
+    const body = markdown(text).replace(/<div class="ai-code-bar">[\s\S]*?<\/div>/g, '');
+    return `<!DOCTYPE html><html lang="${escHtml(meta.lang || 'pt-BR')}"><head><meta charset="utf-8"><title>${escHtml(meta.title)}</title><style>
+      body{margin:0;font:11pt/1.55 "Segoe UI",system-ui,-apple-system,sans-serif;color:#1c2230;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+      header{padding:4px 0 14px;border-bottom:2px solid #2563eb;margin-bottom:8px}
+      .k{margin:0;font-size:8.5pt;letter-spacing:.04em;color:#5b6577}
+      h1{margin:4px 0 2px;font-size:20pt;line-height:1.2;color:#0f172a}
+      .m{margin:0;color:#5b6577;font-size:9.5pt}
+      h4{font-size:12pt;margin:18px 0 2px;color:#0f172a;break-after:avoid}
+      p{margin:4px 0}
+      .ai-code{break-inside:avoid;margin:6px 0 4px}
+      pre{margin:0;padding:10px 12px;background:#f3f5f9;border-left:3px solid #2563eb;border-radius:4px;white-space:pre-wrap;overflow-wrap:anywhere;font:10pt/1.5 Consolas,"Cascadia Mono",monospace;color:#1c2230}
+      code{font-family:Consolas,"Cascadia Mono",monospace}
+      ul,ol{margin:4px 0;padding-left:20px}
+      a{color:#2563eb}
+      footer{margin-top:22px;padding-top:8px;border-top:1px solid #d8dde6;color:#8a93a3;font-size:8.5pt}
+    </style></head><body><header><p class="k">NEXCODE · NEX IA</p><h1>${escHtml(meta.title)}</h1><p class="m">${escHtml(meta.sub)}</p></header><main>${body}</main><footer>${escHtml(meta.foot || '')}</footer></body></html>`;
+  }
+
   let A = null; // API do app (passada no init)
   const state = { display: [], messages: [], busy: false, streamId: null, status: null, usage: { input: 0, output: 0 }, pendingApprovals: new Map() };
   const listeners = new Map();
@@ -260,18 +379,21 @@
     });
   }
 
-  async function send(text, { context = true } = {}) {
+  async function send(text, { context = true, display = '', prompts = null } = {}) {
     text = String(text || '').trim();
     if (!text || state.busy) return;
     if (!active().prov) { render(); return; }
+    // /prompts: antes de pedir, a pessoa escolhe a IA e o tema
+    const slash = text.match(/^\/prompts\b\s*([\s\S]*)$/i);
+    if (slash && !prompts) { openPromptPick(slash[1]); return; }
     const ctx = context && A.settings().aiContext !== false ? A.editorContext() : null;
     let full = text;
     if (ctx?.selection) full += `\n\n[Seleção em ${ctx.file}, linhas ${ctx.selStart}–${ctx.selEnd}]\n\`\`\`\n${ctx.selection}\n\`\`\``;
     else if (ctx?.file && ctx.text != null && ctx.text.length < 60000) full += `\n\n[Arquivo aberto: ${ctx.file} — cursor na linha ${ctx.line}]\n\`\`\`\n${ctx.text}\n\`\`\``;
     const startLen = state.messages.length;
-    state.display.push({ role: 'user', text, ctxLabel: ctx?.selection ? t('ai.ctxSel', { f: ctx.file }) : ctx?.file ? ctx.file : '' });
+    state.display.push({ role: 'user', text: display || text, ctxLabel: ctx?.selection ? t('ai.ctxSel', { f: ctx.file }) : ctx?.file ? ctx.file : '' });
     state.messages.push({ role: 'user', content: [{ type: 'text', text: full }] });
-    const reply = { role: 'assistant', parts: [], live: true };
+    const reply = { role: 'assistant', parts: [], live: true, prompts };
     state.display.push(reply);
     state.busy = true; state.stopRequested = false; render(true);
     try {
@@ -329,7 +451,54 @@
     if (state.streamId) A.nex.ai.abort(state.streamId);
     for (const item of state.display) for (const p of item.parts || []) if (p.status === 'pending') { p.resolve?.(false); }
   }
-  function newChat() { if (state.busy) stop(); state.display = []; state.messages = []; state.usage = { input: 0, output: 0 }; render(); }
+  function newChat() { if (state.busy) stop(); state.display = []; state.messages = []; state.usage = { input: 0, output: 0 }; state.pick = null; render(); }
+  const aiName = (id) => PROMPT_AIS.find((x) => x.id === id)?.n || id;
+  function openPromptPick(detail = '') {
+    state.pick = { ai: state.lastPick?.ai || '', theme: state.lastPick?.theme || '', detail: String(detail || '').trim() };
+    render(true);
+    setTimeout(() => A.container()?.querySelector('.aiq [data-aiq-ai]')?.focus(), 30);
+  }
+  function goPrompts() {
+    const pk = state.pick; if (!pk) return;
+    pk.detail = A.container()?.querySelector('#aiqDetail')?.value.trim() ?? pk.detail;
+    if (!pk.ai || !pk.theme) { pk.warn = true; render(true); return; }
+    const theme = t('aiq.th.' + pk.theme), lang = A.settings().lang || 'pt';
+    state.lastPick = { ai: pk.ai, theme: pk.theme };
+    state.pick = null;
+    send(promptsRequest(pk.ai, theme, pk.detail, lang), { context: false, display: `/prompts · ${aiName(pk.ai)} · ${theme}${pk.detail ? ' · ' + pk.detail : ''}`, prompts: { ai: pk.ai, theme: pk.theme, detail: pk.detail } });
+  }
+  function promptsMeta(item) {
+    const pr = item.prompts, lang = A.settings().lang || 'pt';
+    const loc = lang === 'en' ? 'en' : lang === 'es' ? 'es' : 'pt-BR';
+    const title = t('aiq.docTitle', { a: aiName(pr.ai), t: t('aiq.th.' + pr.theme) });
+    const sub = [pr.detail, new Date().toLocaleDateString(loc, { day: '2-digit', month: 'long', year: 'numeric' })].filter(Boolean).join(' · ');
+    const slug = (x) => String(x).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    return { title, sub, lang: loc, foot: t('aiq.foot'), name: `prompts-${slug(aiName(pr.ai))}-${slug(t('aiq.th.' + pr.theme))}` };
+  }
+  async function downloadPrompts(idx, kind) {
+    const item = state.display[idx]; if (!item?.prompts) return;
+    const text = item.parts.filter((p) => p.type === 'text').map((p) => p.text).join('\n\n');
+    const meta = promptsMeta(item);
+    try {
+      const file = kind === 'pdf' ? await A.nex.exportFile.pdf(promptsHtml(text, meta), meta.name) : await A.nex.exportFile.txt(promptsTxt(text, meta), meta.name);
+      if (file) A.toast(t('aiq.saved', { f: file.split(/[\\/]/).pop() }), 'ok');
+    } catch (err) { A.toast(A.errMsg(err), 'err'); }
+  }
+  function drawPick() {
+    const pk = state.pick; if (!pk) return '';
+    const chips = (list, attr, cur) => list.map(([id, label]) => `<button type="button" class="aiq-chip" ${attr}="${escHtml(id)}" aria-pressed="${cur === id}">${escHtml(label)}</button>`).join('');
+    const groups = [['chat', 'aiq.k.chat'], ['img', 'aiq.k.img'], ['video', 'aiq.k.video'], ['music', 'aiq.k.music']];
+    return `<div class="aiq" role="group" aria-label="/prompts">
+      <div class="aiq-head"><b>/prompts</b><span>${escHtml(t('aiq.intro'))}</span></div>
+      <div class="aiq-lab">${escHtml(t('aiq.which'))}</div>
+      ${groups.map(([k, lk]) => `<div class="aiq-sub">${escHtml(t(lk))}</div><div class="aiq-chips">${chips(PROMPT_AIS.filter((x) => x.k === k).map((x) => [x.id, x.n]), 'data-aiq-ai', pk.ai)}</div>`).join('')}
+      <div class="aiq-lab">${escHtml(t('aiq.theme'))}</div>
+      <div class="aiq-chips">${chips(PROMPT_THEMES.map((id) => [id, t('aiq.th.' + id)]), 'data-aiq-theme', pk.theme)}</div>
+      <input class="t" id="aiqDetail" maxlength="300" value="${escHtml(pk.detail)}" placeholder="${escHtml(t('aiq.detail'))}">
+      ${pk.warn && (!pk.ai || !pk.theme) ? `<div class="aiq-warn">${escHtml(t(!pk.ai ? 'aiq.needAi' : 'aiq.needTheme'))}</div>` : ''}
+      <div class="dj-row"><button class="btn sm pri" data-ai="aiqGo">${escHtml(t('aiq.go'))}</button><button class="btn sm" data-ai="aiqCancel">${escHtml(t('aiq.cancel'))}</button></div>
+    </div>`;
+  }
 
   /* ---------- desenho ---------- */
   let renderQueued = false;
@@ -343,6 +512,7 @@
     const st = state.status;
     const atBottom = (() => { const l = box.querySelector('.ai-log'); return !l || l.scrollHeight - l.scrollTop - l.clientHeight < 60; })();
     const prevInput = box.querySelector('#aiInput')?.value ?? '';
+    const prevDetail = box.querySelector('#aiqDetail')?.value; if (state.pick && prevDetail != null) state.pick.detail = prevDetail;
     const focused = document.activeElement?.id === 'aiInput';
     if (!st) { box.innerHTML = `<div class="ai"><div class="dj-muted">${escHtml(t('scm.loading'))}</div></div>`; return; }
     const S = A.settings();
@@ -382,11 +552,12 @@
     }
     const items = state.display.map((item, idx) => item.role === 'user'
       ? `<div class="ai-msg user"><div class="ai-bubble">${escHtml(item.text).replace(/\n/g, '<br>')}</div>${item.ctxLabel ? `<div class="ai-ctx">📎 ${escHtml(item.ctxLabel)}</div>` : ''}</div>`
-      : `<div class="ai-msg bot">${item.parts.map((p, pi) => drawPart(p, idx, pi)).join('') || (item.live ? `<div class="ai-thinking">${escHtml(t('ai.thinking'))}</div>` : '')}${item.live && item.parts.length && !item.parts.some((p) => p.status === 'pending') ? '<span class="ai-cursor"></span>' : ''}</div>`).join('');
+      : `<div class="ai-msg bot${item.prompts ? ' aiq-res' : ''}">${item.parts.map((p, pi) => drawPart(p, idx, pi)).join('') || (item.live ? `<div class="ai-thinking">${escHtml(t('ai.thinking'))}</div>` : '')}${item.live && item.parts.length && !item.parts.some((p) => p.status === 'pending') ? '<span class="ai-cursor"></span>' : ''}${item.prompts && !item.live && item.parts.some((p) => p.type === 'text' && p.text.trim()) ? `<div class="aiq-dl"><span>${escHtml(t('aiq.download'))}</span><button class="btn sm" data-aiq-dl="pdf" data-i="${idx}">PDF</button><button class="btn sm" data-aiq-dl="txt" data-i="${idx}">TXT</button></div>` : ''}</div>`).join('') + drawPick();
     const ctx = A.editorContext();
     box.innerHTML = `<div class="ai">${header}
       <div class="ai-log">${items || `<div class="ai-empty"><div class="ai-star big">✦</div><p>${escHtml(t('ai.hello'))}</p><div class="ai-suggest">${['ai.s1', 'ai.s2', 'ai.s3', 'ai.s4'].map((k) => `<button data-ai-suggest="${escHtml(t(k))}">${escHtml(t(k))}</button>`).join('')}</div></div>`}</div>
       <div class="ai-compose">${ctx?.file && S.aiContext !== false ? `<div class="ai-ctxline">📎 ${escHtml(ctx.selection ? t('ai.ctxSel', { f: ctx.file }) : ctx.file)}</div>` : ''}
+        <div class="ai-slash" hidden><button type="button" data-ai="slashPrompts"><b>/prompts</b><span>${escHtml(t('aiq.hint'))}</span></button></div>
         <textarea id="aiInput" rows="3" placeholder="${escHtml(t('ai.placeholder'))}">${escHtml(prevInput)}</textarea>
         <div class="ai-actions"><span class="ai-usage">${state.usage.input ? escHtml(t('ai.usage', { i: fmt(state.usage.input), o: fmt(state.usage.output) })) : ''}</span>${state.busy ? `<button class="btn sm" data-ai="stop">■ ${escHtml(t('ai.stop'))}</button>` : `<button class="btn sm pri" data-ai="send">${escHtml(t('ai.send'))}</button>`}</div></div>
     </div>`;
@@ -430,8 +601,21 @@
     if (code && el.closest('[data-ai-copy]')) { A.copy(code.querySelector('code').textContent); A.toast(t('ai.copied'), 'ok'); return; }
     if (code && el.closest('[data-ai-insert]')) { A.insert(code.querySelector('code').textContent); return; }
     const provBtn = el.closest('[data-ai-prov]'); if (provBtn) { state.openProv = state.openProv === provBtn.dataset.aiProv ? '' : provBtn.dataset.aiProv; state.keyError = ''; render(); return; }
+    const qa = el.closest('[data-aiq-ai]'), qt = el.closest('[data-aiq-theme]'), dl = el.closest('[data-aiq-dl]');
+    if ((qa || qt) && state.pick) {
+      state.pick.detail = A.container().querySelector('#aiqDetail')?.value ?? state.pick.detail;
+      if (qa) state.pick.ai = qa.dataset.aiqAi; else state.pick.theme = qt.dataset.aiqTheme;
+      render(true);
+      const sel = qa ? `[data-aiq-ai="${qa.dataset.aiqAi}"]` : `[data-aiq-theme="${qt.dataset.aiqTheme}"]`;
+      requestAnimationFrame(() => requestAnimationFrame(() => A.container()?.querySelector('.aiq ' + sel)?.focus()));
+      return;
+    }
+    if (dl) { downloadPrompts(+dl.dataset.i, dl.dataset.aiqDl); return; }
     const a = el.closest('[data-ai]')?.dataset.ai; if (!a) return;
     const box = A.container();
+    if (a === 'aiqGo') { goPrompts(); return; }
+    if (a === 'aiqCancel') { state.pick = null; render(true); box.querySelector('#aiInput')?.focus(); return; }
+    if (a === 'slashPrompts') { const i = box.querySelector('#aiInput'); i.value = ''; box.querySelector('.ai-slash').hidden = true; openPromptPick(); return; }
     if (a === 'send') { const input = box.querySelector('#aiInput'); const v = input.value; input.value = ''; send(v); }
     else if (a === 'stop') stop();
     else if (a === 'new') newChat();
@@ -455,12 +639,28 @@
     if (event.target.id === 'aiAuto') A.setSetting('aiAutoApply', event.target.checked);
     if (event.target.id === 'aiCtx') A.setSetting('aiContext', event.target.checked);
   }
+  const slashPartial = (v) => /^\/[a-z]*$/i.test(v) && '/prompts'.startsWith(v.toLowerCase()) && v.length > 1;
+  function onInput(event) {
+    if (event.target.id === 'aiqDetail' && state.pick) { state.pick.detail = event.target.value; return; }
+    if (event.target.id !== 'aiInput') return;
+    const hint = A.container()?.querySelector('.ai-slash');
+    if (hint) hint.hidden = !(event.target.value === '/' || slashPartial(event.target.value));
+  }
   function onKey(event) {
-    if (event.target.id === 'aiInput' && event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); const v = event.target.value; event.target.value = ''; send(v); }
+    if (event.target.id === 'aiqDetail' && event.key === 'Enter') { event.preventDefault(); goPrompts(); return; }
+    if (event.key === 'Escape' && state.pick && event.target.closest?.('.aiq')) { state.pick = null; render(true); return; }
+    if (event.target.id === 'aiInput' && event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      const v = event.target.value; event.target.value = '';
+      const hint = A.container()?.querySelector('.ai-slash'); if (hint) hint.hidden = true;
+      // "/pro" + Enter também abre o /prompts
+      if (slashPartial(v.trim()) || v.trim() === '/') { if (!active().prov) { render(); return; } openPromptPick(); return; }
+      send(v);
+    }
     if (event.target.id === 'aiKey' && event.key === 'Enter') A.container().querySelector('[data-ai="saveKey"]').click();
   }
 
-  const api = { init, send, stop, newChat, render, refreshStatus, onClick, onChange, onKey, isBusy: () => state.busy, hasKey: () => !!active().prov, activeProvider: () => active(), markdown, lineDiff, replaceOnce, TOOLS };
+  const api = { init, send, stop, newChat, render, refreshStatus, onClick, onChange, onKey, onInput, promptsRequest, promptsTxt, promptsHtml, PROMPT_AIS, PROMPT_THEMES, isBusy: () => state.busy, hasKey: () => !!active().prov, activeProvider: () => active(), markdown, lineDiff, replaceOnce, TOOLS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.NexAI = api;
 })(typeof window !== 'undefined' ? window : globalThis);

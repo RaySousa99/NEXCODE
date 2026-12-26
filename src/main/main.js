@@ -165,6 +165,8 @@ function createWindow() {
   if (process.argv.includes('--dev')) win.webContents.openDevTools({ mode: 'detach' });
   win.webContents.on('render-process-gone', (_e, d) => report.logError('janela', `a janela fechou sozinha: ${d.reason} (código ${d.exitCode})`));
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  // fechou o NEXCODE: os post-its em janela fecham junto e continuam marcados como abertos, para voltarem na próxima vez
+  win.on('close', () => { quitting = true; for (const fw of floats.values()) if (!fw.isDestroyed()) fw.close(); });
 }
 
 app.whenReady().then(() => {
@@ -887,7 +889,7 @@ function setFloatState(scope, id, patch) {
     notes.save(scope, data, 'float-state');
   } catch {}
 }
-let floatLang = 'pt';
+let floatLang = 'pt', floatAc = true;
 function openFloat(scope, id, lang) {
   if (lang) floatLang = String(lang).slice(0, 2);
   const key = floatKey(scope, id);
@@ -907,7 +909,7 @@ function openFloat(scope, id, lang) {
     webPreferences: { preload: path.join(__dirname, 'notes-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
   floats.set(key, fw);
-  fw.loadURL('nex://app/src/renderer/notes-float.html?scope=' + encodeURIComponent(scope) + '&id=' + encodeURIComponent(id) + '&lang=' + encodeURIComponent(floatLang));
+  fw.loadURL('nex://app/src/renderer/notes-float.html?scope=' + encodeURIComponent(scope) + '&id=' + encodeURIComponent(id) + '&lang=' + encodeURIComponent(floatLang) + '&ac=' + (floatAc ? 1 : 0));
   fw.once('ready-to-show', () => fw.showInactive ? fw.show() : fw.show());
   fw.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   fw.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -934,7 +936,39 @@ ipcMain.handle('notes:unwatch', (_e, root) => {
 });
 ipcMain.handle('notes:todos', (_e, root) => notes.todos(scmRoot(root)));
 ipcMain.handle('notes:float', (_e, scope, id, lang) => openFloat(scope, id, lang));
-ipcMain.handle('notes:lang', (_e, lang) => { floatLang = String(lang || 'pt').slice(0, 2); return true; });
+ipcMain.handle('notes:lang', (_e, lang, ac) => { floatLang = String(lang || 'pt').slice(0, 2); if (ac !== undefined) floatAc = !!ac; return true; });
+/* corretor ortográfico do Chromium no idioma da interface (sublinhado e correção automática do texto) */
+const SPELL_LANGS = { pt: ['pt-BR', 'pt'], en: ['en-US', 'en'], es: ['es-ES', 'es', 'es-419'] };
+ipcMain.handle('spell:lang', (_e, lang) => {
+  try {
+    const { session } = require('electron');
+    const ses = session.defaultSession, have = ses.availableSpellCheckerLanguages || [];
+    const want = (SPELL_LANGS[String(lang || 'pt').slice(0, 2)] || SPELL_LANGS.pt).filter((l) => !have.length || have.includes(l)).slice(0, 1);
+    if (want.length) ses.setSpellCheckerLanguages(want);
+    return want[0] || '';
+  } catch { return ''; }
+});
+/* salvar texto como .txt ou .pdf (ex.: os prompts gerados pela NEX IA) */
+const exportName = (name, ext) => (String(name || 'nexcode').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 80) || 'nexcode') + '.' + ext;
+ipcMain.handle('export:txt', async (_e, text, name) => {
+  const r = await dialog.showSaveDialog(win, { title: 'NEXCODE', defaultPath: path.join(app.getPath('documents'), exportName(name, 'txt')), filters: [{ name: 'Texto', extensions: ['txt'] }] });
+  if (r.canceled || !r.filePath) return null;
+  fs.writeFileSync(r.filePath, String(text).replace(/\r?\n/g, process.platform === 'win32' ? '\r\n' : '\n'), 'utf8');
+  return r.filePath;
+});
+ipcMain.handle('export:pdf', async (_e, html, name) => {
+  const r = await dialog.showSaveDialog(win, { title: 'NEXCODE', defaultPath: path.join(app.getPath('documents'), exportName(name, 'pdf')), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+  if (r.canceled || !r.filePath) return null;
+  // página escondida, sem scripts, só para imprimir o HTML em PDF
+  const pw = new BrowserWindow({ show: false, width: 900, height: 1200, webPreferences: { javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  try {
+    await pw.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(String(html)));
+    const pdf = await pw.webContents.printToPDF({ pageSize: 'A4', printBackground: true, margins: { top: 0.6, bottom: 0.6, left: 0.6, right: 0.6 } });
+    fs.writeFileSync(r.filePath, pdf);
+    return r.filePath;
+  } finally { if (!pw.isDestroyed()) pw.destroy(); }
+});
+ipcMain.handle('export:show', (_e, file) => { if (typeof file === 'string' && fs.existsSync(file)) shell.showItemInFolder(file); return true; });
 ipcMain.handle('notes:floatClose', (_e, scope, id) => { const w = floats.get(floatKey(scope, id)); if (w && !w.isDestroyed()) w.close(); return true; });
 ipcMain.handle('notes:floatSelfClose', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w && w !== win) w.close(); return true; });
 ipcMain.handle('notes:floatTop', (e, on) => {

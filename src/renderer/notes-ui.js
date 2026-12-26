@@ -3,9 +3,9 @@
 (function (root) {
   'use strict';
   const TXT = {
-    pt: { title: 'Título da nota', add: 'Nova tarefa… (Enter)', done: 'Concluídas', menu: 'Opções da nota', del: 'Excluir', edit: 'Editar (clique duplo)', star: 'Marcar como prioridade', due: 'Prazo e lembrete', link: 'Abrir no código', drag: 'Arrastar para mudar de lugar', color: 'Cor e importância', move: 'Mover para', todo: 'A fazer', doing: 'Fazendo', fin: 'Feito', pin: 'Fixar ao lado do editor', unpin: 'Tirar do lado do editor', float: 'Abrir em janela por cima de tudo', unfloat: 'Fechar a janela flutuante', dup: 'Duplicar nota', clear: 'Limpar concluídas', delNote: 'Excluir nota', empty: 'Sem tarefas ainda. Escreva abaixo e aperte Enter.', today: 'Hoje 18h', tomorrow: 'Amanhã 9h', hour: 'Em 1 hora', none: 'Sem prazo', set: 'Definir', late: 'atrasada', copy: 'cópia', untitled: 'Sem título', confirmDel: 'Excluir esta nota e todas as tarefas?', hide: 'Esconder', show: 'Mostrar' },
-    en: { title: 'Note title', add: 'New task… (Enter)', done: 'Done', menu: 'Note options', del: 'Delete', edit: 'Edit (double-click)', star: 'Mark as priority', due: 'Due date and reminder', link: 'Open in code', drag: 'Drag to move', color: 'Color and importance', move: 'Move to', todo: 'To do', doing: 'Doing', fin: 'Done', pin: 'Pin beside the editor', unpin: 'Unpin from beside the editor', float: 'Open in an always-on-top window', unfloat: 'Close the floating window', dup: 'Duplicate note', clear: 'Clear completed', delNote: 'Delete note', empty: 'No tasks yet. Type below and press Enter.', today: 'Today 6pm', tomorrow: 'Tomorrow 9am', hour: 'In 1 hour', none: 'No due date', set: 'Set', late: 'overdue', copy: 'copy', untitled: 'Untitled', confirmDel: 'Delete this note and all its tasks?', hide: 'Hide', show: 'Show' },
-    es: { title: 'Título de la nota', add: 'Nueva tarea… (Enter)', done: 'Completadas', menu: 'Opciones de la nota', del: 'Eliminar', edit: 'Editar (doble clic)', star: 'Marcar como prioridad', due: 'Plazo y recordatorio', link: 'Abrir en el código', drag: 'Arrastrar para mover', color: 'Color e importancia', move: 'Mover a', todo: 'Por hacer', doing: 'Haciendo', fin: 'Hecho', pin: 'Fijar junto al editor', unpin: 'Quitar de junto al editor', float: 'Abrir en ventana encima de todo', unfloat: 'Cerrar la ventana flotante', dup: 'Duplicar nota', clear: 'Limpiar completadas', delNote: 'Eliminar nota', empty: 'Sin tareas. Escribe abajo y pulsa Enter.', today: 'Hoy 18h', tomorrow: 'Mañana 9h', hour: 'En 1 hora', none: 'Sin plazo', set: 'Definir', late: 'atrasada', copy: 'copia', untitled: 'Sin título', confirmDel: '¿Eliminar esta nota y todas sus tareas?', hide: 'Ocultar', show: 'Mostrar' }
+    pt: { title: 'Título da nota', add: 'Nova tarefa… (Enter)', done: 'Concluídas', menu: 'Opções da nota', del: 'Excluir', edit: 'Editar (clique duplo)', star: 'Marcar como prioridade', due: 'Prazo e lembrete', link: 'Abrir no código', drag: 'Arrastar para mudar de lugar', color: 'Cor e importância', move: 'Mover para', todo: 'A fazer', doing: 'Fazendo', fin: 'Feito', pin: 'Fixar ao lado do editor', unpin: 'Tirar do lado do editor', float: 'Abrir em janela por cima de tudo', unfloat: 'Fechar a janela flutuante', dup: 'Duplicar nota', clear: 'Limpar concluídas', delNote: 'Excluir nota', empty: 'Sem tarefas ainda. Escreva abaixo e aperte Enter.', today: 'Hoje 18h', tomorrow: 'Amanhã 9h', hour: 'Em 1 hora', none: 'Sem prazo', set: 'Definir', late: 'atrasada', copy: 'cópia', untitled: 'Sem título', confirmDel: 'Excluir esta nota e todas as tarefas?', hide: 'Recolher', show: 'Mostrar', undock: 'Esconder só esta nota da coluna', undocked: 'Nota escondida da coluna: {n}' },
+    en: { title: 'Note title', add: 'New task… (Enter)', done: 'Done', menu: 'Note options', del: 'Delete', edit: 'Edit (double-click)', star: 'Mark as priority', due: 'Due date and reminder', link: 'Open in code', drag: 'Drag to move', color: 'Color and importance', move: 'Move to', todo: 'To do', doing: 'Doing', fin: 'Done', pin: 'Pin beside the editor', unpin: 'Unpin from beside the editor', float: 'Open in an always-on-top window', unfloat: 'Close the floating window', dup: 'Duplicate note', clear: 'Clear completed', delNote: 'Delete note', empty: 'No tasks yet. Type below and press Enter.', today: 'Today 6pm', tomorrow: 'Tomorrow 9am', hour: 'In 1 hour', none: 'No due date', set: 'Set', late: 'overdue', copy: 'copy', untitled: 'Untitled', confirmDel: 'Delete this note and all its tasks?', hide: 'Collapse', show: 'Show', undock: 'Hide only this note from the column', undocked: 'Note hidden from the column: {n}' },
+    es: { title: 'Título de la nota', add: 'Nueva tarea… (Enter)', done: 'Completadas', menu: 'Opciones de la nota', del: 'Eliminar', edit: 'Editar (doble clic)', star: 'Marcar como prioridad', due: 'Plazo y recordatorio', link: 'Abrir en el código', drag: 'Arrastrar para mover', color: 'Color e importancia', move: 'Mover a', todo: 'Por hacer', doing: 'Haciendo', fin: 'Hecho', pin: 'Fijar junto al editor', unpin: 'Quitar de junto al editor', float: 'Abrir en ventana encima de todo', unfloat: 'Cerrar la ventana flotante', dup: 'Duplicar nota', clear: 'Limpiar completadas', delNote: 'Eliminar nota', empty: 'Sin tareas. Escribe abajo y pulsa Enter.', today: 'Hoy 18h', tomorrow: 'Mañana 9h', hour: 'En 1 hora', none: 'Sin plazo', set: 'Definir', late: 'atrasada', copy: 'copia', untitled: 'Sin título', confirmDel: '¿Eliminar esta nota y todas sus tareas?', hide: 'Contraer', show: 'Mostrar', undock: 'Ocultar solo esta nota de la columna', undocked: 'Nota oculta de la columna: {n}' }
   };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -16,7 +16,8 @@
     clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
     x: '<path d="M7 7l10 10M17 7 7 17"/>',
     code: '<path d="m8.5 8-4 4 4 4M15.5 8l4 4-4 4"/>',
-    chev: '<path d="m8 10 4 4 4-4"/>'
+    chev: '<path d="m8 10 4 4 4-4"/>',
+    eyeoff: '<path d="M3 3l18 18M10.6 6.1A9.7 9.7 0 0 1 12 6c5 0 8.5 4.2 9.5 6-.5.9-1.5 2.3-3 3.6M6.4 7.5C4.6 8.8 3.3 10.6 2.5 12c1 1.8 4.5 6 9.5 6 1.5 0 2.9-.4 4.1-1M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'
   };
   const svg = (k, fill) => `<svg viewBox="0 0 24 24" width="15" height="15" fill="${fill ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k]}</svg>`;
 
@@ -68,6 +69,7 @@
         <span class="nt-grip" draggable="true" title="${esc(L.drag)}" aria-hidden="true">${svg('grip', true)}</span>
         <input class="nt-title" value="${esc(n.title)}" placeholder="${esc(L.title)}" maxlength="200" aria-label="${esc(L.title)}">
         ${ctx.isFloat ? '' : `<button type="button" class="nt-ib" data-a="collapse" aria-expanded="${!n.collapsed}" title="${esc(n.collapsed ? L.show : L.hide)}">${svg('chev')}</button>`}
+        ${ctx.inDock ? `<button type="button" class="nt-ib" data-a="undock" title="${esc(L.undock)}" aria-label="${esc(L.undock)}">${svg('eyeoff')}</button>` : ''}
         <button type="button" class="nt-ib" data-a="menu" title="${esc(L.menu)}" aria-haspopup="menu">${svg('more', true)}</button>
       </header>
       <div class="nt-sub"><button type="button" class="nt-tag" data-a="colors" title="${esc(L.color)}"><i></i>${esc(c.name)}${c.level ? `<small>${'★'.repeat(c.level)}</small>` : ''}</button>${p.total ? `<span class="nt-prog" title="${p.done}/${p.total}"><i style="width:${p.pct}%"></i></span><span class="nt-cnt">${p.done}/${p.total}</span>` : ''}</div>
@@ -165,6 +167,12 @@
       } else if (a === 'link') { const t = note.tasks.find((x) => x.id === tid); if (t?.link) ctx.host.openLink?.(t.link.rel, t.link.line); }
       else if (a === 'collapse') ctx.commit((d) => { const n = find(d, nid); if (n) n.collapsed = !n.collapsed; });
       else if (a === 'hideDone') ctx.commit((d) => { const n = find(d, nid); if (n) n.hideDone = !n.hideDone; });
+      else if (a === 'undock') {
+        // esconde só esta nota da coluna ao lado do editor (ela continua no painel e no quadro)
+        ctx.commit((d) => { const n = find(d, nid); if (n) n.pinned = false; });
+        const title = note.title || L.untitled;
+        ctx.host.undo?.(title, () => ctx.commit((d) => { const n = find(d, nid); if (n) n.pinned = true; }), L.undocked.replace('{n}', title));
+      }
       else if (a === 'due') {
         const t = note.tasks.find((x) => x.id === tid); if (!t) return;
         const at = (h, m, plusDay) => { const d = new Date(); if (plusDay) d.setDate(d.getDate() + 1); d.setHours(h, m, 0, 0); return d.getTime(); };

@@ -3,7 +3,7 @@
 Editor de código multi-linguagem para Windows, feito com Electron e o mesmo editor do VS Code (Monaco).
 Cria projetos prontos, instala o que cada linguagem precisa, roda o código num terminal de verdade e ajuda a digitar com sugestões e correções automáticas.
 
-**Versão atual:** 0.9.0 · gratuito
+**Versão atual:** 0.9.1 · gratuito
 
 ![NEXCODE rodando um projeto Django com editor dividido, terminal e sugestão de linha inteira](docs/capa.webp)
 
@@ -49,6 +49,18 @@ O NEXCODE instalado confere os Releases ao abrir e a cada 4 horas, baixa a vers�
 - **Painel do Django:** servidor, migrações, apps, superusuário, banco de dados, pacotes do pip e ferramentas, sem digitar comandos.
 - **Git visual:** histórico em gráfico, comparação lado a lado e resolução de conflitos com botões.
 - **Configurações** em seções, com pesquisa, e exportar/importar para outro computador. **Boas-vindas** com as novidades de cada versão (abre sozinha depois de atualizar).
+
+## Novidades da 0.9.1
+
+- Post-its em janela fecham junto com o NEXCODE: antes eles ficavam na tela e seguravam o programa aberto. Ao abrir o NEXCODE de novo, os que estavam abertos voltam no mesmo lugar e tamanho; o que você fechou pelo X dele não volta.
+- Correção automática do português: enquanto você digita, ao terminar a palavra, nao vira não, voce vira você, configuracao vira configuração. Também acerta os acentos que o corretor ortográfico sugere. Funciona só em texto: comentários do código, Markdown, .txt, texto das páginas HTML, notas, mensagem de commit e NEX IA. Nomes do código, textos entre aspas, caminhos e e-mails ficam como estão.
+- Correção que respeita você: se desfizer com Ctrl+Z ou escrever de novo a mesma palavra do seu jeito, ela fica e não é mais corrigida. Dá para desligar em Configurações, "Corrigir o português ao digitar".
+- Bem-vindo de volta na abertura: o NEXCODE abre de novo no Bem-vindo. Depois de uma atualização, abre o Bem-vindo e a aba de Novidades junto, ao lado.
+- Notas mais bonitas e confortáveis: caixa de marcar nova, o texto da tarefa usa a largura toda (os botões aparecem por cima ao passar o mouse), barra de rolagem fina e nota que se ajusta quando fica estreita, na coluna ou na janela pequena.
+- Painel de notas com topo fixo: a busca e os filtros ficam parados e só a lista rola. A lista, a coluna ao lado do editor e o quadro não voltam mais para o topo quando você marca uma tarefa.
+- Esconder uma nota só: na coluna ao lado do editor, cada nota tem o próprio botão de esconder (com Desfazer). O × do topo continua escondendo a coluna inteira.
+- Comando /prompts na NEX IA: escolha a IA (ChatGPT, Claude, Gemini, Copilot, DeepSeek, Grok, Perplexity, Midjourney, DALL·E, Leonardo, Stable Diffusion, Runway, Sora ou Suno) e o tema, e a NEX IA escreve 10 prompts prontos para ela, com [colchetes] no que você deve trocar e um botão de copiar em cada um.
+- Baixar os prompts em PDF ou TXT: embaixo da resposta do /prompts aparecem os botões para salvar no computador, em PDF para ler ou imprimir, ou em TXT para copiar e colar.
 
 ## Novidades da 0.9.0
 

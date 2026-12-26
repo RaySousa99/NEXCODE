@@ -40,6 +40,11 @@
     }
   });
   NexNotesUI.bind(box, ctx);
+  // correção automática do texto (liga e desliga junto com a opção do NEXCODE)
+  if (window.NexAutocorrect && q.get('ac') !== '0') {
+    const ac = NexAutocorrect.create({ lang: () => lang, check: (w) => window.nexNotes.spell?.check(w), suggest: (w) => window.nexNotes.spell?.suggest(w) });
+    NexAutocorrect.installInputs(document, '.nt-title, .nt-add input, .nt-edit', () => ac, () => true);
+  }
   window.nexNotes.onChange((p) => {
     if (p.scope === 'global' && p.data.colors) { colors = p.data.colors; if (scope !== 'global') { render(); return; } }
     if (p.scope !== scope || p.from === me) return;

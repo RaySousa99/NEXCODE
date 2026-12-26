@@ -27,7 +27,7 @@ const store = await nex.store.get();
 const FONTS = { cascadia: '"Cascadia Code", "Cascadia Mono", Consolas, monospace', consolas: 'Consolas, "Courier New", monospace', jetbrains: '"JetBrains Mono", Consolas, monospace', fira: '"Fira Code", Consolas, monospace' };
 const DEF = { termSuggest: true, runOpenBrowser: true, iconTheme: '', customThemes: [], syncAuto: true,
   lang: 'pt', fontSize: 14, fontFamily: 'cascadia', tabSize: 2, wrap: false, minimap: true, minimapSize: 'normal', lineNumbers: true, cursorStyle: 'line', smoothCaret: true,
-  inlineSuggest: true, suggestions: true, autoCloseBrackets: true, autoHtmlClose: true, autoHtmlTags: true, autoFixTypos: true, autoSemicolon: true, autoCloseLine: true, pythonColon: true,
+  inlineSuggest: true, suggestions: true, autoCloseBrackets: true, autoHtmlClose: true, autoHtmlTags: true, autoFixTypos: true, autoCorrectText: true, spellIgnore: [], autoSemicolon: true, autoCloseLine: true, pythonColon: true,
   formatOnPaste: true, formatOnType: true, formatOnSave: false,
   notesDock: false, notesSort: 'manual', notesSync: true,
   theme: 'nexcode', shell: WIN ? 'powershell' : 'bash', venv: true, termFontSize: 13, termCursorBlink: true,
@@ -187,6 +187,12 @@ const attachSmart = NexSmart.install(monaco, () => SET, (m) => {
   else if (m.type === 'tag') toast(t('t.tag', { a: m.text }), 'ai');
 });
 const attachFormat = NexFormat.install(monaco, () => SET);
+/* correção automática do texto enquanto digita (comentários, Markdown, notas, commit e NEX IA) */
+const autoCorrect = NexAutocorrect.create({ lang: () => SET.lang, check: (w) => nex.spell.check(w), suggest: (w) => nex.spell.suggest(w), ignored: SET.spellIgnore,
+  onIgnore: (w) => setSetting('spellIgnore', [...new Set([...(SET.spellIgnore || []), w])].slice(-300)) });
+const attachAutocorrect = (ed) => NexAutocorrect.installEditor(ed, () => autoCorrect, () => SET.autoCorrectText !== false);
+NexAutocorrect.installInputs(document, '.nt-title, .nt-add input, .nt-edit, #aiInput, #scmMessage', () => autoCorrect, () => SET.autoCorrectText !== false);
+nex.spell.lang(SET.lang).catch(() => {});
 /* mapa do código: erros e avisos aparecem como faixas no minimapa (clique leva até a linha) */
 const mmMarks = new Map();
 monaco.editor.onDidChangeMarkers((uris) => {
@@ -293,7 +299,7 @@ function createEditorGroup(id) {
   group.editor = createEditor(group.monHost);
   group.editor.addCommand(monaco.KeyMod.chord(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyK, monaco.KeyCode.KeyZ), () => toggleZen());
   bindEditor(group.editor, id);
-  attachSmart(group.editor); attachFormat(group.editor);
+  attachSmart(group.editor); attachFormat(group.editor); attachAutocorrect(group.editor);
   return group;
 }
 let firstGroup = createEditorGroup('g1');
@@ -3797,7 +3803,7 @@ const SECTIONS = () => [
     { k: 'fontSize', type: 'range', min: 10, max: 26, unit: 'px' }, { k: 'fontFamily', type: 'select', opts: { cascadia: 'Cascadia Code', consolas: 'Consolas', jetbrains: 'JetBrains Mono', fira: 'Fira Code' } },
     { k: 'tabSize', type: 'select', opts: { 2: t('opt.spaces2'), 4: t('opt.spaces4') } }, { k: 'wrap', type: 'toggle' }, { k: 'minimap', type: 'toggle' }, { k: 'minimapSize', type: 'select', opts: { normal: t('mm.normal'), large: t('mm.large'), fill: t('mm.fill') } }, { k: 'lineNumbers', type: 'toggle' },
     { k: 'cursorStyle', type: 'select', opts: { line: t('opt.line'), block: t('opt.block'), underline: t('opt.underline') } }, { k: 'smoothCaret', type: 'toggle' }] },
-  { id: 'smart', items: ['inlineSuggest', 'aiInline', 'suggestions', 'autoCloseBrackets', 'autoHtmlClose', 'autoHtmlTags', 'autoFixTypos', 'autoSemicolon', 'autoCloseLine', 'pythonColon'].map((k) => ({ k, type: 'toggle' })) },
+  { id: 'smart', items: ['inlineSuggest', 'aiInline', 'suggestions', 'autoCloseBrackets', 'autoHtmlClose', 'autoHtmlTags', 'autoFixTypos', 'autoCorrectText', 'autoSemicolon', 'autoCloseLine', 'pythonColon'].map((k) => ({ k, type: 'toggle' })) },
   { id: 'format', items: ['formatOnPaste', 'formatOnType', 'formatOnSave'].map((k) => ({ k, type: 'toggle' })) },
   { id: 'look', items: [{ k: 'theme', type: 'theme' }] },
   { id: 'terminal', items: [{ k: 'shell', type: 'select', opts: { powershell: 'PowerShell', cmd: 'Prompt de Comando', bash: 'Git Bash' } }, { k: 'venv', type: 'toggle' }, { k: 'termFontSize', type: 'range', min: 10, max: 22, unit: 'px' }, { k: 'termCursorBlink', type: 'toggle' }] },
@@ -3884,6 +3890,7 @@ function setSetting(k, v) {
   if (typeof DEF[k] === 'number') v = Number(v);
   if (k === 'lang') { SET.lang = v; nex.store.set({ settings: SET }).then(() => { toast(t('t.langReload'), 'info'); setTimeout(() => location.reload(), 500); }); return; }
   SET[k] = v; saveSettings();
+  if (k === 'autoCorrectText') nex.notes.lang(ntLang(), v !== false).catch(() => {});
   for (const group of groups.values()) group.editor.updateOptions(editorOpts());
   if (k === 'tabSize') for (const d of docs.values()) if (d.model.getLanguageId() !== 'python') d.model.updateOptions({ tabSize: v });
   if (k === 'theme') { applyTheme(v); if (P?.config) { P.config.tema = v; nex.write(P.root, '.nexcode/projeto.json', JSON.stringify(P.config, null, 2) + '\n'); } for (const group of groups.values()) if (activeTab(group)?.kind === 'settings') group.view.querySelectorAll('.thc').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === v)); }
@@ -4083,7 +4090,7 @@ const ntData = (key) => (key === 'global' ? notesSt.global : key && key === P?.r
 const ntColors = () => notesSt.global?.colors || [];
 const ntLang = () => (SET.lang === 'en' ? 'en' : SET.lang === 'es' ? 'es' : 'pt');
 async function notesLoad() {
-  nex.notes.lang(ntLang()).catch(() => {});
+  nex.notes.lang(ntLang(), SET.autoCorrectText !== false).catch(() => {});
   try { notesSt.global = await nex.notes.get('global'); } catch { notesSt.global = { colors: [], notes: [] }; }
   renderNotesAll();
 }
@@ -4121,7 +4128,7 @@ function ntHost(key) {
     openLink: (rel, line) => (key === 'global' || key === P?.root ? openPath(rel, true, line, true) : toast(t('ntp.otherProject'), 'info')),
     float: (id) => nex.notes.float(key, id, ntLang()).catch((err) => toast(errMsg(err), 'err')),
     closeFloat: (id) => nex.notes.floatClose(key, id),
-    undo: (label, restore) => ntUndo(label, restore),
+    undo: (label, restore, msg) => ntUndo(label, restore, msg),
     editColors: () => openNoteColors()
   };
 }
@@ -4130,10 +4137,10 @@ function ntCtxFor(el) {
   const key = el?.closest?.('[data-scope]')?.dataset.scope || ntScopeKey(notesSt.scope);
   return { lang: ntLang(), colors: ntColors(), data: ntData(key) || { notes: [] }, commit: (fn, opts) => notesCommit(key, fn, opts), host: ntHost(key), layout: el?.closest?.('.ntb') ? 'grid' : 'list' };
 }
-function ntUndo(label, restore) {
+function ntUndo(label, restore, msg) {
   let bar = $('#ntUndo');
   if (!bar) { bar = document.createElement('div'); bar.id = 'ntUndo'; bar.className = 'nt-undo'; document.body.appendChild(bar); }
-  bar.innerHTML = `<span>${esc(t('ntp.deleted', { n: label || t('ntp.untitled') }))}</span><button class="btn sm">${esc(t('ntp.undo'))}</button>`;
+  bar.innerHTML = `<span>${esc(msg || t('ntp.deleted', { n: label || t('ntp.untitled') }))}</span><button class="btn sm">${esc(t('ntp.undo'))}</button>`;
   bar.hidden = false;
   bar.querySelector('button').onclick = () => { bar.hidden = true; restore(); };
   clearTimeout(notesSt.undoTimer); notesSt.undoTimer = setTimeout(() => { bar.hidden = true; }, 7000);
@@ -4164,6 +4171,7 @@ function renderNotesPanel(opts = {}) {
   const list = ntFilter(all);
   const counts = Object.fromEntries(ntColors().map((c) => [c.id, all.filter((n) => n.color === c.id).length]));
   const open = all.reduce((s, n) => s + n.tasks.filter((x) => !x.done).length, 0);
+  const keepScroll = box.querySelector('.ntp-list')?.scrollTop || 0;
   box.innerHTML = `<header class="ntp-head"><h2>${esc(t('ntp.title'))}</h2><div class="ntp-acts"><button class="ib" data-ntp="board" title="${esc(t('ntp.board'))}" aria-label="${esc(t('ntp.board'))}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/></svg></button><button class="ib" data-ntp="dock" aria-pressed="${!!SET.notesDock}" title="${esc(t('ntp.dock'))}" aria-label="${esc(t('ntp.dock'))}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button><button class="ib" data-ntp="more" title="${esc(t('ntp.more'))}" aria-label="${esc(t('ntp.more'))}">⋯</button></div></header>
     <div class="seg ntp-scope"><button type="button" data-ntscope="global" aria-pressed="${notesSt.scope === 'global'}">${esc(t('ntp.global'))}</button><button type="button" data-ntscope="project" aria-pressed="${notesSt.scope === 'project'}"${P ? '' : ' disabled'} title="${esc(P ? P.name : t('t.noProject'))}">${esc(P ? P.name : t('ntp.project'))}</button></div>
     <div class="ntp-new"><button class="btn pri sm" data-ntp="new"${d ? '' : ' disabled'}>+ ${esc(t('ntp.new'))}</button><select id="ntSort" class="t" aria-label="${esc(t('ntp.sort'))}">${['manual', 'importance', 'due', 'recent'].map((m) => `<option value="${m}"${(SET.notesSort || 'manual') === m ? ' selected' : ''}>${esc(t('ntp.s.' + m))}</option>`).join('')}</select></div>
@@ -4171,6 +4179,8 @@ function renderNotesPanel(opts = {}) {
     <div class="ntp-cores"><button type="button" data-ntcolor="" aria-pressed="${!notesSt.color}">${esc(t('ntp.all'))}</button>${ntColors().map((c) => `<button type="button" data-ntcolor="${esc(c.id)}" aria-pressed="${notesSt.color === c.id}" title="${esc(c.name)} · ${'★'.repeat(c.level || 0)}"><i style="background:${c.hex}"></i>${esc(c.name)}${counts[c.id] ? ` <small>${counts[c.id]}</small>` : ''}</button>`).join('')}</div>
     <p class="ntp-sum mute">${esc(d ? t('ntp.sum', { n: all.length, t: open }) : t('t.noProject'))}</p>
     <div class="ntp-list">${list.length ? ntCards(key, list) : `<div class="ntp-empty"><p>${esc(t(all.length ? 'ntp.noMatch' : 'ntp.empty'))}</p>${all.length ? '' : `<button class="btn sm" data-ntp="new">+ ${esc(t('ntp.new'))}</button>`}</div>`}</div>`;
+  const lst = box.querySelector('.ntp-list'); if (lst && keepScroll) { lst.scrollTop = keepScroll; lst.classList.toggle('rolou', lst.scrollTop > 2); }
+  if (!box.__rolou) { box.__rolou = true; box.addEventListener('scroll', (e) => { if (e.target.classList?.contains('ntp-list')) e.target.classList.toggle('rolou', e.target.scrollTop > 2); }, true); }
   ntRefocus(box, opts);
 }
 function renderNotesDock(opts = {}) {
@@ -4180,13 +4190,16 @@ function renderNotesDock(opts = {}) {
   dock.hidden = !show; $('#ed').classList.toggle('com-notas', show);
   if (!show) return;
   if (ntBusy(dock)) { notesSt.deferred.add('dock'); return; }
+  const keepScroll = dock.querySelector('.ntd-list')?.scrollTop || 0;
   dock.innerHTML = `<header class="ntd-head"><b>${esc(t('ntp.pinned'))}</b><button class="ib" data-ntd="new" title="${esc(t('ntp.newPinned'))}" aria-label="${esc(t('ntp.newPinned'))}">+</button><button class="ib" data-ntd="close" title="${esc(t('ntp.dockClose'))}" aria-label="${esc(t('ntp.dockClose'))}">×</button></header>
-    <div class="ntd-list">${pins.length ? pins.map(([k, n]) => `<div class="nt-w" data-scope="${esc(k)}">${NU.noteHtml(n, { lang: ntLang(), colors: ntColors() })}</div>`).join('') : `<p class="ntd-empty">${esc(t('ntp.dockEmpty'))}</p>`}</div>`;
+    <div class="ntd-list">${pins.length ? pins.map(([k, n]) => `<div class="nt-w" data-scope="${esc(k)}">${NU.noteHtml(n, { lang: ntLang(), colors: ntColors(), inDock: true })}</div>`).join('') : `<p class="ntd-empty">${esc(t('ntp.dockEmpty'))}</p>`}</div>`;
+  if (keepScroll) dock.querySelector('.ntd-list').scrollTop = keepScroll;
   ntRefocus(dock, opts);
 }
 function renderNotesBoard(tb, group, opts = {}) {
   const view = group.view;
   if (ntBusy(view)) { notesSt.deferred.add('board'); return; }
+  const keepScroll = [...view.querySelectorAll('.ntb-list')].map((l) => l.scrollTop);
   const scope = tb.scope || notesSt.scope, key = ntScopeKey(scope), d = ntData(key);
   const all = (d?.notes || []).filter((n) => !notesSt.color || n.color === notesSt.color);
   const cols = [['todo', t('ntp.c.todo')], ['doing', t('ntp.c.doing')], ['done', t('ntp.c.done')]];
@@ -4196,6 +4209,7 @@ function renderNotesBoard(tb, group, opts = {}) {
       <button class="btn sm" data-ntb="colors">${esc(t('ntp.colors'))}</button></header>
     ${d ? `<div class="ntb-cols">${cols.map(([c, label]) => { const items = NU.sortNotes(all.filter((n) => n.col === c), SET.notesSort || 'manual', ntColors()); return `<section class="ntb-col" data-col="${c}" data-scope="${esc(key)}"><header><b>${esc(label)}</b><span>${items.length}</span><button class="ib" data-ntb="new" data-c="${c}" title="${esc(t('ntp.new'))}" aria-label="${esc(t('ntp.new'))}">+</button></header><div class="ntb-list">${items.map((n) => NU.noteHtml(n, { lang: ntLang(), colors: ntColors() })).join('') || `<p class="ntb-empty">${esc(t('ntp.dropHere'))}</p>`}</div></section>`; }).join('')}</div>` : `<p class="mute ntb-none">${esc(t('t.noProject'))}</p>`}
   </div>`;
+  view.querySelectorAll('.ntb-list').forEach((l, i) => { if (keepScroll[i]) l.scrollTop = keepScroll[i]; });
   ntRefocus(view, opts);
 }
 document.addEventListener('focusout', () => setTimeout(() => {
@@ -6644,6 +6658,7 @@ NexExts.refresh();
 $('#aiView').addEventListener('click', (e) => NexAI.onClick(e));
 $('#aiView').addEventListener('change', (e) => NexAI.onChange(e));
 $('#aiView').addEventListener('keydown', (e) => NexAI.onKey(e));
+$('#aiView').addEventListener('input', (e) => NexAI.onInput(e));
 $('#stAi').style.cursor = 'pointer';
 $('#stAi').addEventListener('click', () => showSide('ai'));
 
@@ -6760,7 +6775,13 @@ setTimeout(() => checkRecovery({ loose: true }), 900);
 // e mesmo se "mostrar ao abrir" estiver desligado. Depois disso só volta a abrir na próxima versão.
 performance.mark('nex:project');
 const newVersion = store.seenVersion !== VERSION;
-if (newVersion) { const busy = allTabs().some((tb) => tb.kind === 'file'); if (store.seenVersion && SET.showNews !== false) openSpecial('news', undefined, busy); else openSpecial('welcome', undefined, busy); nex.store.set({ seenVersion: VERSION }); }
+if (newVersion) {
+  // atualizou: abre o Bem-vindo (na frente) e a aba de Novidades junto, ao lado
+  const busy = allTabs().some((tb) => tb.kind === 'file');
+  openSpecial('welcome', undefined, busy);
+  if (store.seenVersion && SET.showNews !== false) openSpecial('news', undefined, true);
+  nex.store.set({ seenVersion: VERSION });
+}
 else if (SET.showWelcome && !opened) openSpecial('welcome');
 if (store.syncGist && SET.syncAuto) setTimeout(() => syncPull(false), 4000);
 // primeira vez no NEXCODE: um tour rápido mostrando onde fica cada coisa
